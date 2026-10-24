@@ -33,6 +33,13 @@ They are kept here as reproducible evidence, not as part of the app.
 | `CpuClimb.java` | For every upper platform in every arena: how long the CPU takes to reach a player parked there (12 s limit) |
 | `Countdown.java` | Headless mirror of the CPU engagement tests: hit landed from the real countdown on every map x 3 seeds, plus every melee weapon against an idle opponent |
 | `Zoom.java` | Camera zoom during real seeded duels, plus how many fighter-frames fall outside the viewport |
+| `Fuzz.java` | Input monkey: random taps and drags across every screen and mode, checking for crashes, NaN state, fighters escaping the world and unbounded lists |
+| `MenuGraph.java` | Walks every screen by tapping its real hitboxes and records the transition graph; checks every screen is reachable and has a way out |
+| `ModeAudit.java` | Every mode played to its result screen: scoring, draws, survival waves, boss order, football clock and reward accounting |
+| `LayoutAudit.java` | Draws each menu at ten window shapes and asserts every hitbox is on screen and no two overlap |
+| `Timing.java` | Frame-rate independence: jump apex, damage per second, match clock and extreme step sizes at 30-144 fps |
+| `InputAudit.java` | Stuck sticks across pause/resume, countdown releases, two-thumb local play, purchase charging and mid-match resize |
+| `Persist.java` | Profile round-trip for every field, and purchase safety (no double charge, never negative) |
 
 ## Toolchain note
 

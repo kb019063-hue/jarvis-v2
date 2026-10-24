@@ -107,6 +107,9 @@ isolated physics probes). Full write-up: `IMPLEMENTATION-0.3.2.md`.
 | 24 | High | The arenas were too small: 1,300–1,500 px wide, one floor and two ledges at a single height | every map was three platforms in two tiers; both spawns 440 px apart on the middle floor | **Fixed** in 0.3.9 (1,900–2,400 px, 51 platforms, three tiers) |
 | 25 | High | The camera was effectively fixed at its widest: the whole 1,400 px map always fit on screen, so it could never zoom in and gave no sense of space | measured zoom 0.71–0.81 for a whole match; visible width 1,478–1,696 px against a 1,400 px arena | **Fixed** in 0.3.9 (0.46–0.58 at full separation, 1.45 in close combat) |
 | 26 | Medium | CPU platform routing dithered: the greedy next-platform score flipped whenever the CPU crossed the opponent's x, so it paced between two ledges and never arrived | Bamboo Grove seed 4: 7+ s stationary at (201,630) while the player stood at (196,770); 4/300 seeded matches stalled | **Fixed** in 0.3.9 (breadth-first route, 0/300) |
+| 27 | Medium | Menus overflowed narrow windows: the title's help button sat off the left edge, two settings rows ran past the right edge, and most colour swatches were unreachable | 22 failing hitbox checks at split-screen and square window shapes | **Fixed** in 0.3.10 |
+| 28 | Medium | Hit-stop froze the match clock, so a "90 s" round ran longer and the drift depended on the frame rate | 0.3-0.9 s of drift over 10 s of fighting between 30 and 144 fps | **Fixed** in 0.3.10 (clock on wall time) |
+| 29 | Low | One allocation per frame survived the 0.3.8 draw pass | a `boolean[2]` allocated every frame in `updatePickups` | **Fixed** in 0.3.10 |
 | 9 | Low | No physical-device testing of frame pacing or touch feel | no hardware in the writing environment | Open |
 
 ## How to check this yourself

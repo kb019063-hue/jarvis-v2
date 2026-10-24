@@ -106,6 +106,26 @@ Rooftop Dusk, Neon Alley, Lava Core, Sky Temple, Frozen Lake, Bamboo Grove, Orbi
 - Sound effects and a voice announcer with independent switches; disabling Voice suppresses match and UI speech.
 - Persistent records and settings through `SharedPreferences`.
 
+## The bug hunt in 0.3.10
+
+Before adding more content the whole game was audited: every mode played to its
+result screen, every screen walked by tapping real hitboxes, ten window shapes,
+every persisted field, four frame rates and a 57,600-frame input monkey.
+
+Three defects survived, all fixed:
+
+| Defect | Evidence | Fix |
+|---|---|---|
+| Menus ran off narrow windows: the title's `?` button at x = -24, settings buttons 110 units past the right edge, 5 of 8 colour swatches off screen | 22 failing hitbox checks in `LayoutAudit` | layouts now compute from `viewW` like the arena grid already did; **80/80 checks pass** |
+| Hit-stop froze the match clock, so a "90 s" round ran longer, and by more at low frame rates | 0.3-0.9 s drift over 10 s of fighting between 30 and 144 fps | clock ticks on wall time at the top of `stepMatch`; **exactly 80.00 s at every rate** |
+| One per-frame allocation survived 0.3.8: a `boolean[2]` allocated every frame in `updatePickups` | not visible to the Path/RectF/Paint counter | now a reused field |
+
+The audit also confirmed clean behaviour for scoring (a match pays once),
+draws (six drawn rounds end the match), survival waves, all five bosses,
+football termination, pause/resume input, purchase charging and persistence.
+Numbers and the four probe mistakes I made and corrected:
+[docs/IMPLEMENTATION-0.3.10.md](docs/IMPLEMENTATION-0.3.10.md).
+
 ## Maps and camera in 0.3.9
 
 The ten arenas were 1,300–1,500 px wide with three surfaces and two tiers, and
@@ -304,7 +324,7 @@ gradle assembleDebug
 gradle testDebugUnitTest
 ```
 
-No Gradle wrapper is committed. CI installs Gradle 8.7 and the SDK, then publishes `stick-duelist-<run>.apk`. The application metadata is currently `versionCode 13`, `versionName 0.3.9`.
+No Gradle wrapper is committed. CI installs Gradle 8.7 and the SDK, then publishes `stick-duelist-<run>.apk`. The application metadata is currently `versionCode 14`, `versionName 0.3.10`.
 
 ## Structure
 

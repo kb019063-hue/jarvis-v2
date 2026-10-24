@@ -102,6 +102,8 @@ public final class Game {
     private final ArrayList<Pickup> pickups = new ArrayList<Pickup>();
     /** Previous frame's DOWN input, so a pickup needs a fresh press. */
     private final boolean[] downPrev = new boolean[2];
+    /** Scratch for updatePickups, so the per-frame grab check allocates nothing. */
+    private final boolean[] pickupGrab = new boolean[2];
     /**
      * Live menu hitboxes for this frame. The list is a pool: every menu used to
      * allocate a Btn (and its RectF) for every button on every frame, which is
@@ -675,6 +677,18 @@ public final class Game {
 
     private void stepMatch(float dt) {
         spawnRagdolls();
+        // Match clocks run on wall time, not on simulated frames. They used to
+        // be decremented inside stepFight/stepFootball, which hit-stop skips:
+        // every blow that landed froze the clock for a few frames, so a "90 s"
+        // round actually ran longer and by more at low frame rates (measured:
+        // 0.3 s to 0.9 s of drift over 10 s of fighting between 30 and 144 fps).
+        if (phase == PH_FIGHT) {
+            if (isFootball()) {
+                matchClock = Math.max(0f, matchClock - dt);
+            } else {
+                roundClock = Math.max(0f, roundClock - dt);
+            }
+        }
         if (hitStop > 0) {
             hitStop -= dt;
             return;
@@ -752,8 +766,8 @@ public final class Game {
         // Rounds are K.O.-based, so a round clock only matters when neither
         // fighter can finish the other. Without it a local duel in which both
         // players simply avoid each other never ended (measured: still running
-        // after 300 s). Time-out awards the round on remaining health.
-        roundClock = Math.max(0f, roundClock - dt);
+        // after 300 s). Time-out awards the round on remaining health. The
+        // clock itself is decremented in stepMatch so hit-stop cannot stall it.
         if (roundClock <= 0f) {
             onRoundTimeout();
             return;
@@ -830,7 +844,7 @@ public final class Game {
         // Goals alone could not end a match: the ball only moves when someone
         // kicks it, so a defensive local game ran forever (measured: still
         // running after 300 s). A clock bounds the match; the score decides it.
-        matchClock = Math.max(0f, matchClock - dt);
+        // Decremented in stepMatch, like the round clock.
         if (matchClock <= 0f) {
             endFootballOnTime();
             return;
@@ -1352,7 +1366,9 @@ public final class Game {
      * walk-over grab so its behaviour is unchanged.
      */
     private void updatePickups(float dt) {
-        boolean[] grab = new boolean[2];
+        // Reused rather than reallocated: this runs every frame, and 0.3.8 was
+        // specifically about not handing the collector work during a fight.
+        boolean[] grab = pickupGrab;
         for (int f = 0; f < 2; f++) {
             Fighter ft = fighters[f];
             grab[f] = ft.cpu || (ft.shieldHeld && !downPrev[f]);
@@ -2345,7 +2361,7 @@ public final class Game {
         g.textShadow("STICK", 46, 108, 0xFFFFFFFF, 3);
         g.textShadow("DUELIST", 46, 108 + Math.min(56f, viewW * 0.06f) + 4f, 0xFFFFC46B, 3);
         g.size(13);
-        g.text("RAGDOLL ARENA  ·  v0.3.9", 48, 108 + Math.min(56f, viewW * 0.06f) * 2f + 12f, 0x88FFFFFF);
+        g.text("RAGDOLL ARENA  ·  v0.3.10", 48, 108 + Math.min(56f, viewW * 0.06f) * 2f + 12f, 0x88FFFFFF);
 
         // coins pill
         float pillW = 128;
@@ -2355,23 +2371,44 @@ public final class Game {
         g.text(String.valueOf(profile.coins), viewW - pillW + 20, 39, 0xFFFFFFFF);
 
         float by = 128;
-        float bx = Math.max(viewW * 0.52f, 40);
-        float bw = Math.min(320, viewW - bx - 30);
-        bw = Math.min(300, Math.max(220, bw));
-        bx = viewW - bw - 30;
+        // Two columns need room for the football column, the menu column and the
+        // "?" button beside SETTINGS. Below that the whole menu collapses to one
+        // column; the fixed version put the "?" button off the left edge.
+        if (viewW >= 820f) {
+            float bx = Math.max(viewW * 0.52f, 40);
+            float bw = Math.min(320, viewW - bx - 30);
+            bw = Math.min(300, Math.max(220, bw));
+            bx = viewW - bw - 30;
 
-        float sportW = Math.min(290f, bx - 76f);
-        btn(g, 46, 290, sportW, 48, "FOOTBALL · VS CPU", A_FOOTBALL_CPU, 0xFF9BE86B);
-        btn(g, 46, 346, sportW, 48, "FOOTBALL · 2 PLAYERS", A_FOOTBALL_LOCAL, 0xFF51E5FF);
+            float sportW = Math.min(290f, bx - 76f);
+            btn(g, 46, 290, sportW, 48, "FOOTBALL · VS CPU", A_FOOTBALL_CPU, 0xFF9BE86B);
+            btn(g, 46, 346, sportW, 48, "FOOTBALL · 2 PLAYERS", A_FOOTBALL_LOCAL, 0xFF51E5FF);
 
-        btn(g, bx, by, bw, 52, "QUICK FIGHT", A_QUICK, 0xFFFF6B8A);
-        btn(g, bx, by + 60, bw, 52, "LOCAL DUEL  ·  2P", A_LOCAL, 0xFF4D9BFF);
-        btn(g, bx, by + 120, bw, 52, "SURVIVAL", A_SURVIVAL, 0xFF9BE86B);
-        btn(g, bx, by + 180, bw, 52, "BOSS TOURNAMENT", A_BOSS, 0xFFFF6B8A);
-        btn(g, bx, by + 240, bw, 44, "ARSENAL", A_ARSENAL, 0xFF7D8BFF);
-        btn(g, bx, by + 292, bw, 44, "CUSTOMIZE", A_STYLE, 0xFFFFC46B);
-        btn(g, bx, by + 344, bw, 44, "SETTINGS", A_SETTINGS, 0xFF8A93A8);
-        btn(g, bx - 78, by + 344, 68, 44, "?", A_HOW, 0xFF8A93A8);
+            btn(g, bx, by, bw, 52, "QUICK FIGHT", A_QUICK, 0xFFFF6B8A);
+            btn(g, bx, by + 60, bw, 52, "LOCAL DUEL  ·  2P", A_LOCAL, 0xFF4D9BFF);
+            btn(g, bx, by + 120, bw, 52, "SURVIVAL", A_SURVIVAL, 0xFF9BE86B);
+            btn(g, bx, by + 180, bw, 52, "BOSS TOURNAMENT", A_BOSS, 0xFFFF6B8A);
+            btn(g, bx, by + 240, bw, 44, "ARSENAL", A_ARSENAL, 0xFF7D8BFF);
+            btn(g, bx, by + 292, bw, 44, "CUSTOMIZE", A_STYLE, 0xFFFFC46B);
+            btn(g, bx, by + 344, bw, 44, "SETTINGS", A_SETTINGS, 0xFF8A93A8);
+            btn(g, bx - 78, by + 344, 68, 44, "?", A_HOW, 0xFF8A93A8);
+        } else {
+            float m = 30f;
+            float colW = (viewW - m * 2f - 10f) * 0.5f;
+            float c0 = m, c1 = m + colW + 10f;
+            float y0 = 168f;
+            float row = 56f;
+            btn(g, c0, y0, colW, 48, "QUICK FIGHT", A_QUICK, 0xFFFF6B8A);
+            btn(g, c1, y0, colW, 48, "LOCAL DUEL", A_LOCAL, 0xFF4D9BFF);
+            btn(g, c0, y0 + row, colW, 48, "SURVIVAL", A_SURVIVAL, 0xFF9BE86B);
+            btn(g, c1, y0 + row, colW, 48, "BOSS TOURNEY", A_BOSS, 0xFFFF6B8A);
+            btn(g, c0, y0 + row * 2, colW, 44, "FOOTBALL", A_FOOTBALL_CPU, 0xFF9BE86B);
+            btn(g, c1, y0 + row * 2, colW, 44, "FOOTBALL 2P", A_FOOTBALL_LOCAL, 0xFF51E5FF);
+            btn(g, c0, y0 + row * 3, colW, 44, "ARSENAL", A_ARSENAL, 0xFF7D8BFF);
+            btn(g, c1, y0 + row * 3, colW, 44, "CUSTOMIZE", A_STYLE, 0xFFFFC46B);
+            btn(g, c0, y0 + row * 4, colW, 44, "SETTINGS", A_SETTINGS, 0xFF8A93A8);
+            btn(g, c1, y0 + row * 4, colW, 44, "HOW TO PLAY", A_HOW, 0xFF8A93A8);
+        }
 
         g.size(11);
         g.text("Duels, survival and football · offline", 48, viewH - 24, 0x66FFFFFF);
@@ -2528,9 +2565,16 @@ public final class Game {
 
         g.size(16);
         g.text("BODY COLOR", 44, 116, 0xCCFFFFFF);
+        // The swatch row was a fixed 74-unit pitch, so eight colours ran off the
+        // right edge of any window narrower than 880 world units (split screen,
+        // foldable cover display). Wrap instead of overflowing.
+        int swatchPerRow = Math.max(2, (int) ((viewW - 92f) / 74f));
+        if (swatchPerRow > SKINS.length) {
+            swatchPerRow = SKINS.length;
+        }
         for (int i = 0; i < SKINS.length; i++) {
-            float x = 60 + i * 74;
-            float y = 150;
+            float x = 60 + (i % swatchPerRow) * 74;
+            float y = 150 + (i / swatchPerRow) * 78;
             g.circle(x, y, 26, SKINS[i]);
             g.line.setColor(profile.skinColor == SKINS[i] ? 0xFFFFC46B : 0x33FFFFFF);
             g.line.setStrokeWidth(profile.skinColor == SKINS[i] ? 4 : 2);
@@ -2538,13 +2582,19 @@ public final class Game {
             addBtn(x - 32, y - 32, 64, 64, A_COLOR_BASE + i);
             g.reset();
         }
+        int swatchRows = (SKINS.length + swatchPerRow - 1) / swatchPerRow;
 
+        float hairTop = 240 + (swatchRows - 1) * 78;
         g.size(16);
-        g.text("HAIR", 44, 240, 0xCCFFFFFF);
+        g.text("HAIR", 44, hairTop, 0xCCFFFFFF);
         String[] hairs = {"NONE", "SPIKY", "BAND", "CAP"};
-        for (int i = 0; i < 4; i++) {
-            float x = 44 + i * 130;
-            float y = 262;
+        int hairPerRow = Math.max(1, (int) ((viewW - 88f) / 130f));
+        if (hairPerRow > hairs.length) {
+            hairPerRow = hairs.length;
+        }
+        for (int i = 0; i < hairs.length; i++) {
+            float x = 44 + (i % hairPerRow) * 130;
+            float y = hairTop + 22 + (i / hairPerRow) * 52;
             btn(g, x, y, 116, 44, hairs[i], A_HAIR_BASE + i,
                     profile.hairStyle == i ? 0xFFFFC46B : 0xFF8A93A8);
         }
@@ -2586,22 +2636,32 @@ public final class Game {
         toggleRow(g, x, y + rowH * 3, wRow, rowH, "Sound", profile.sound, A_SOUND);
         toggleRow(g, x, y + rowH * 4, wRow, rowH, "Voice announcer", profile.voice, A_VOICE);
 
+        // Labelled buttons sat at fixed offsets (x+180, x+250) and ran off the
+        // right edge on a narrow window. Below 420 units of row width the label
+        // goes above the button instead of beside it.
+        boolean stacked = wRow < 420f;
         float y2 = y + rowH * 5 + 10;
         g.size(15);
         g.text("CPU DIFFICULTY", x + 16, y2 + 26, 0xCCFFFFFF);
-        btn(g, x + 180, y2 + 2, 190, 40, DIFF_NAMES[profile.difficulty], A_DIFF, 0xFF7D8BFF);
+        float diffY = stacked ? y2 + 38 : y2 + 2;
+        float diffX = stacked ? x + 16 : x + 180;
+        float diffW = stacked ? Math.min(190f, wRow - 32f) : 190f;
+        btn(g, diffX, diffY, diffW, 40, DIFF_NAMES[profile.difficulty], A_DIFF, 0xFF7D8BFF);
 
-        float y3 = y2 + 56;
+        float y3 = y2 + (stacked ? 92 : 56);
         g.size(12);
         g.text(confirmReset ? "Tap again to wipe everything" : "Wipes coins, unlocks and records",
-                x + 16, y3 + 28, confirmReset ? 0xFFFF6B8A : 0x88FFFFFF);
-        btn(g, x + 250, y3 + 4, 190, 40, confirmReset ? "TAP AGAIN!" : "RESET PROGRESS",
+                x + 16, y3 + (stacked ? 14 : 28), confirmReset ? 0xFFFF6B8A : 0x88FFFFFF);
+        float resetY = stacked ? y3 + 26 : y3 + 4;
+        float resetX = stacked ? x + 16 : x + 250;
+        float resetW = stacked ? Math.min(190f, wRow - 32f) : 190f;
+        btn(g, resetX, resetY, resetW, 40, confirmReset ? "TAP AGAIN!" : "RESET PROGRESS",
                 A_RESET, 0xFFFF6B8A);
 
         g.size(11);
         g.text("Wins " + profile.wins + "  ·  Losses " + profile.losses
                 + "  ·  Best streak " + profile.bestStreak, x, viewH - 32, 0x88FFFFFF);
-        g.text("Stick Duelist v0.3.9 · built in Arena Agent Mode", x, viewH - 14, 0x66FFFFFF);
+        g.text("Stick Duelist v0.3.10 · built in Arena Agent Mode", x, viewH - 14, 0x66FFFFFF);
         c.restore();
     }
 

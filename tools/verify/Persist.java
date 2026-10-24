@@ -1,0 +1,48 @@
+import android.content.Context;
+import com.arena.duelist.*;
+public final class Persist {
+    static int checks=0, fails=0;
+    static void check(String n, boolean ok, String d){checks++; if(!ok){fails++;System.out.println("FAIL "+n+"  ["+d+"]");}}
+    public static void main(String[] a){
+        Context ctx=new Context();
+        Profile p=new Profile(ctx);
+        p.coins=1234; p.wins=7; p.losses=3; p.streak=4; p.bestStreak=9;
+        p.skinColor=0xFF112233; p.hairStyle=2; p.starter=3;
+        p.gravity=false; p.instantKO=false; p.energyShield=false;
+        p.sound=false; p.voice=false; p.difficulty=3;
+        for(int i=0;i<Weapons.COUNT;i++) p.weaponUnlocked[i]=(i%2==0);
+        p.weaponUnlocked[3]=true;   // starter must be owned or load() resets it
+        p.save();
+        Profile q=new Profile(ctx);
+        check("coins persist", q.coins==1234, "coins="+q.coins);
+        check("wins persist", q.wins==7, "wins="+q.wins);
+        check("losses persist", q.losses==3, "losses="+q.losses);
+        check("streak persists", q.streak==4, "streak="+q.streak);
+        check("best streak persists", q.bestStreak==9, "best="+q.bestStreak);
+        check("skin persists", q.skinColor==0xFF112233, "skin="+Integer.toHexString(q.skinColor));
+        check("hair persists", q.hairStyle==2, "hair="+q.hairStyle);
+        check("starter persists", q.starter==3, "starter="+q.starter);
+        check("gravity persists", !q.gravity, "gravity="+q.gravity);
+        check("instant KO persists", !q.instantKO, "instantKO="+q.instantKO);
+        check("shield rule persists", !q.energyShield, "shield="+q.energyShield);
+        check("sound persists", !q.sound, "sound="+q.sound);
+        check("voice persists", !q.voice, "voice="+q.voice);
+        check("difficulty persists", q.difficulty==3, "diff="+q.difficulty);
+        boolean unlocks=true;
+        for(int i=0;i<Weapons.COUNT;i++) unlocks &= q.weaponUnlocked[i]==(i%2==0 || i==3);
+        check("unlocks persist", unlocks, "mismatch");
+
+        // buying with exactly enough coins
+        Profile r=new Profile(ctx);
+        int paid=-1; for(int i=0;i<Weapons.COUNT;i++) if(Weapons.DEFS[i].cost>0){paid=i;break;}
+        r.weaponUnlocked[paid]=false; r.coins=Weapons.DEFS[paid].cost; r.save();
+        int before=r.coins;
+        boolean bought=r.buy(paid);
+        check("a purchase at exactly the price succeeds", bought && r.coins==0, "bought="+bought+" coins="+r.coins);
+        check("buying twice does not charge twice", !r.buy(paid) && r.coins==0, "coins="+r.coins);
+        // negative coins can never be stored
+        r.addCoins(-9999);
+        check("coins never go negative", r.coins==0, "coins="+r.coins);
+        System.out.println("checks="+checks+" failures="+fails);
+    }
+}
