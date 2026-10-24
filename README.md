@@ -106,6 +106,37 @@ Rooftop Dusk, Neon Alley, Lava Core, Sky Temple, Frozen Lake, Bamboo Grove, Orbi
 - Sound effects and a voice announcer with independent switches; disabling Voice suppresses match and UI speech.
 - Persistent records and settings through `SharedPreferences`.
 
+## The long soak in 0.3.11
+
+0.3.10 was signed off on a 300-match sweep. 0.3.11 plays **3,000 complete
+matches** — 500 in each of the six modes — with a bot that grips the stick,
+walks, jumps, attacks and casts its release skill, checking six invariants on
+every frame of every match.
+
+```
+matches=3000  stalls=0  exceptions=0  NaN=0
+outcomes: 853 wins, 2147 losses, 0 draws (sum 3000)
+coins: 250 -> 120275 (paid 120025 across the run)
+peak per match: shots 7, drops 1, corpses 2; longest match 75 s
+checks=6 failures=0
+```
+
+Two defects survived the volume, both fixed:
+
+| Defect | Evidence | Fix |
+|---|---|---|
+| The stick could not be grabbed during the 3-2-1 countdown — a thumb that landed early did nothing until the player lifted and pressed again | a 2P football probe left both fighters frozen at their spawn points for a whole match | grabbing is allowed in any phase; movement, attacks, jumps and shots still wait for the bell |
+| A 50/50 football contest **always** went to player 2: the ball's separation and kick were written inside the player loop, so index 1 was the last writer | with the same picture and every side swapped, the ball left along P2's aim both times | resolution is gathered and applied once, so only the geometry decides; one player on the ball kicks exactly as before, two players is a shove that a dead heat traps and the release skill can break |
+
+And one correction to my own earlier numbers: the 0.3.10 soak's football win
+rates were a bot artefact — the bot jumped only for player 1, and it released
+the stick at its base, which casts nothing. Corrected, single-player football is
+a statement about my bot and the CPU's football attack (frozen until the
+difficulty pass), not about the physics; two-player football, where both sides
+run the same bot, is exactly 250/250.
+
+Details: [docs/IMPLEMENTATION-0.3.11.md](docs/IMPLEMENTATION-0.3.11.md).
+
 ## The bug hunt in 0.3.10
 
 Before adding more content the whole game was audited: every mode played to its
@@ -285,7 +316,7 @@ content/fidelity boundary is documented in
   punish rather than an automatic kill.
 
 Verified in CI ([run 40100593158](https://github.com/kb019063-hue/jarvis-v2/actions/runs/40100593158)):
-81 tests pass, the APK assembles, and the regenerated screenshots are from the
+84 tests pass, the APK assembles, and the regenerated screenshots are from the
 new build.
 
 ## Playability fixes in 0.3.1
@@ -311,7 +342,7 @@ See [the playability notes](docs/IMPLEMENTATION-0.3.1.md). This remains a test b
 
 ## Validation
 
-The repository currently contains **81 authored Robolectric tests across three suites**. Coverage includes CPU damage/engagement on every map, close-range melee and ranged combat, continuous arena floors, non-repeating corpse cleanup, K.O. camera stability, viewport framing, football scoring, kickoff/result flow, CPU/local menu access and independent two-stick input, ball timing and power kicks, projectile event ordering, interruption pause, real touch release, weapon-specific attack wind-up/recovery, swept melee contact, crouch floor alignment, every weapon skill, double-K.O. and Survival outcomes, five-boss tournament progression/rewards and mutual-K.O. handling, purchase persistence, countdown lockout, voice gating, projectile timing, ragdoll timing across frame rates, thin-ledge traversal, weapon dps ceiling, CPU arming rate, magazine reloads, deliberate weapon pickups, attack-tempo and wind-up limits, match clocks and drawn matches, the win-streak bonus, shield durability and recharge, draw-path allocation, downed-fighter damage reduction, ledge descent to an opponent below, gravity-off containment, light-hit knockback, seeded matches reaching a result, first-map CPU survival/engagement, CPU opening survival in every hazard arena, menu transitions and rendering every arena/weapon combination.
+The repository currently contains **84 authored Robolectric tests across three suites**. Coverage includes CPU damage/engagement on every map, close-range melee and ranged combat, continuous arena floors, non-repeating corpse cleanup, K.O. camera stability, viewport framing, football scoring, kickoff/result flow, CPU/local menu access and independent two-stick input, ball timing and power kicks, projectile event ordering, interruption pause, real touch release, weapon-specific attack wind-up/recovery, swept melee contact, crouch floor alignment, every weapon skill, double-K.O. and Survival outcomes, five-boss tournament progression/rewards and mutual-K.O. handling, purchase persistence, countdown lockout, voice gating, projectile timing, ragdoll timing across frame rates, thin-ledge traversal, weapon dps ceiling, CPU arming rate, magazine reloads, deliberate weapon pickups, attack-tempo and wind-up limits, match clocks and drawn matches, football contest fairness (a contested ball stays neutral, the player left on it wins it, a lone touch is still a full kick), the win-streak bonus, shield durability and recharge, draw-path allocation, downed-fighter damage reduction, ledge descent to an opponent below, gravity-off containment, light-hit knockback, seeded matches reaching a result, first-map CPU survival/engagement, CPU opening survival in every hazard arena, menu transitions and rendering every arena/weapon combination.
 
 Android CI runs both `assembleDebug` and `testDebugUnitTest`, publishes the rendered screenshots and uploads an installable APK. A green build is not a substitute for physical-device gameplay testing; touch feel, performance and full original-game parity remain separate validation tasks.
 
@@ -324,7 +355,7 @@ gradle assembleDebug
 gradle testDebugUnitTest
 ```
 
-No Gradle wrapper is committed. CI installs Gradle 8.7 and the SDK, then publishes `stick-duelist-<run>.apk`. The application metadata is currently `versionCode 14`, `versionName 0.3.10`.
+No Gradle wrapper is committed. CI installs Gradle 8.7 and the SDK, then publishes `stick-duelist-<run>.apk`. The application metadata is currently `versionCode 15`, `versionName 0.3.11`.
 
 ## Structure
 

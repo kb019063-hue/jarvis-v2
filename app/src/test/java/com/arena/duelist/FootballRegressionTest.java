@@ -198,4 +198,82 @@ public class FootballRegressionTest {
         assertEquals(100f, g.debugFighter(1).health, 0f);
         assertEquals(100f - p.r, p.x, 0.01f);
     }
+
+    /**
+     * Two players on the ball is a shove, not a queue. The update loop used to
+     * write the kick inside the player loop, so index 1 was the last writer and
+     * a head-on 50/50 always went P2's way, whichever side P2 stood on.
+     */
+    @Test public void contestedBallIsNotHandedToEitherPlayer() {
+        for (int swapped = 0; swapped < 2; swapped++) {
+            Football ball = new Football();
+            ball.reset();
+            ball.x = 700f;
+            ball.y = 618f;
+            ball.vx = 0f;
+            ball.vy = 0f;
+            Fighter[] both = players();
+            Fighter left = both[swapped];
+            Fighter right = both[1 - swapped];
+            left.x = 662f;
+            right.x = 738f;
+            left.y = 620f;
+            right.y = 620f;
+            left.aimX = 1f;
+            left.facing = 1;
+            right.aimX = -1f;
+            right.facing = -1;
+            for (int i = 0; i < 60; i++) ball.update(1f / 60f, both);
+            assertEquals("contested ball must not drift", 700f, ball.x, 1.5f);
+            assertEquals("contested ball must not be kicked away", 0f, ball.vx, 1f);
+        }
+    }
+
+    @Test public void aPlayerLeftOnTheBallWinsIt() {
+        Football ball = new Football();
+        ball.reset();
+        ball.x = 700f;
+        ball.y = 618f;
+        ball.vx = 0f;
+        ball.vy = 0f;
+        Fighter[] both = players();
+        both[0].x = 662f;
+        both[1].x = 738f;
+        both[0].y = 620f;
+        both[1].y = 620f;
+        both[0].aimX = 1f;
+        both[0].facing = 1;
+        both[1].aimX = -1f;
+        both[1].facing = -1;
+        for (int i = 0; i < 60; i++) ball.update(1f / 60f, both);
+        // The second player steps off the ball; the one still on it must take it.
+        both[1].x = 1100f;
+        boolean left = false;
+        for (int i = 0; i < 90 && !left; i++) {
+            // Still walking into the ball: a stationary fighter rests exactly at
+            // contact distance and never touches it again.
+            both[0].x += 1.5f;
+            both[0].vx = 90f;
+            ball.update(1f / 60f, both);
+            left = ball.vx > 400f;
+        }
+        assertTrue("the player left on the ball must win it", left);
+    }
+
+    @Test public void onePlayerOnTheBallStillKicksItHard() {
+        Football ball = new Football();
+        ball.reset();
+        ball.x = 700f;
+        ball.y = 618f;
+        ball.vx = 0f;
+        ball.vy = 0f;
+        Fighter[] both = players();
+        both[0].x = 662f;
+        both[0].y = 620f;
+        both[0].aimX = 1f;
+        both[0].facing = 1;
+        both[1].x = 1200f;
+        ball.update(1f / 60f, both);
+        assertTrue("a lone touch must still be a real kick", ball.vx > 400f);
+    }
 }

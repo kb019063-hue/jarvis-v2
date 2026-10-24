@@ -241,11 +241,12 @@ public final class Game {
                 releaseControls();
                 return;
             }
-            // Countdown, K.O. and result transitions must not accept attacks or
-            // jumps. Physics continues, but combat input only belongs to FIGHT.
-            if (phase != PH_FIGHT) {
-                return;
-            }
+            // Combat input only belongs to FIGHT, but the stick itself may be
+            // grabbed in any phase. It used to be refused here, so a thumb
+            // that landed during the 3-2-1 countdown never picked up the
+            // stick: the player had to lift and press again when the fight
+            // started. readControls() only runs during FIGHT and pointerUp()
+            // only casts a skill during FIGHT, so grabbing early is inert.
             if (isLocal()) {
                 // One stick per player: hold to move/aim/attack, release for
                 // the equipped weapon's skill. No separate button clusters.

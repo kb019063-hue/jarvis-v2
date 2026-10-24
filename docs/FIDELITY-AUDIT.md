@@ -110,13 +110,16 @@ isolated physics probes). Full write-up: `IMPLEMENTATION-0.3.2.md`.
 | 27 | Medium | Menus overflowed narrow windows: the title's help button sat off the left edge, two settings rows ran past the right edge, and most colour swatches were unreachable | 22 failing hitbox checks at split-screen and square window shapes | **Fixed** in 0.3.10 |
 | 28 | Medium | Hit-stop froze the match clock, so a "90 s" round ran longer and the drift depended on the frame rate | 0.3-0.9 s of drift over 10 s of fighting between 30 and 144 fps | **Fixed** in 0.3.10 (clock on wall time) |
 | 29 | Low | One allocation per frame survived the 0.3.8 draw pass | a `boolean[2]` allocated every frame in `updatePickups` | **Fixed** in 0.3.10 |
+| 30 | Medium | The stick could not be grabbed during the 3-2-1 countdown, so a thumb that landed early did nothing and the player had to lift and press again | 2P football probe: both fighters frozen at their spawn points for a whole match | **Fixed** in 0.3.11 (grabbing is inert until the fight starts, but allowed) |
+| 31 | High | A 50/50 football contest always went to player 2: the ball's separation and kick were written inside the player loop, so index 1 was the last writer | same geometry with every side swapped sent the ball along P2's aim both times | **Fixed** in 0.3.11 (order-independent resolution; mirrored probe and 3 regression tests) |
+| 32 | Low | Single-player football win rates in the 0.3.10 soak were a bot artefact, not a game measurement | the bot jumped only for player 1 and released the stick at its base, which casts nothing | Corrected in 0.3.11; both players now jump and cast identically |
 | 9 | Low | No physical-device testing of frame pacing or touch feel | no hardware in the writing environment | Open |
 
 ## How to check this yourself
 
 - Install `docs/screenshots/*.png` are rendered by the test suite each CI run,
   so they reflect the real code.
-- Run `gradle testDebugUnitTest`; the 81 methods exercise combat, CPU
+- Run `gradle testDebugUnitTest`; the 84 methods exercise combat, CPU
   navigation, camera, football, bosses and the input model.
 - The pre-fix numbers in the table above came from `tools/verify/` — a
   headless harness that compiles the game classes and runs real matches with

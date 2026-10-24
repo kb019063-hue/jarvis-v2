@@ -40,6 +40,8 @@ They are kept here as reproducible evidence, not as part of the app.
 | `Timing.java` | Frame-rate independence: jump apex, damage per second, match clock and extreme step sizes at 30-144 fps |
 | `InputAudit.java` | Stuck sticks across pause/resume, countdown releases, two-thumb local play, purchase charging and mid-match resize |
 | `Persist.java` | Profile round-trip for every field, and purchase safety (no double charge, never negative) |
+| `Soak.java` | Long soak: complete matches in every mode with a player bot that fights, jumps and casts skills; 6 invariants per match and a stall cap above each format's worst case |
+| `ProbeFair.java` | Football fairness: a mirrored 50/50 contest must not follow one player's aim, and a trapped ball must still be winnable |
 
 ## Toolchain note
 
