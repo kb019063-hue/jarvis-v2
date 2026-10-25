@@ -7,4 +7,4 @@ set -eu
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 TC="${DUELIST_TOOLCHAIN:-$HOME/.toolchain}"
 [ -d "$TC/harness" ] || { echo "build first: tools/headless/build.sh" >&2; exit 1; }
-exec "$TC/java/bin/java" -cp "$TC/stubs/classes:$TC/game:$TC/harness" "$@"
+exec "$TC/java/bin/java" -cp "$TC/stubs/classes:$TC/game:$TC/harness:$TC/fakes:$TC/testcheck" "$@"

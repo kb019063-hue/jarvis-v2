@@ -442,4 +442,15 @@ public class PlayabilityTest {
         assertEquals(6, g.debugScreen());
         assertEquals(2, g.debugRoundWinsA());
     }
+
+    @Test public void fightersSpawnFacingEachOtherAndContrastYellowSkin() {
+        Game g = boot(1, 0);
+        g.profile.skinColor = 0xFFFFE52E;
+        g.debugStartMatch(1, 0);
+        Fighter a = g.debugFighter(0);
+        Fighter b = g.debugFighter(1);
+        assertEquals(1, a.facing);
+        assertEquals(-1, b.facing);
+        assertTrue("yellow P1 skin must give P2 a contrasting color", a.color != b.color);
+    }
 }

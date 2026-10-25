@@ -12,8 +12,9 @@ mistakes; ignoring it means re-paying for them.
 An Android game written from scratch in plain Java + Canvas (no engine, no game
 framework), with the original as the fidelity target: one joystick where release
 casts the weapon skill, ragdoll knockouts, coins and weapon unlocks, the arena
-and mode structure, the menu. Current release is **0.3.12**, `versionCode 16`.
-14 source files, ~7,400 lines in `app/src/main/java/com/arena/duelist`.
+and mode structure, the menu. Current release is **0.3.15**, `versionCode 19`
+(bump `versionCode` and `versionName` on every round of changes).
+14 source files in `app/src/main/java/com/arena/duelist`.
 
 Shipped so far: 12 weapons, 10 arenas plus a football stadium, 6 modes (1P, 2P,
 survival, boss tournament, football vs CPU, 2P football), shields, ragdolls,

@@ -19,6 +19,8 @@ public final class Projectile {
     /** Boomerangs survive a hit: cap them to one hit per pass, two per throw. */
     public int hitCount;
     public boolean hitThisPass;
+    /** True after a melee weapon has deflected/parried this projectile. */
+    public boolean deflected;
 
     public Projectile(int weapon, int owner, float x, float y, float vx, float vy) {
         Weapons.Def d = Weapons.DEFS[weapon];
@@ -44,11 +46,19 @@ public final class Projectile {
         timer += dt;
         prevX = x;
         prevY = y;
-        x += vx * dt;
-        y += vy * dt;
-        angle += spin * dt;
         if (special == 1) {
             vy += 900f * dt;
+        } else if (weapon == Weapons.BOW) {
+            vy += 210f * dt;
+        } else if (weapon == Weapons.KUNAI) {
+            vy += 180f * dt;
+        }
+        x += vx * dt;
+        y += vy * dt;
+        if (spin != 0f) {
+            angle += spin * dt;
+        } else if (weapon == Weapons.BOW || weapon == Weapons.KUNAI) {
+            angle = (float) Math.atan2(vy, vx);
         }
         life -= dt;
         if (life <= 0f) {

@@ -7,8 +7,9 @@ public final class Persist {
         Context ctx=new Context();
         Profile p=new Profile(ctx);
         p.coins=1234; p.wins=7; p.losses=3; p.streak=4; p.bestStreak=9;
-        p.skinColor=0xFF112233; p.hairStyle=2; p.starter=3;
-        p.gravity=false; p.instantKO=false; p.energyShield=false;
+        p.bestWave=11; p.bossClears=3;
+        p.skinColor=0xFF112233; p.hairStyle=2; p.p2SkinColor=0xFF445566; p.p2HairStyle=3; p.starter=3;
+        p.gravity=false; p.instantKO=false; p.energyShield=false; p.fixedStick=true;
         p.sound=false; p.voice=false; p.difficulty=3;
         for(int i=0;i<Weapons.COUNT;i++) p.weaponUnlocked[i]=(i%2==0);
         p.weaponUnlocked[3]=true;   // starter must be owned or load() resets it
@@ -19,12 +20,17 @@ public final class Persist {
         check("losses persist", q.losses==3, "losses="+q.losses);
         check("streak persists", q.streak==4, "streak="+q.streak);
         check("best streak persists", q.bestStreak==9, "best="+q.bestStreak);
+        check("best wave persists", q.bestWave==11, "bestWave="+q.bestWave);
+        check("boss clears persist", q.bossClears==3, "bossClears="+q.bossClears);
         check("skin persists", q.skinColor==0xFF112233, "skin="+Integer.toHexString(q.skinColor));
         check("hair persists", q.hairStyle==2, "hair="+q.hairStyle);
+        check("p2 skin persists", q.p2SkinColor==0xFF445566, "p2Skin="+Integer.toHexString(q.p2SkinColor));
+        check("p2 hair persists", q.p2HairStyle==3, "p2Hair="+q.p2HairStyle);
         check("starter persists", q.starter==3, "starter="+q.starter);
         check("gravity persists", !q.gravity, "gravity="+q.gravity);
         check("instant KO persists", !q.instantKO, "instantKO="+q.instantKO);
         check("shield rule persists", !q.energyShield, "shield="+q.energyShield);
+        check("fixed stick persists", q.fixedStick, "fixedStick="+q.fixedStick);
         check("sound persists", !q.sound, "sound="+q.sound);
         check("voice persists", !q.voice, "voice="+q.voice);
         check("difficulty persists", q.difficulty==3, "diff="+q.difficulty);

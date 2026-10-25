@@ -196,6 +196,42 @@ public final class LayoutAudit {
                 check("arena grid can start at " + pw + "x" + ph, start, "no A_START_MATCH");
             }
 
+            // Lobby with both weapon drawers expanded & scrolled: zero overlaps, all on-screen, FIGHT! live.
+            {
+                Game gl = newGame(pw, ph);
+                goTo(gl, 8, inv);
+                for (int actId : new int[] { 251, 254, 252 }) {
+                    for (float[] b : buttons(gl)) {
+                        if ((int) b[0] == actId) {
+                            gl.pointerDown(1, ((b[1] + b[3]) * 0.5f) * inv, ((b[2] + b[4]) * 0.5f) * inv);
+                            gl.pointerUp(1, ((b[1] + b[3]) * 0.5f) * inv, ((b[2] + b[4]) * 0.5f) * inv);
+                            gl.tick(1f / 60f);
+                            break;
+                        }
+                    }
+                }
+                ArrayList<float[]> lb = buttons(gl);
+                boolean hasStart = false;
+                for (int i2 = 0; i2 < lb.size(); i2++) {
+                    float[] a = lb.get(i2);
+                    if ((int) a[0] == 28) hasStart = true;
+                    boolean on = a[1] >= -0.5f && a[2] >= -0.5f && a[3] <= viewW + 0.5f && a[4] <= viewH + 0.5f;
+                    if (!on) {
+                        check("expanded lobby button on screen at " + pw + "x" + ph, false,
+                                "action " + (int) a[0]);
+                    }
+                    for (int j = i2 + 1; j < lb.size(); j++) {
+                        float[] b = lb.get(j);
+                        boolean overlap = a[1] < b[3] - 1f && b[1] < a[3] - 1f && a[2] < b[4] - 1f && b[2] < a[4] - 1f;
+                        if (overlap) {
+                            check("expanded lobby no overlapping buttons at " + pw + "x" + ph, false,
+                                    "actions " + (int) a[0] + " and " + (int) b[0]);
+                        }
+                    }
+                }
+                check("expanded lobby keeps FIGHT live at " + pw + "x" + ph, hasStart, "no A_START_MATCH");
+            }
+
             // The pause menu is drawn over a live match.
             Game g = newGame(pw, ph);
             call(g, "debugStartMatch", new Class<?>[] { int.class, int.class }, 0, 0);

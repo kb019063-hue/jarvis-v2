@@ -26,6 +26,7 @@ public final class Football {
         float h = dt / steps;
         for (int step = 0; step < steps; step++) {
             for (int i = 0; i < 2; i++) kickTimers[i] = Math.max(0f, kickTimers[i] - h);
+            float prevY = y;
             vy += 1150f * h;
             vx *= (float) Math.exp(-0.20f * h);
             x += vx * h;
@@ -40,6 +41,14 @@ public final class Football {
             if (y - RADIUS < CEILING) {
                 y = CEILING + RADIUS;
                 vy = Math.abs(vy) * 0.8f;
+            }
+            // If the ball is already inside a goal mouth below the bar and rises
+            // into the underside of the crossbar, bounce it downward off the bar
+            // instead of teleporting it horizontally out to x = RADIUS.
+            if (prevY - RADIUS >= GOAL_TOP && y - RADIUS < GOAL_TOP
+                    && (x < RADIUS || x > WIDTH - RADIUS)) {
+                y = GOAL_TOP + RADIUS;
+                vy = Math.abs(vy) * 0.75f;
             }
             // Entire ball must enter below the crossbar. Side walls above it bounce.
             if (y - RADIUS >= GOAL_TOP) {
@@ -106,6 +115,8 @@ public final class Football {
             if (touchers > 0) {
                 x += pushX / touchers;
                 y += pushY / touchers;
+                impulseX /= touchers;
+                impulseY /= touchers;
             }
             vx = vx0 + impulseX;
             vy = vy0 + impulseY;

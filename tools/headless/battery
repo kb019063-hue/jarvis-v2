@@ -22,6 +22,8 @@ run() {
 }
 
 run Harness
+run BugRegressions
+run JUnitSuite
 run PickerFlow
 run MenuGraph
 run LayoutAudit

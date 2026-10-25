@@ -103,9 +103,26 @@ Rooftop Dusk, Neon Alley, Lava Core, Sky Temple, Frozen Lake, Bamboo Grove, Orbi
 ### Meta and accessibility
 
 - Coins, a shop-style weapon picker on the way into every match (buy with the BUY button, never by tapping a card), persistent starter selection, body colours and hair styles.
-- Gravity, instant-KO hazard and energy-shield house rules. With the shield rule on, holding DOWN blocks 85 % of damage; the shield recharges after a short pause and a broken one comes back within a few seconds.
+- Gravity, instant-KO hazard and energy-shield house rules. With the shield rule on, holding DOWN projects a high-visibility directional energy dome that absorbs 94 % of incoming damage without hit-stun lockout; the shield recharges after a short pause and a broken one comes back within a few seconds.
 - Sound effects and a voice announcer with independent switches; disabling Voice suppresses match and UI speech.
 - Persistent records and settings through `SharedPreferences`.
+
+## Character Design, Fluid Motion & Matchup Lobby in 0.3.15
+
+0.3.13–0.3.15 redesign the pre-match matchup lobby after *Supreme Duelist Stickman* and overhaul character anatomy, martial-arts motion, secondary cloth physics, weapon grips, live stick-driven blade swinging, shields, movement and ballistics across the engine:
+
+- **Expressive Character Design & 8 Iconic Archetypes (`0.3.15`):** Fighters now feature 2.5D specular head shading, gaze-tracking battle eyes (`> <` hurt wince, fierce slash brow, `X X` ragdoll KO eyes), tapered athletic V-torsos, martial-arts belts, directional boots, and **8 distinct headgear styles** (`Classic`, `Spiky`, `Ninja`, `Cap`, `Ronin Kasa`, `Knight Helm`, `Cyber Visor`, `Royal Crown`). All 5 Bosses (`Ironclad` Knight Helm, `Sky Lancer` Ronin Kasa, `Nightfall` Ninja Band, `Void Witch` Cyber Visor, `The Overlord` Royal Crown), 1P CPU rivals, and Survival wave enemies wear distinct weapon-matched headgear and rival palettes, and players can cycle styles directly on the lobby pedestals (`STYLE · <NAME>`) or in `Customize`.
+- **Fluid Martial-Arts Stances, 2-Bone Leg IK & Verlet Cloth Physics (`0.3.15`):** Replaces flat rail-sliding feet and stiff idle poles with an asymmetric martial-arts ready stance, idle breathing, gaze tracking, **exact 2-bone forward knee IK** matching `Ragdoll` bone lengths, elliptical sprint strides where swinging feet lift clear off the floor, airborne jump knee-tucks, cushioned landing knee-compression (`landSquashT`), and zero-allocation 5-node Verlet flowing headbands, helm plumes, royal scarves, and belt sashes.
+- **Authentic Two-Handed & Dual-Wield Weapon Grips + 2-Bone Elbow IK (`0.3.14`):** Both hands (`HAND_L` and `HAND_R`) physically grasp every weapon with closed outlined knuckles and anatomically bent elbows—two-handed pommel/hilt grip on `Sword` and `Energy Blade`, balanced rear-butt + fore-shaft polearm grip on `Spear` and `Hammer`, **true dual-wielding** with one saber in each hand on `Dual Sabers`, front bow-hand + rear string-drawing hand with a live elastic bowstring and nocked arrow on `Bow`, upright two-handed Weaver stance on `Pistol`, and alternating left/right boxing guard on `Fists`.
+- **Live Stick-Whip Swinging & Downward Torso Bullet Deflection (`0.3.14`):** Rotating or flicking the joystick physically swings melee blades and polearms with real rotational inertia (`bladeAngVel`) and tapered motion-blur slash ribbons **even when far from the AI or between attack cooldowns**. Flicking or sweeping the stick **downward** when a bullet flies toward your torso chops your blade across your chest/waist (`DEFLECT!`) before transitioning into the Energy Shield if held straight down.
+
+- **Supreme Duelist Matchup Lobby:** Pressing **1P vs CPU** (or **2P / Survival / Boss**) opens a unified matchup stage with **1P** standing on a left pedestal, a live miniature **Arena Preview** in the centre flanked by `<` / `>` map arrows and a `RANDOM` button, and **CPU / 2P** on a right pedestal. Tapping either fighter's weapon box expands a non-fullscreen scrollable weapon drawer sorted from free/affordable gear up to the newest/most expensive unlocks (`Energy Blade`, `1500` coins) at the bottom.
+- **Athletic Platform Ledge Climb (Mantle):** Jumping into or brushing the lip of an elevated ledge or stage island catches the edge with both hands and vaults smoothly onto the platform instead of bouncing sideways into lava, spikes or pits.
+- **High-Visibility, Continuous Energy Shield:** Active shields render a glowing force-field dome, dark contrast outline, electric rim, reinforced `124°` directional front Aegis arc, orbiting hex nodes, and an overhead integrity bar. Blocked hits impact on the outer `47 px` dome wall, absorb **94 %** of damage, and no longer trigger `hurtT` lockout—so holding shield reliably blocks rapid AI `Pistol` volleys and multi-hit combos until guard break.
+- **Sword & Melee Bullet Deflection + Steel Clashes:** Swinging a `Sword`, `Dual Sabers`, or `Energy Blade` parries and reflects incoming bullets, arrows, kunai, bolts and boomerangs back toward the shooter (and bats live bombs back across the stage), while held melee blades ricochet direct shots off the steel with sparks (`CLANG!`). Simultaneous melee swings collide steel-on-steel (`CLASH!`) with mass-weighted recoil and zero health loss.
+- **Ballistics, Anatomy & Surface Physics:** `Pistol` shots feature muzzle flash, gunsmoke, physical shooter kickback and supersonic bullet tracers; `Bow` arrows and `Kunai` follow gravitational arcs with pitch alignment; direct head impacts score `1.2x` **Headshots** and low leg sweeps deal `+30 %` poise break; `Frozen Lake` applies low-traction ice glide and surface-matched landing/skid dust.
+
+Details: [docs/IMPLEMENTATION-0.3.13.md](docs/IMPLEMENTATION-0.3.13.md), [docs/IMPLEMENTATION-0.3.14.md](docs/IMPLEMENTATION-0.3.14.md), [docs/IMPLEMENTATION-0.3.15.md](docs/IMPLEMENTATION-0.3.15.md).
 
 ## The menu in 0.3.12
 
@@ -433,7 +450,7 @@ gradle assembleDebug
 gradle testDebugUnitTest
 ```
 
-No Gradle wrapper is committed. CI installs Gradle 8.7 and the SDK, then publishes `stick-duelist-<run>.apk`. The application metadata is currently `versionCode 16`, `versionName 0.3.12`.
+No Gradle wrapper is committed. CI installs Gradle 8.7 and the SDK, then publishes `stick-duelist-<run>.apk`. The application metadata is currently `versionCode 18`, `versionName 0.3.14`.
 
 ## Structure
 
