@@ -339,14 +339,15 @@ public final class Shots {
         }
         shot(cm, dir, "combat-archetypes-motion");
 
-        // Phase 7 showcase 1: Pre-match lobby with GIANT GEAR Battle Modifier & Katana vs Scythe
+        // Phase 7/8 showcase: Pre-match lobby with IMPOSSIBLE CPU, Cyber Foundry & GIANT GEAR
         Game gg = game(pw, ph);
         gg.profile.coins = 5000;
         gg.profile.buy(Weapons.KATANA);
         gg.profile.starter = Weapons.KATANA;
         gg.profile.hairStyle = 4; // RONIN KASA
-        gg.profile.difficulty = 3; // INSANE
+        gg.profile.difficulty = 4; // IMPOSSIBLE
         tap(gg, action("A_QUICK"));
+        tap(gg, action("A_MAP_PREV")); // wrap to Cyber Foundry (12/12)
         tap(gg, action("A_TOGGLE_P2_WEAPONS"));
         tap(gg, action("A_P2_SCROLL_DOWN"));
         tap(gg, action("A_P2_SCROLL_DOWN"));
@@ -383,6 +384,28 @@ public final class Shots {
             na.tick(1f / 60f);
         }
         shot(na, dir, "combat-new-arsenal");
+
+        // Phase 8 showcase: Cyber Foundry interactive stage (Jump Pad, Explosive Barrel & Power Orbs)
+        Game cf = game(pw, ph);
+        cf.profile.difficulty = 4; // IMPOSSIBLE
+        call(cf, "debugStartMatch", new Class<?>[] { int.class, int.class }, 0, 11); // Cyber Foundry
+        call(cf, "debugStartFight", new Class<?>[] {});
+        Fighter cfP1 = (Fighter) invoke(cf, "debugFighter", new Class<?>[] { int.class }, 0);
+        Fighter cfP2 = (Fighter) invoke(cf, "debugFighter", new Class<?>[] { int.class }, 1);
+        float foundryFloor = Maps.ALL[11].platforms.get(0).r.top - Fighter.FEET;
+        cfP1.reset(790f, foundryFloor);
+        cfP2.reset(1000f, foundryFloor);
+        cfP1.spawnT = cfP2.spawnT = 0f;
+        cfP1.giveWeapon(Weapons.KATANA);
+        cfP2.giveWeapon(Weapons.ENERGY_BLADE);
+        call(cf, "debugSpawnPowerOrb", new Class<?>[] { int.class, float.class, float.class },
+                1, 1080f, 704f);
+        cf.pointerDown(1, 140f * ks, 448f * ks);
+        cf.pointerMove(1, 152f * ks, 380f * ks); // launch smoothly off Jump Pad!
+        for (int t = 0; t < 10; t++) {
+            cf.tick(1f / 60f);
+        }
+        shot(cf, dir, "interactive-foundry-combat");
 
         System.out.println("done");
     }

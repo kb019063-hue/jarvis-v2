@@ -5,10 +5,10 @@ import android.graphics.RectF;
 import java.util.List;
 import java.util.Random;
 
-/** Opponent AI: 4-tier tactical reaction, predictive aim, shielding, blade parries & punishes. */
+/** Opponent AI: 5-tier tactical reaction (EASY..IMPOSSIBLE), predictive aim, parries & punishes. */
 public final class Cpu {
 
-    private static final float MAX_ROUTE_RISE = 175f;
+    private static final float MAX_ROUTE_RISE = 155f;
     private static final float MAX_ROUTE_GAP = 260f;
 
     private final Random rnd = new Random();
@@ -89,14 +89,15 @@ public final class Cpu {
             return;
         }
 
-        int tier = Math.max(0, Math.min(3, level));
+        int tier = Math.max(0, Math.min(4, level));
         thinkTimer -= dt;
         attackTimer = Math.max(0f, attackTimer - dt);
         jumpCooldown = Math.max(0f, jumpCooldown - dt);
         shieldCooldown = Math.max(0f, shieldCooldown - dt);
         parryCooldown = Math.max(0f, parryCooldown - dt);
 
-        float reaction = tier == 0 ? 0.40f : (tier == 1 ? 0.26f : (tier == 2 ? 0.16f : 0.09f));
+        float reaction = tier == 0 ? 0.40f
+                : (tier == 1 ? 0.26f : (tier == 2 ? 0.16f : (tier == 3 ? 0.09f : 0.0f)));
 
         float dx = foe.x - me.x;
         float dy = foe.y - me.y;
@@ -167,35 +168,39 @@ public final class Cpu {
                 && me.hurtT <= 0f && me.spawnT <= 0f;
         attack = false;
 
-        // Tactical projectile & melee defense for HARD (2) and INSANE (3).
+        // Tactical projectile & melee defense for HARD (2), INSANE (3), and IMPOSSIBLE (4).
         float shotThreatT = incomingProjectileEta(me, shots);
         boolean canParryBlade = !ranged && !me.isFistStyle()
                 && me.weapon != Weapons.HAMMER;
-        if (tier >= 3 && shotThreatT > 0f && shotThreatT <= 0.19f
+        float parryWindow = tier == 4 ? 0.28f : 0.19f;
+        if (tier >= 3 && shotThreatT > 0f && shotThreatT <= parryWindow
                 && canParryBlade && parryCooldown <= 0f && !me.shieldBroken) {
-            // INSANE: active downward-torso blade parry to deflect incoming bullets/arrows!
+            // INSANE / IMPOSSIBLE: active downward-torso blade parry deflects bullets back!
             shield = false;
             shieldHoldT = 0f;
             me.faceDirection(dx >= 0 ? 1 : -1);
             me.triggerDownwardSlash();
-            parryCooldown = 0.55f;
-        } else if (tier >= 2 && !me.shieldBroken && me.shield > 28f && shieldCooldown <= 0f) {
-            boolean imminentMelee = foe.attacking && !ready
-                    && Math.abs(dy) < 58f && dist <= foe.weaponReach() + 42f;
-            boolean imminentShot = shotThreatT > 0f && shotThreatT <= (tier >= 3 ? 0.30f : 0.24f);
+            parryCooldown = tier == 4 ? 0.04f : 0.55f;
+        } else if (tier >= 2 && !me.shieldBroken
+                && me.shield > (tier == 4 ? 8f : 28f) && shieldCooldown <= 0f) {
+            boolean imminentMelee = foe.attacking && (tier == 4 || !ready)
+                    && Math.abs(dy) < 62f && dist <= foe.weaponReach() + 48f;
+            boolean imminentShot = shotThreatT > 0f
+                    && shotThreatT <= (tier == 4 ? 0.34f : (tier >= 3 ? 0.30f : 0.24f));
+            float maxHold = tier == 4 ? 0.15f : 0.34f;
             if (imminentShot || (tier >= 3 && imminentMelee)) {
                 shieldHoldT += dt;
-                if (shieldHoldT <= 0.34f) {
+                if (shieldHoldT <= maxHold) {
                     shield = true;
                     move = 0f;
                     return;
                 }
                 shield = false;
                 shieldHoldT = 0f;
-                shieldCooldown = 0.72f;
+                shieldCooldown = tier == 4 ? 0.12f : 0.72f;
             } else {
                 if (shieldHoldT > 0f) {
-                    shieldCooldown = 0.35f;
+                    shieldCooldown = tier == 4 ? 0.08f : 0.35f;
                 }
                 shield = false;
                 shieldHoldT = 0f;
@@ -205,7 +210,7 @@ public final class Cpu {
             shieldHoldT = 0f;
         }
 
-        // INSANE evasive hop over incoming projectiles when shield is on cooldown/low.
+        // INSANE / IMPOSSIBLE evasive hop over incoming projectiles when shield is unavailable.
         if (tier >= 3 && shotThreatT > 0f && shotThreatT <= 0.26f
                 && me.onGround && !hazardDanger(me, arena, me.x + dir * 36f, 36f)) {
             requestJump(me);
@@ -216,8 +221,16 @@ public final class Cpu {
         if (!ranged && close) {
             routePlatform = -1;
             jump = false;
-            float ideal = Math.max(34f, me.weaponReach() * 0.65f + 28f);
-            move = dist > ideal + 5f ? dir * (punishWindow ? 0.85f : 0.45f) : 0f;
+            float ideal = tier == 4
+                    ? Math.max(32f, me.weaponReach() * 0.78f + 22f)
+                    : Math.max(34f, me.weaponReach() * 0.65f + 28f);
+            if (tier == 4 && !ready && dist < foe.weaponReach() + 34f
+                    && safeStep(me, arena, -dir)) {
+                // Micro-shimmy out of foe's counter-swing during own recovery, then snap back in!
+                move = -dir * 0.95f;
+            } else {
+                move = dist > ideal + 4f ? dir * (tier == 4 ? 1.0f : (punishWindow ? 0.85f : 0.45f)) : 0f;
+            }
             attack = requestAttack(ready, tier, punishWindow);
             return;
         }
@@ -300,8 +313,12 @@ public final class Cpu {
 
     private boolean requestAttack(boolean ready, int level, boolean punish) {
         if (!ready || attackTimer > 0f) return false;
-        // Difficulty changes cadence cleanly across all 4 tiers without impossible ranges.
-        int tier = Math.max(0, Math.min(3, level));
+        // Difficulty changes cadence across all 5 tiers; IMPOSSIBLE (4) has 0-frame hesitation.
+        int tier = Math.max(0, Math.min(4, level));
+        if (tier == 4) {
+            attackTimer = 0f;
+            return true;
+        }
         float baseCd = tier == 0 ? 0.46f : (tier == 1 ? 0.30f : (tier == 2 ? 0.18f : 0.09f));
         if (punish) {
             baseCd *= 0.55f;
@@ -342,7 +359,7 @@ public final class Cpu {
         if (me.abilityT > 0f || me.dead || me.down || foe.dead || me.shieldOn) {
             return false;
         }
-        int tier = Math.max(0, Math.min(3, level));
+        int tier = Math.max(0, Math.min(4, level));
         if (tier == 0 && rnd.nextFloat() > 0.35f * dt) {
             return false;
         }
@@ -359,6 +376,9 @@ public final class Cpu {
                 || me.weapon == Weapons.WAND || me.weapon == Weapons.ICE_STAFF) ? 380f : 235f;
         if (dist > maxSkillDist) {
             return false;
+        }
+        if (tier == 4) {
+            return true;
         }
         boolean tacticalTrigger = tier >= 2 && (foe.shieldOn || foe.shieldBroken
                 || foe.reloadT > 0.25f || (me.weapon == Weapons.SCYTHE && me.health < me.maxHealth * 0.75f));

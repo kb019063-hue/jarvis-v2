@@ -2264,12 +2264,12 @@ public class SmokeTest {
         assertTrue("Giant Gear must scale weaponReach by 1.55x",
                 game.debugFighter(0).weaponReach() > normalReach * 1.45f);
 
-        // Super Jump boosts jump impulse
+        // Super Jump boosts jump impulse well above the -685 base velocity
         game.debugSetBattleModifier(Game.MOD_SUPER_JUMP);
         Fighter jumper = game.debugFighter(0);
         jumper.onGround = true;
         jumper.jump();
-        assertTrue("Super Jump must boost vertical impulse beyond -1050", jumper.vy < -1050f);
+        assertTrue("Super Jump must boost vertical impulse beyond -880", jumper.vy < -880f);
 
         // Vampire restores attacker HP on unshielded combat hits
         game.debugStartMatch(1, 3);
@@ -2292,6 +2292,144 @@ public class SmokeTest {
         }
         assertTrue("Vampire modifier must heal wounded attacker on hit", a.health > 51f);
         game.debugSetBattleModifier(Game.MOD_STANDARD);
+    }
+
+    @Test
+    public void jumpThroughOverheadPlatformIsSmoothWithZeroTeleport() {
+        Maps.Arena dusk = Maps.ALL[0]; // center one-way ledge: x=940..1260, top=660
+        Fighter f = new Fighter(0, "P1", 1100f, 770f, false);
+        f.spawnT = 0f;
+        f.update(1f / 60f, dusk, true, true);
+        assertTrue("fighter starts grounded on floor below ledge", f.onGround);
+
+        f.jump();
+        assertTrue("jump velocity is calm and controlled", f.vy > -720f && f.vy < -640f);
+
+        float prevY = f.y;
+        boolean landedOnOverhead = false;
+        for (int frame = 0; frame < 90; frame++) {
+            f.input(0f, 1f, 0f, false, false, false);
+            f.update(1f / 60f, dusk, true, true);
+            float stepDy = Math.abs(f.y - prevY);
+            assertTrue("frame " + frame + " vertical step too large (teleport): " + stepDy,
+                    stepDy <= 14.5f);
+            assertEquals("jumping straight through a one-way ledge must never trigger mantle",
+                    0f, f.mantleT, 0.001f);
+            // Verify Ragdoll joints never get yanked onto the 660 ledge while rising through it
+            if (f.body != null) {
+                float headOffset = f.y - f.body.y[Ragdoll.HEAD];
+                float footOffset = f.body.y[Ragdoll.FOOT_L] - f.y;
+                assertTrue("head joint yanked out of pose at frame " + frame + ": " + headOffset,
+                        headOffset > 8f && headOffset < 52f);
+                assertTrue("foot joint yanked out of pose at frame " + frame + ": " + footOffset,
+                        footOffset > -8f && footOffset < 48f);
+            }
+            prevY = f.y;
+            if (f.onGround && Math.abs(f.y - (660f - Fighter.FEET)) < 2f) {
+                landedOnOverhead = true;
+                break;
+            }
+        }
+        assertTrue("fighter must smoothly land atop the 660 overhead platform", landedOnOverhead);
+    }
+
+    @Test
+    public void impossibleDifficultyCyclesAndDominatesAggressiveOpponent() {
+        boot();
+        tapAction("A_QUICK");
+        assertEquals(8, game.debugScreen());
+        int startDiff = game.profile.difficulty;
+        for (int step = 1; step <= 5; step++) {
+            assertTrue("lobby CPU difficulty pill must be tappable", tapAction("A_DIFF"));
+            assertEquals((startDiff + step) % 5, game.profile.difficulty);
+        }
+
+        // Verify IMPOSSIBLE (difficulty 4) beats an aggressive armed challenger across seeds
+        for (long seed = 1L; seed <= 3L; seed++) {
+            game.profile.difficulty = 4;
+            game.debugSeed(seed * 997L);
+            game.debugStartMatch(0, 3);
+            game.debugSuppressPickups();
+            game.debugStartFight();
+            Fighter p1 = game.debugFighter(0);
+            Fighter cpuF = game.debugFighter(1);
+            p1.giveWeapon(Weapons.SWORD);
+            cpuF.giveWeapon(Weapons.KATANA);
+            p1.spawnT = cpuF.spawnT = 0f;
+
+            for (int f = 0; f < 60 * 25 && !p1.dead && !cpuF.dead; f++) {
+                float dir = cpuF.x >= p1.x ? 1f : -1f;
+                game.pointerDown(1, 120f, 448f);
+                game.pointerMove(1, 120f + dir * 70f, 448f);
+                if ((f % 14) == 10) {
+                    game.pointerUp(1, 120f + dir * 70f, 448f);
+                }
+                game.tick(1f / 60f);
+            }
+            game.pointerUp(1, 120f, 448f);
+            assertTrue("IMPOSSIBLE CPU must defeat challenger on seed " + seed,
+                    p1.dead && !cpuF.dead);
+        }
+        game.profile.difficulty = 1;
+    }
+
+    @Test
+    public void interactiveStagePadsBarrelsAndOrbsWorkCleanly() {
+        assertEquals("expanded roster should have 12 arenas (4x3 grid)", 12, Maps.ALL.length);
+        assertEquals("Sky Citadel", Maps.ALL[10].name);
+        assertEquals("Cyber Foundry", Maps.ALL[11].name);
+
+        // 1. Kinetic Jump Pad launches jumping fighter cleanly above -850 vy
+        boot();
+        game.debugStartMatch(1, 1); // Neon Alley: jump pad at (640, 780)
+        game.debugStartFight();
+        Fighter p1 = game.debugFighter(0);
+        Fighter p2 = game.debugFighter(1);
+        p1.reset(640f, 780f - Fighter.FEET);
+        p1.spawnT = p2.spawnT = 0f;
+        p1.onGround = true;
+        game.pointerDown(1, 140f, 600f);
+        game.pointerMove(1, 140f, 460f); // push stick UP on the jump pad
+        game.tick(1f / 60f);
+        game.pointerUp(1, 140f, 460f);
+        assertTrue("Jump Pad must boost upward launch beyond -850 vy (got " + p1.vy + ")",
+                p1.vy < -850f);
+
+        // 2. Destructible Explosive Barrel detonates when struck and damages nearby foe
+        game.debugStartMatch(1, 1); // Neon Alley barrel at (1050, 640)
+        game.debugStartFight();
+        p1 = game.debugFighter(0);
+        p2 = game.debugFighter(1);
+        assertTrue("Neon Alley spawns interactive barrel", game.debugActiveBarrels() >= 1);
+        p1.reset(920f, 640f - Fighter.FEET);
+        p2.reset(1110f, 640f - Fighter.FEET);
+        p1.spawnT = p2.spawnT = 0f;
+        p1.giveWeapon(Weapons.PISTOL);
+        p2.giveWeapon(Weapons.FIST);
+        int beforeBarrels = game.debugActiveBarrels();
+        game.pointerDown(1, 140f, 600f);
+        game.pointerMove(1, 280f, 600f); // aim & fire RIGHT straight into volatile barrel
+        for (int i = 0; i < 55 && game.debugActiveBarrels() == beforeBarrels; i++) {
+            game.tick(1f / 60f);
+        }
+        game.pointerUp(1, 280f, 600f);
+        assertTrue("striking volatile barrel must detonate it",
+                game.debugActiveBarrels() < beforeBarrels);
+        assertTrue("barrel blast must damage nearby opponent", p2.health < p2.maxHealth);
+
+        // 3. Vitality & Overcharge Power Orbs heal and recharge skills
+        p1.health = 50f;
+        game.debugSpawnPowerOrb(0, p1.x, p1.y - 4f);
+        game.tick(1f / 60f);
+        assertTrue("Vitality Orb must restore HP", p1.health >= 75f);
+
+        p1.abilityT = 4.0f;
+        p1.shield = 10f;
+        p1.shieldBroken = true;
+        game.debugSpawnPowerOrb(1, p1.x, p1.y - 4f);
+        game.tick(1f / 60f);
+        assertEquals("Overcharge Orb must reset skill cooldown", 0f, p1.abilityT, 0.01f);
+        assertFalse("Overcharge Orb must clear shield break", p1.shieldBroken);
     }
 
 }

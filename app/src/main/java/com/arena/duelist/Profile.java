@@ -26,7 +26,7 @@ public final class Profile {
     public boolean fixedStick = false;
     public boolean sound = true;
     public boolean voice = true;
-    public int difficulty = 1; // 0 easy, 1 normal, 2 hard, 3 insane
+    public int difficulty = 1; // 0 easy, 1 normal, 2 hard, 3 insane, 4 impossible
     public final boolean[] weaponUnlocked = new boolean[Weapons.COUNT];
 
     public Profile(Context ctx) {

@@ -67,7 +67,7 @@ public final class Fighter {
     /** True from a guard break until the shield has recharged enough to raise. */
     public boolean shieldBroken;
     /** Athletic ledge-climb (mantle) state when catching a platform lip. */
-    private static final float MANTLE_DUR = 0.16f;
+    private static final float MANTLE_DUR = 0.24f;
     public float mantleT;
     private float mantleCooldown;
     private float mantleStartX, mantleStartY;
@@ -75,6 +75,8 @@ public final class Fighter {
     private float mantleTargetX, mantleTargetY;
     public boolean ledgeClimbed;
     public int groundStyle;
+    /** Incoming damage multiplier (1.0 normal; < 1.0 for IMPOSSIBLE apex armor). */
+    public float damageScale = 1f;
 
     public int weapon = Weapons.FIST;
     public int ammo = -1;
@@ -308,10 +310,10 @@ public final class Fighter {
 
     public void jump() {
         if (onGround || coyote > 0f) {
-            // High enough to reach the game's 170 px platform rises. The old
-            // -730 impulse topped out below them and made the intended routes
-            // unusable, especially on Rooftop Dusk.
-            vy = -850f * jumpScale;
+            // Smooth, controlled platformer arc (-685 against 1400 gravity = 168 px
+            // apex): clears all 130-140 px arena tier steps cleanly without
+            // rocketing upward too fast.
+            vy = -685f * jumpScale;
             onGround = false;
             crouch = false;
             coyote = 0f;
@@ -334,7 +336,10 @@ public final class Fighter {
         if (dead || iframes > 0f) {
             return 0f;
         }
-        float dmg = amount;
+        float dmg = amount * damageScale;
+        if (damageScale < 1f) {
+            poiseScale *= damageScale;
+        }
         // A downed fighter is already on the floor and cannot block, so a
         // knockdown must not be an automatic kill: halve the damage taken while
         // the body is still recovering.
@@ -782,15 +787,15 @@ public final class Fighter {
         // makes the fighter bend down (crouch) instead.
         crouch = !shieldAllowed && shieldHeld && canAct && onGround;
 
-        // Athletic ledge vault: when a fighter catches a platform lip, haul up
-        // onto the platform instead of bouncing off into void/hazards.
+        // Athletic ledge vault: when a fighter catches an outer platform lip
+        // while descending, smoothly haul up onto the platform instead of
+        // falling into void/hazards.
         if (mantleT > 0f) {
             mantleT = Math.max(0f, mantleT - dt);
             float u = 1f - (mantleT / MANTLE_DUR);
-            float uy = 1f - (1f - u) * (1f - u);
-            float ux = u * u * (3f - 2f * u);
-            x = mantleStartX + (mantleTargetX - mantleStartX) * ux;
-            y = mantleStartY + (mantleTargetY - mantleStartY) * uy;
+            float s = u * u * (3f - 2f * u);
+            x = mantleStartX + (mantleTargetX - mantleStartX) * s;
+            y = mantleStartY + (mantleTargetY - mantleStartY) * s;
             vx = 0f;
             vy = 0f;
             prevBottom = y + FEET;
@@ -861,9 +866,9 @@ public final class Fighter {
 
         // Gravity (toggleable "space" rule)
         if (gravityOn) {
-            vy += 1900f * dt;
-            if (vy > 1500f) {
-                vy = 1500f;
+            vy += 1400f * dt;
+            if (vy > 1350f) {
+                vy = 1350f;
             }
         } else {
             // Gravity OFF is low-gravity drift, not true zero-G. The one-stick
@@ -1467,41 +1472,27 @@ public final class Fighter {
     }
 
     private boolean tryGrabLedge(Maps.Arena arena) {
+        // Only catch an outer platform lip while descending (vy >= 0), never
+        // while rising upward toward an overhead platform or passing up through
+        // the middle of a one-way ledge (which used to feel like a teleport).
         if (dead || down || mantleT > 0f || mantleCooldown > 0f
-                || hurtT > 0.08f || shieldHeld || vy <= -260f || vy >= 1050f) {
+                || hurtT > 0.08f || shieldHeld || vy < 0f || vy >= 980f) {
             return false;
         }
-        float bottom = y + FEET;
-        float left = x - HALF_W;
-        float right = x + HALF_W;
         for (int i = 0; i < arena.platforms.size(); i++) {
             Maps.Platform pl = arena.platforms.get(i);
             RectF r = pl.r;
             if (r.width() < 48f) {
                 continue;
             }
-            boolean oneWay = r.height() <= 32f;
-            boolean overlapX = right > r.left + 2f && left < r.right - 2f;
-            // Knee/shin step-up when a jump nearly clears a thin one-way ledge.
-            if (oneWay && overlapX && vy >= -50f && vy <= 260f
-                    && bottom > r.top && bottom <= r.top + 20f
-                    && (Math.abs(moveX) > 0.08f || aimY < -0.20f)) {
-                float tx = Math.max(r.left + HALF_W, Math.min(r.right - HALF_W, x));
-                float ty = r.top - FEET;
-                if (hasHeadroom(arena, tx, ty, pl)) {
-                    startMantle(x, r.top, tx, ty, facing);
-                    groundStyle = pl.style;
-                    return true;
-                }
-            }
-            // Hand/torso catch on the left or right lip of any platform (elevated
-            // ledges as well as thick ground islands above lava/spikes/void).
-            if (r.top < y - HEAD - 12f || r.top > y + FEET - 2f) {
+            // Lip must sit between upper chest (y - 10) and shins (y + FEET - 4)
+            // so the hands genuinely meet the ledge without warping 70+ px upward.
+            if (r.top < y - 10f || r.top > y + FEET - 4f) {
                 continue;
             }
-            if (x <= r.left + 6f && (x + HALF_W + 13f) >= r.left) {
+            if (x < r.left && (x + HALF_W + 13f) >= r.left) {
                 boolean wantsClimb = moveX > 0.08f || aimY < -0.25f
-                        || (vy >= 0f && (x + HALF_W + 5f) >= r.left);
+                        || (x + HALF_W + 5f) >= r.left;
                 if (wantsClimb) {
                     float tx = Math.min(r.right - HALF_W, r.left + HALF_W + 6f);
                     float ty = r.top - FEET;
@@ -1511,9 +1502,9 @@ public final class Fighter {
                         return true;
                     }
                 }
-            } else if (x >= r.right - 6f && (x - HALF_W - 13f) <= r.right) {
+            } else if (x > r.right && (x - HALF_W - 13f) <= r.right) {
                 boolean wantsClimb = moveX < -0.08f || aimY < -0.25f
-                        || (vy >= 0f && (x - HALF_W - 5f) <= r.right);
+                        || (x - HALF_W - 5f) <= r.right;
                 if (wantsClimb) {
                     float tx = Math.max(r.left + HALF_W, r.right - HALF_W - 6f);
                     float ty = r.top - FEET;

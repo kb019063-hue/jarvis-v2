@@ -2,7 +2,7 @@
 
 A native Android 2D stick-fighting game inspired by Neron's Brother's *Supreme Duelist Stickman*, built with original Java code and Canvas artwork.
 
-**Scope:** this is an independent, incomplete recreation—not a port and not feature-parity with the original. The current build has 18 weapons, 10 arenas, 6 battle modifiers and five mode families (six CPU/local entries). The larger content roster, 3–4 player party play, additional minigames, map editor and Wi-Fi multiplayer are still absent. See [the fidelity audit](docs/FIDELITY-AUDIT.md) for the exact boundary.
+**Scope:** this is an independent, incomplete recreation—not a port and not feature-parity with the original. The current build has 18 weapons, 12 interactive arenas (with kinetic jump pads, volatile fusion barrels, and aerial power orbs), 5 CPU difficulty tiers up to `IMPOSSIBLE`, 6 battle modifiers and five mode families (six CPU/local entries). The larger content roster, 3–4 player party play, additional minigames, map editor and Wi-Fi multiplayer are still absent. See [the fidelity audit](docs/FIDELITY-AUDIT.md) for the exact boundary.
 
 **Install (latest test build):** download the APK from the [latest release](https://github.com/kb019063-hue/jarvis-v2/releases/latest) and side-load it on Android 7.0 or newer (allow unknown sources). Landscape, touch-only and offline. Releases are debug-signed test builds, not store-ready production packages.
 
@@ -456,7 +456,7 @@ gradle assembleDebug
 gradle testDebugUnitTest
 ```
 
-No Gradle wrapper is committed. CI installs Gradle 8.7 and the SDK, then publishes `stick-duelist-<run>.apk`. The application metadata is currently `versionCode 20`, `versionName 0.3.16`.
+No Gradle wrapper is committed. CI installs Gradle 8.7 and the SDK, then publishes `stick-duelist-<run>.apk`. The application metadata is currently `versionCode 21`, `versionName 0.3.17`.
 
 ## Structure
 
@@ -464,14 +464,14 @@ No Gradle wrapper is committed. CI installs Gradle 8.7 and the SDK, then publish
 app/src/main/java/com/arena/duelist/
   MainActivity.java   activity, immersive fullscreen, TTS announcer, haptics
   GameView.java       SurfaceView, fixed-step loop, multi-touch routing
-  Game.java           screens, match flow, combat, HUD, menus, one-stick input
-  Fighter.java        movement, attacks, weapon pose, shield and fighter state
-  Ragdoll.java        11-joint Verlet body, constraints and platform collision
+  Game.java           screens, match flow, combat, stage interactives, HUD, menus
+  Fighter.java        movement, smooth jump/mantle, attacks, weapon pose, shield
+  Ragdoll.java        11-joint Verlet body, constraints and one-way safe collision
   Weapons.java        18 weapon definitions and skill descriptions
   Projectile.java     thrown/projectile state and second-based lifetime
-  Maps.java           10 arenas, platforms, hazards and themes
+  Maps.java           12 arenas, platforms, jump pads, barrels, hazards and themes
   Football.java       ball physics, contacts, power kicks, goals and pitch rendering
-  Cpu.java            4-tier tactical AI (predictive lead, shield bursts, blade parries, punishes)
+  Cpu.java            5-tier tactical AI (EASY..IMPOSSIBLE, parries, micro-guards, punishes)
   Particles.java      combat and movement effects
   Painter.java        Canvas drawing helpers
   SoundFx.java        on-device synthesized sound effects
