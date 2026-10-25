@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# Every probe, in the order that surfaces a regression fastest.
+# Prints one line per probe and exits non-zero if any of them fail.
+set -u
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+P="$ROOT/tools/headless/probe"
+fails=0
+
+run() {
+    name="$1"
+    shift
+    out="$("$P" "$name" "$@" 2>&1)"
+    status=$?
+    line="$(printf '%s\n' "$out" | grep -E 'checks=|failures=|matches=|stalls=|frames=|SYMMETRIC|ENDED|failures' | tail -1)"
+    [ -n "$line" ] || line="$(printf '%s\n' "$out" | tail -1)"
+    if [ $status -ne 0 ] || printf '%s' "$line" | grep -qE 'failures=[1-9]|FAIL'; then
+        fails=$((fails + 1))
+        printf '%-16s FAIL  %s\n' "$name" "$line"
+    else
+        printf '%-16s ok    %s\n' "$name" "$line"
+    fi
+}
+
+run Harness
+run PickerFlow
+run MenuGraph
+run LayoutAudit
+run InputAudit
+run ModeAudit
+run Draw
+run TestMirror
+run WeaponHandling
+run ShieldTests
+run ClockTests
+run CpuClimb
+run Countdown
+run Zoom
+run MapAudit
+run Timing
+run Persist
+run ProbeFair
+run Risky
+run Sweep
+run Stall
+run Clock
+run Balance
+run Fuzz
+run Soak 100
+
+echo
+if [ $fails -eq 0 ]; then
+    echo "all probes green"
+else
+    echo "$fails probe(s) failed"
+    exit 1
+fi

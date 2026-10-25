@@ -399,9 +399,34 @@ The repository currently contains **84 authored Robolectric tests across three s
 
 Android CI runs both `assembleDebug` and `testDebugUnitTest`, publishes the rendered screenshots and uploads an installable APK. A green build is not a substitute for physical-device gameplay testing; touch feel, performance and full original-game parity remain separate validation tasks.
 
-## Build
+## Build and test
 
-Requires JDK 17 and the Android SDK (compileSdk 34):
+There are two build paths, and the fast one does not need Android at all.
+
+**Headless (no Gradle, no SDK, no device) — about 6 s to build, 24 s to test:**
+
+```bash
+tools/headless/bootstrap.sh   # once per fresh checkout: fetches a JRE, javac and android.jar
+tools/headless/build.sh       # five stages: stubs, API check, game, probes, test typecheck
+tools/headless/battery        # 25 probes against the real engine
+```
+
+That compiles the game with a 32-file `android.*` stub layer, checks it also
+compiles against the real API 29 `android.jar`, builds all 32 probes in
+`tools/verify`, and typechecks the Robolectric sources. Screenshots can be
+rasterised without a device:
+
+```bash
+tools/headless/probe Shots /tmp/shots 1600 720
+python3 tools/verify/render_menu.py /tmp/shots
+```
+
+`docs/HEADLESS.md` is the full procedure, including why `javac` 1.8 has to be run
+out of `tools.jar` with `android.jar` as its boot classpath, what each stage
+proves, and what this path cannot do (run Robolectric, build an APK). `prompt.md`
+is the standing brief for future contributors.
+
+**Android build — JDK 17 and the Android SDK (compileSdk 34):**
 
 ```bash
 gradle assembleDebug
@@ -428,7 +453,9 @@ app/src/main/java/com/arena/duelist/
   Painter.java        Canvas drawing helpers
   SoundFx.java        on-device synthesized sound effects
   Profile.java        coins, unlocks, settings and records
-app/src/test/java/com/arena/duelist/SmokeTest.java
+app/src/test/java/com/arena/duelist/    Robolectric suites (run in CI)
+tools/verify/                          32 headless probes
+tools/headless/                        bootstrap, build, stubs, JUnit fakes, battery
 ```
 
 ## Remaining parity work
