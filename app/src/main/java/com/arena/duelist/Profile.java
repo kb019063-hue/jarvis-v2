@@ -31,25 +31,32 @@ public final class Profile {
     public int difficulty = 1; // 0 easy, 1 normal, 2 hard, 3 insane, 4 impossible
     public final boolean[] weaponUnlocked = new boolean[Weapons.COUNT];
 
-    // Progression: XP/Level, Achievements, Daily Reward Chest & Custom Map
+    // Progression: XP/Level, Achievements, Daily Reward Chest, Custom Map & Weapon Mastery
     public static final int XP_PER_LEVEL = 120;
-    public static final int ACH_COUNT = 8;
+    public static final int MASTERY_BRONZE = 15;
+    public static final int MASTERY_SILVER = 45;
+    public static final int MASTERY_GOLD = 100;
+    public static final int ACH_COUNT = 10;
     public static final String[] ACH_TITLES = {
         "First Blood", "Hot Streak", "Guard Breaker", "Combo Artist",
-        "Wave Survivor", "Boss Slayer", "Arms Collector", "Architect"
+        "Wave Survivor", "Boss Slayer", "Arms Collector", "Architect",
+        "Arms Champion", "Weapon Master"
     };
     public static final String[] ACH_DESCS = {
         "Win 1 match", "3-win streak", "Break 3 shields", "5-hit combo",
-        "Reach Wave 5", "Clear Boss Tour", "Own 8 weapons", "Save Custom Map"
+        "Reach Wave 5", "Clear Boss Tour", "Own 8 weapons", "Save Custom Map",
+        "Win Arms Race", "Gold Mastery x1"
     };
     public static final int[] ACH_REWARDS = {
-        80, 120, 140, 150, 160, 250, 200, 100
+        80, 120, 140, 150, 160, 250, 200, 100, 180, 220
     };
 
     public int xp;
     public int totalShieldBreaks;
     public int maxComboEver;
     public int customMapsSaved;
+    public int armsWins;
+    public final int[] weaponMasteryXp = new int[Weapons.COUNT];
     public int achUnlocked;
     public int achClaimed;
     public long lastDailyDay = -1L;
@@ -83,6 +90,7 @@ public final class Profile {
         totalShieldBreaks = sp.getInt("shieldbreaks", 0);
         maxComboEver = sp.getInt("maxcombo", 0);
         customMapsSaved = sp.getInt("customsaved", 0);
+        armsWins = sp.getInt("armswins", 0);
         achUnlocked = sp.getInt("achunlocked", 0);
         achClaimed = sp.getInt("achclaimed", 0);
         lastDailyDay = sp.getLong("lastdaily", -1L);
@@ -90,6 +98,7 @@ public final class Profile {
         customMapData = sp.getString("custom_map", "");
         for (int i = 0; i < Weapons.COUNT; i++) {
             weaponUnlocked[i] = sp.getBoolean("w" + i, Weapons.DEFS[i].cost == 0);
+            weaponMasteryXp[i] = Math.max(0, sp.getInt("wm" + i, 0));
         }
         if (starter < 0 || starter >= Weapons.COUNT || !weaponUnlocked[starter]) {
             starter = 0;
@@ -155,7 +164,49 @@ public final class Profile {
         if (bossClears >= 1) achUnlocked |= (1 << 5);
         if (ownedCount() >= 8) achUnlocked |= (1 << 6);
         if (customMapsSaved >= 1) achUnlocked |= (1 << 7);
+        if (armsWins >= 1) achUnlocked |= (1 << 8);
+        if (goldMasteryCount() >= 1) achUnlocked |= (1 << 9);
         return achUnlocked & ~prev;
+    }
+
+    /** Returns weapon mastery tier: 0 = unranked, 1 = Bronze, 2 = Silver, 3 = Gold. */
+    public int masteryRank(int weapon) {
+        if (weapon < 0 || weapon >= Weapons.COUNT) return 0;
+        int v = weaponMasteryXp[weapon];
+        if (v >= MASTERY_GOLD) return 3;
+        if (v >= MASTERY_SILVER) return 2;
+        if (v >= MASTERY_BRONZE) return 1;
+        return 0;
+    }
+
+    public static String masteryLabel(int rank) {
+        if (rank >= 3) return "GOLD \u2605";
+        if (rank == 2) return "SILVER";
+        if (rank == 1) return "BRONZE";
+        return "NOVICE";
+    }
+
+    public int goldMasteryCount() {
+        int c = 0;
+        for (int i = 0; i < Weapons.COUNT; i++) {
+            if (weaponMasteryXp[i] >= MASTERY_GOLD) {
+                c++;
+            }
+        }
+        return c;
+    }
+
+    /** Adds mastery XP to a weapon and returns the new mastery rank (1..3) if promoted, else 0. */
+    public int addWeaponMastery(int weapon, int delta) {
+        if (weapon < 0 || weapon >= Weapons.COUNT || delta <= 0) return 0;
+        int prevRank = masteryRank(weapon);
+        weaponMasteryXp[weapon] = Math.min(9999, weaponMasteryXp[weapon] + delta);
+        int nextRank = masteryRank(weapon);
+        if (nextRank > prevRank) {
+            evaluateAchievements();
+            return nextRank;
+        }
+        return 0;
     }
 
     public boolean isAchievementUnlocked(int idx) {
@@ -248,6 +299,7 @@ public final class Profile {
         e.putInt("shieldbreaks", totalShieldBreaks);
         e.putInt("maxcombo", maxComboEver);
         e.putInt("customsaved", customMapsSaved);
+        e.putInt("armswins", armsWins);
         e.putInt("achunlocked", achUnlocked);
         e.putInt("achclaimed", achClaimed);
         e.putLong("lastdaily", lastDailyDay);
@@ -255,6 +307,7 @@ public final class Profile {
         e.putString("custom_map", customMapData == null ? "" : customMapData);
         for (int i = 0; i < Weapons.COUNT; i++) {
             e.putBoolean("w" + i, weaponUnlocked[i]);
+            e.putInt("wm" + i, weaponMasteryXp[i]);
         }
         e.apply();
     }

@@ -53,16 +53,17 @@ public final class Projectile {
         this.r = special == 1 ? 16f
                 : (special == 11 || special == 14 || special == 19 ? 13.5f
                 : (special == 7 || special == 9 || special == 10 || special == 15 || special == 18 || special == 20 ? 12f
-                : (special == 4 || special == 16 || special == 17 ? 11f
+                : (special == 4 || special == 16 || special == 17 || special == 21 ? 11.5f
                 : (special >= 5 ? 10f : 9f))));
         this.life = special == 4 ? 0.62f
                 : (special == 14 ? 0.78f
                 : (special == 10 ? 1.45f
                 : (special == 11 ? 1.15f
                 : (special == 8 || special == 12 ? 1.4f
+                : (special == 21 ? 1.8f
                 : (special == 19 || special == 20 ? 2.4f
                 : (special == 15 || special == 18 ? 2.5f
-                : (special == 9 ? 2.7f : 4f))))))); // seconds, not frames: behaviour must not change with FPS
+                : (special == 9 ? 2.7f : 4f)))))))); // seconds, not frames: behaviour must not change with FPS
         this.angle = (float) Math.atan2(vy, vx);
         this.spin = weapon == Weapons.CARDS || special == 10 || special == 15 ? 34f
                 : ((special == 3 || special == 7 || special == 18) ? 24f : 0f);
@@ -124,7 +125,7 @@ public final class Projectile {
                 || weapon == Weapons.CHAIN_HOOK || weapon == Weapons.ICE_STAFF
                 || weapon == Weapons.LASER_GUN || weapon == Weapons.SNIPER
                 || special == 11 || special == 16 || special == 17
-                || special == 19 || special == 20) {
+                || special == 19 || special == 20 || special == 21) {
             angle = (float) Math.atan2(vy, vx);
         }
         life -= dt;

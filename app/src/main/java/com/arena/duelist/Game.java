@@ -53,8 +53,11 @@ public final class Game {
     static final int M_KOOUT = 7;
     static final int M_CROWN = 8;
     static final int M_BOMBTAG = 9;
+    static final int M_GUNGAME = 10;
+    static final int GUNGAME_TIERS = 6;
     private static final float CROWN_TARGET_SECONDS = 12f;
     private static final float BOMBTAG_FUSE_START = 10.0f;
+    private static final float GUNGAME_SECONDS = 95f;
     private static final int PLAYER_COLOR = 0xFF48E879;
     private static final int CPU_COLOR = 0xFFFFE52E;
     private static final int PARTY_COLOR_3 = 0xFF38BDF8;
@@ -130,7 +133,7 @@ public final class Game {
     private static final int A_MAP_BASE = 100;
     private static final int A_WEAPON_BASE = 200;
     /** Explicit equip button in the weapon picker detail strip (owned, not yet starter). */
-    private static final int A_WEAPON_EQUIP = 250;
+    private static final int A_WEAPON_EQUIP = 700;
     private static final int A_TOGGLE_P1_WEAPONS = 251;
     private static final int A_TOGGLE_P2_WEAPONS = 252;
     private static final int A_P1_SCROLL_UP = 253;
@@ -154,7 +157,7 @@ public final class Game {
     private static final int A_HAIR_BASE = 400;
     static final int A_BACK_GEAR_BASE = 420;
     private static final int A_P2_WEAPON_BASE = 500;
-    private static final int A_P2_WEAPON_EQUIP = 550;
+    private static final int A_P2_WEAPON_EQUIP = 701;
     static final int A_TROPHIES_TOGGLE = 600;
     static final int A_CLAIM_DAILY = 601;
     static final int A_TROPHIES_CLOSE = 602;
@@ -174,6 +177,8 @@ public final class Game {
     static final int A_CROWN_HUMANS = 646;
     static final int A_BOMBTAG = 647;
     static final int A_BOMBTAG_HUMANS = 648;
+    static final int A_GUNGAME = 649;
+    static final int A_GUNGAME_HUMANS = 702;
 
     private static final String[] PARTY_RULE_LABELS = {
             "PARTY \u00b7 4P FFA", "PARTY \u00b7 2V2 TEAM", "PARTY \u00b7 3P FFA"
@@ -190,9 +195,12 @@ public final class Game {
     private static final String[] BOMBTAG_HUMAN_LABELS = {
             "", "TAG \u00b7 1P VS CPU", "TAG \u00b7 2P LOCAL"
     };
+    private static final String[] GUNGAME_HUMAN_LABELS = {
+            "", "ARMS \u00b7 1P VS CPU", "ARMS \u00b7 2P LOCAL"
+    };
 
     private static final String[] EDITOR_TOOL_NAMES = {
-            "LEDGE", "BLOCK", "PAD", "BARREL", "LAVA", "SPIKES", "ERASE", "BUMPER", "PORTAL", "PYLON"
+            "LEDGE", "BLOCK", "PAD", "BARREL", "LAVA", "SPIKES", "ERASE", "BUMPER", "PORTAL", "PYLON", "LASER"
     };
 
     static final int MOD_STANDARD = 0;
@@ -283,9 +291,11 @@ public final class Game {
             Weapons.TRIDENT,        // 1080
             Weapons.PISTOL,         // 1100
             Weapons.SNIPER,         // 1160
+            Weapons.TESLA_COIL,     // 1180
             Weapons.ROCKET,         // 1220
             Weapons.LASER_GUN,      // 1280
             Weapons.GRIMOIRE,       // 1320
+            Weapons.VORTEX_BLADE,   // 1340
             Weapons.SCYTHE,         // 1350
             Weapons.WHIP,           // 1380
             Weapons.PORTAL_GUN,     // 1420
@@ -329,6 +339,7 @@ public final class Game {
     private int kooutHumans = 1; // 1 = vs CPU, 2 = 2P local in KOOUT Sumo mode
     private int crownHumans = 1; // 1 = vs CPU, 2 = 2P local in Crown Rush mode
     private int bombTagHumans = 1; // 1 = vs CPU, 2 = 2P local in Bomb Tag mode
+    private int gunGameHumans = 1; // 1 = vs CPU, 2 = 2P local in Arms Race mode
     private final int[] partyCrowns = new int[4];
     private float crownX, crownY, crownVx, crownVy;
     private int crownCarrier = -1;
@@ -338,6 +349,9 @@ public final class Game {
     private int bombTagCarrier = 0;
     private float bombTagFuse = BOMBTAG_FUSE_START;
     private float bombTagPassCd = 0f;
+    private final int[] gunGameLadder = new int[GUNGAME_TIERS];
+    private final int[] gunGameTier = new int[2];
+    private final float[] gunGameRespawnT = new float[2];
     private float randomGravTimer = 4.5f;
     private float currentGravScale = 1f;
     private float stageMotionTime = 0f;
@@ -860,6 +874,13 @@ public final class Game {
                 bombTagHumans = bombTagHumans == 1 ? 2 : 1;
                 announce(BOMBTAG_HUMAN_LABELS[bombTagHumans]);
                 break;
+            case A_GUNGAME:
+                openLoadout(M_GUNGAME);
+                break;
+            case A_GUNGAME_HUMANS:
+                gunGameHumans = gunGameHumans == 1 ? 2 : 1;
+                announce(GUNGAME_HUMAN_LABELS[gunGameHumans]);
+                break;
             case A_PARTY_RULE:
                 partyRule = (partyRule + 1) % PARTY_RULE_LABELS.length;
                 if (partyRule == 2 && partyHumans > 3) {
@@ -880,16 +901,16 @@ public final class Game {
                 p2WeaponsOpen = !p2WeaponsOpen;
                 break;
             case A_P1_SCROLL_UP:
-                p1WeaponScroll = Math.max(0f, p1WeaponScroll - 300f);
+                p1WeaponScroll = Math.max(0f, p1WeaponScroll - 302f);
                 break;
             case A_P1_SCROLL_DOWN:
-                p1WeaponScroll = Math.min(p1MaxScroll, p1WeaponScroll + 300f);
+                p1WeaponScroll = Math.min(p1MaxScroll, p1WeaponScroll + 302f);
                 break;
             case A_P2_SCROLL_UP:
-                p2WeaponScroll = Math.max(0f, p2WeaponScroll - 300f);
+                p2WeaponScroll = Math.max(0f, p2WeaponScroll - 302f);
                 break;
             case A_P2_SCROLL_DOWN:
-                p2WeaponScroll = Math.min(p2MaxScroll, p2WeaponScroll + 300f);
+                p2WeaponScroll = Math.min(p2MaxScroll, p2WeaponScroll + 302f);
                 break;
             case A_MODIFIER_NEXT:
                 battleModifier = (battleModifier + 1) % MODIFIER_COUNT;
@@ -1156,6 +1177,7 @@ public final class Game {
                 profile.totalShieldBreaks = 0;
                 profile.maxComboEver = 0;
                 profile.customMapsSaved = 0;
+                profile.armsWins = 0;
                 profile.achUnlocked = 0;
                 profile.achClaimed = 0;
                 profile.lastDailyDay = -1L;
@@ -1170,6 +1192,7 @@ public final class Game {
                 p2WeaponChoice = -1;
                 for (int i = 0; i < Weapons.COUNT; i++) {
                     profile.weaponUnlocked[i] = Weapons.DEFS[i].cost == 0;
+                    profile.weaponMasteryXp[i] = 0;
                 }
                 profile.save();
                 break;
@@ -1257,7 +1280,8 @@ public final class Game {
 
     private boolean isDuel() {
         return mode == M_QUICK || mode == M_LOCAL || mode == M_PARTY
-                || mode == M_KOOUT || mode == M_CROWN || mode == M_BOMBTAG;
+                || mode == M_KOOUT || mode == M_CROWN || mode == M_BOMBTAG
+                || mode == M_GUNGAME;
     }
 
     private Fighter nearestEnemy(Fighter me) {
@@ -1284,7 +1308,8 @@ public final class Game {
         return mode == M_LOCAL || mode == M_FOOTBALL_LOCAL
                 || (mode == M_KOOUT && kooutHumans == 2)
                 || (mode == M_CROWN && crownHumans == 2)
-                || (mode == M_BOMBTAG && bombTagHumans == 2);
+                || (mode == M_BOMBTAG && bombTagHumans == 2)
+                || (mode == M_GUNGAME && gunGameHumans == 2);
     }
 
     private int opponentColor() {
@@ -1447,13 +1472,15 @@ public final class Game {
         }
         currentGravScale = 1f;
         randomGravTimer = 4.5f;
-        if (!isFootball() && battleModifier == MOD_MIRROR) {
+        if (!isFootball() && mode != M_GUNGAME && battleModifier == MOD_MIRROR) {
             int mirrorWep = rndWeapon();
             int limit = newMode == M_BOSS ? 1 : activeFighterCount;
             for (int i = 0; i < limit; i++) {
                 fighters[i].giveWeapon(mirrorWep);
             }
         }
+        resetGunGameState();
+        fighters[0].masteryRank = profile.masteryRank(fighters[0].weapon);
         applyBattleModifiers();
         mysterySwapTimer = battleModifier == MOD_MIRROR ? 10.0f : 9.0f;
         cpu.reset();
@@ -1469,7 +1496,7 @@ public final class Game {
         roundTimedOut = false;
         drawn = false;
         matchClock = FOOTBALL_SECONDS;
-        roundClock = ROUND_SECONDS;
+        roundClock = newMode == M_GUNGAME ? GUNGAME_SECONDS : ROUND_SECONDS;
         roundNumber = 1;
         wave = 1;
         bossIndex = 0;
@@ -1806,11 +1833,12 @@ public final class Game {
             return;
         }
         spawnTimer -= dt;
-        if (spawnTimer <= 0 && pickups.size() < 3 && mode != M_SURVIVAL) {
+        if (spawnTimer <= 0 && pickups.size() < 3 && mode != M_SURVIVAL && mode != M_GUNGAME) {
             spawnTimer = 5.5f + rnd.nextFloat() * 3f;
             spawnPickup();
         }
-        if ((battleModifier == MOD_MYSTERY_SWAP || battleModifier == MOD_MIRROR) && phase == PH_FIGHT) {
+        if ((battleModifier == MOD_MYSTERY_SWAP || battleModifier == MOD_MIRROR)
+                && mode != M_GUNGAME && phase == PH_FIGHT) {
             mysterySwapTimer -= dt;
             if (mysterySwapTimer <= 0f) {
                 boolean mirror = battleModifier == MOD_MIRROR;
@@ -1895,6 +1923,7 @@ public final class Game {
             updateStagePortals(f);
             updateStageBumpers(f);
             updateSkillPylons(f, dt);
+            updateStageLasers(f);
             fireIfNeeded(f);
             if (f.ledgeClimbed) {
                 fx.dust(f.x + f.facing * 12f, f.y + 4f, surfaceDustColor(f.groundStyle), 5, 28f);
@@ -1978,6 +2007,10 @@ public final class Game {
                 } else {
                     updateBombTag(dt);
                 }
+            }
+        } else if (mode == M_GUNGAME) {
+            if (phase == PH_FIGHT) {
+                updateGunGame(dt);
             }
         } else {
             if ((a.dead || b.dead) && phase == PH_FIGHT) {
@@ -2769,6 +2802,30 @@ public final class Game {
                 abilityShockwave(f, 12f, 390f, 132f);
                 fx.ring(f.x, f.y - 6f, 0xFFFB923C, 42f, 0.34f);
                 break;
+            case Weapons.TESLA_COIL: // Tesla Cannon: 3-bolt Storm Trident + close-range static discharge
+                spreadShots(f, w, angle, 3, 0.16f, 0.84f, 1.08f);
+                abilityShockwave(f, 13f, 410f, 125f);
+                fx.ring(f.x, f.y - 6f, 0xFF22D3EE, 40f, 0.32f);
+                break;
+            case Weapons.VORTEX_BLADE: { // Vortex Blade: Cyclone Vacuum Pull + Gyro Vortex Disc + dash slash
+                for (int fi = 0; fi < activeFighterCount; fi++) {
+                    Fighter foe = fighters[fi];
+                    if (foe == f || foe.team == f.team || foe.dead) continue;
+                    float dx = (f.x + dirX * 48f) - foe.x;
+                    float dy = (f.y - 6f) - foe.y;
+                    float d = (float) Math.hypot(dx, dy) + 0.01f;
+                    if (d < 225f) {
+                        foe.vx += (dx / d) * 320f;
+                        foe.vy = Math.min(foe.vy, -135f);
+                        foe.impulseT = Math.max(foe.impulseT, 0.20f);
+                    }
+                }
+                spawnShot(f, w, dirX, dirY, 0.86f, 1.04f, true);
+                abilityDash(f, dirX, Math.min(-0.12f, dirY), 640f, 1.34f);
+                abilityShockwave(f, 15f, 450f, 138f);
+                fx.ring(f.x, f.y - 6f, 0xFFC084FC, 44f, 0.34f);
+                break;
+            }
             default:
                 return false;
         }
@@ -2887,6 +2944,16 @@ public final class Game {
             if (p1Combo >= 3) {
                 fx.floatText(target.x, target.y - 78f, p1Combo + "x COMBO!", 0xFFFFD166);
             }
+            if (!wasShielded && dealt >= 1f) {
+                int mGain = target.health <= 0f ? 5 : 1;
+                int newRank = profile.addWeaponMastery(attacker.weapon, mGain);
+                if (newRank > 0) {
+                    attacker.masteryRank = newRank;
+                    fx.floatText(attacker.x, attacker.y - 76f,
+                            Profile.masteryLabel(newRank) + " MASTERY!", 0xFFFFD166);
+                    fx.ring(attacker.x, attacker.y - 8f, 0xFFFFD166, 34f, 0.36f);
+                }
+            }
         } else if (target == fighters[0] && !wasShielded) {
             p1Combo = 0;
             p1ComboTimer = 0f;
@@ -2975,6 +3042,8 @@ public final class Game {
             case Weapons.ROCKET: return 4.4f;
             case Weapons.WHIP: return 3.5f;
             case Weapons.METEOR_STAFF: return 3.8f;
+            case Weapons.TESLA_COIL: return 3.6f;
+            case Weapons.VORTEX_BLADE: return 3.9f;
             default: return 3.5f;
         }
     }
@@ -3516,6 +3585,7 @@ public final class Game {
                     || foe.weapon == Weapons.DUAL_SABERS
                     || foe.weapon == Weapons.WHIP
                     || foe.weapon == Weapons.TWINBLADE
+                    || foe.weapon == Weapons.VORTEX_BLADE
                     || foe.weapon == Weapons.ENERGY_BLADE) {
                 float spd = Math.max(560f,
                         (float) Math.sqrt(p.vx * p.vx + p.vy * p.vy) * 0.90f);
@@ -4013,6 +4083,21 @@ public final class Game {
                                 fx.ring(p.x, p.y, 0xFFFB923C, 32f, 0.30f);
                                 fx.sparks(p.x, p.y, 0xFFFACC15, 14, 240f);
                                 fx.floatText(foe.x, foe.y - 48f, "STARFIRE!", 0xFFFB923C);
+                            } else if (p.special == 21) {
+                                foe.stun(p.skillShot ? 0.24f : 0.16f);
+                                fx.ring(p.x, p.y, 0xFF22D3EE, 28f, 0.28f);
+                                fx.sparks(p.x, p.y, 0xFFFACC15, 14, 250f);
+                                fx.floatText(foe.x, foe.y - 48f, "ARC SHOCK!", 0xFF22D3EE);
+                                for (int ci = 0; ci < activeFighterCount; ci++) {
+                                    Fighter ch = fighters[ci];
+                                    if (ch == foe || ch == self || ch.team == self.team || ch.dead) continue;
+                                    if (Math.hypot(ch.x - foe.x, ch.y - foe.y) < 165f) {
+                                        float arcDealt = ch.damage(7.0f,
+                                                (ch.x >= foe.x ? 1f : -1f) * 180f, -95f, false);
+                                        recordCombatHit(self, ch, arcDealt, ch.shieldOn && ch.shield > 0f);
+                                        fx.sparks(ch.x, ch.y - 6f, 0xFF22D3EE, 10, 190f);
+                                    }
+                                }
                             }
                             String hitLabel = (zone == 2 ? "HEADSHOT -" : "-")
                                     + Math.max(1, Math.round(dealt));
@@ -4308,6 +4393,139 @@ public final class Game {
                     fx.sparks(sp.x, sp.y - 26f, sp.color, 14, 220f);
                     fx.floatText(f.x, f.y - 54f, "SKILL READY!", sp.color);
                     return;
+                }
+            }
+        }
+    }
+
+    private void updateStageLasers(Fighter f) {
+        if (f.dead || f.down || f.iframes > 0f || f.spawnT > 0f
+                || f.laserZapCd > 0f || arena.lasers.isEmpty()) {
+            return;
+        }
+        for (int i = 0, n = arena.lasers.size(); i < n; i++) {
+            Maps.LaserGate lg = arena.lasers.get(i);
+            if (lg.stateAt(arena.worldTime) != Maps.LaserGate.ACTIVE) {
+                continue;
+            }
+            if (Math.abs(f.x - lg.x) <= Fighter.HALF_W + 7f
+                    && (f.y + Fighter.FEET) >= lg.y1 + 4f
+                    && (f.y - Fighter.HEAD) <= lg.y2 - 4f) {
+                float push = Math.abs(f.x - lg.x) < 1f ? -f.facing : (f.x > lg.x ? 1f : -1f);
+                boolean shielded = f.shieldOn && f.shield > 0f;
+                f.damage(14f, push * 360f, -150f, false);
+                f.laserZapCd = 0.48f;
+                if (!shielded) {
+                    f.burnT = Math.max(f.burnT, 0.9f);
+                }
+                fx.ring(lg.x, f.y - 6f, lg.color, 26f, 0.28f);
+                fx.sparks(lg.x, f.y - 6f, 0xFFFFFFFF, 14, 240f);
+                fx.floatText(f.x, f.y - 52f, shielded ? "LASER GUARD" : "ZAPPED!",
+                        shielded ? 0xFF8FF0FF : lg.color);
+                sfx(shielded ? SoundFx.SHIELD : SoundFx.HIT);
+                return;
+            }
+        }
+    }
+
+    private static final int[][] GUNGAME_POOLS = {
+            { Weapons.KATANA, Weapons.KUNAI, Weapons.GAUNTLETS, Weapons.NUNCHUCKS, Weapons.SWORD },
+            { Weapons.BOOMERANG, Weapons.YOYO, Weapons.TONFA, Weapons.CROSSBOW, Weapons.SHURIKEN },
+            { Weapons.FLAMETHROWER, Weapons.ICE_STAFF, Weapons.POTION, Weapons.PAINT_BRUSH, Weapons.LIGHT_WHEELS },
+            { Weapons.HAMMER, Weapons.SNIPER, Weapons.ROCKET, Weapons.FLAIL, Weapons.TESLA_COIL },
+            { Weapons.ENERGY_BLADE, Weapons.SCYTHE, Weapons.TITAN_GAUNTLET, Weapons.METEOR_STAFF, Weapons.VORTEX_BLADE }
+    };
+
+    private void resetGunGameState() {
+        for (int t = 0; t < GUNGAME_TIERS - 1; t++) {
+            int[] pool = GUNGAME_POOLS[t];
+            gunGameLadder[t] = pool[rnd.nextInt(pool.length)];
+        }
+        gunGameLadder[GUNGAME_TIERS - 1] = Weapons.FIST; // Tier 6: Golden Champion Fists!
+        gunGameTier[0] = 0;
+        gunGameTier[1] = 0;
+        gunGameRespawnT[0] = 0f;
+        gunGameRespawnT[1] = 0f;
+        if (mode == M_GUNGAME) {
+            applyGunGameTier(fighters[0], 0);
+            applyGunGameTier(fighters[1], 0);
+        } else {
+            fighters[0].goldenFists = false;
+            fighters[1].goldenFists = false;
+        }
+    }
+
+    private void applyGunGameTier(Fighter f, int tier) {
+        int clamped = Math.max(0, Math.min(GUNGAME_TIERS - 1, tier));
+        boolean finalFists = clamped == GUNGAME_TIERS - 1;
+        int wep = finalFists ? Weapons.FIST : gunGameLadder[clamped];
+        f.giveWeapon(wep);
+        f.goldenFists = finalFists;
+        if (f == fighters[0]) {
+            f.masteryRank = profile.masteryRank(wep);
+        }
+    }
+
+    private void updateGunGame(float dt) {
+        boolean bothDead = fighters[0].dead && fighters[1].dead;
+        for (int i = 0; i < 2; i++) {
+            Fighter f = fighters[i];
+            if (!f.dead) {
+                continue;
+            }
+            if (gunGameRespawnT[i] <= 0f) {
+                gunGameRespawnT[i] = 1.05f;
+                int rival = 1 - i;
+                if (!bothDead && !fighters[rival].dead) {
+                    if (gunGameTier[rival] >= GUNGAME_TIERS - 1) {
+                        roundWinsA = rival == 0 ? 1 : 0;
+                        roundWinsB = rival == 1 ? 1 : 0;
+                        if (rival == 0) {
+                            profile.armsWins++;
+                            profile.evaluateAchievements();
+                        }
+                        fx.ring(fighters[rival].x, fighters[rival].y - 10f, 0xFFFFD166, 48f, 0.48f);
+                        fx.sparks(fighters[rival].x, fighters[rival].y - 10f, 0xFFFFE38A, 28, 360f);
+                        fx.floatText(fighters[rival].x, fighters[rival].y - 64f,
+                                "CHAMPION! GOLDEN K.O.!", 0xFFFFD166);
+                        sfx(SoundFx.KO);
+                        host.vibrate(60);
+                        endMatch(rival == 0);
+                        return;
+                    }
+                    gunGameTier[rival]++;
+                    Fighter rk = fighters[rival];
+                    applyGunGameTier(rk, gunGameTier[rival]);
+                    applyBattleModifiers();
+                    rk.health = Math.min(rk.maxHealth, rk.health + 22f);
+                    rk.abilityT = 0f;
+                    rk.skillFlashT = 0.28f;
+                    sfx(SoundFx.PICKUP);
+                    fx.ring(rk.x, rk.y - 10f, rk.goldenFists ? 0xFFFFD166 : 0xFF38BDF8, 34f, 0.36f);
+                    fx.sparks(rk.x, rk.y - 10f, 0xFFFFE38A, 16, 250f);
+                    fx.floatText(rk.x, rk.y - 62f,
+                            rk.goldenFists ? "FINAL TIER \u00b7 GOLDEN FISTS!"
+                                    : ("TIER " + (gunGameTier[rival] + 1) + "/6 \u00b7 " + Weapons.name(rk.weapon)),
+                            rk.goldenFists ? 0xFFFFD166 : 0xFF72EFDD);
+                }
+            } else {
+                gunGameRespawnT[i] -= dt;
+                if (gunGameRespawnT[i] <= 0f) {
+                    gunGameRespawnT[i] = 0f;
+                    int rival = 1 - i;
+                    float candA = Maps.safeSpawnX(arena, arena.spawnAx, arena.spawnAy + Fighter.FEET);
+                    float candB = Maps.safeSpawnX(arena, arena.spawnBx, arena.spawnBy + Fighter.FEET);
+                    boolean useA = fighters[rival].dead
+                            ? (i == 0)
+                            : (Math.abs(candA - fighters[rival].x) >= Math.abs(candB - fighters[rival].x));
+                    float sx = useA ? candA : candB;
+                    float sy = useA ? arena.spawnAy : arena.spawnBy;
+                    f.reset(sx, sy);
+                    f.faceDirection(fighters[rival].x >= sx ? 1 : -1);
+                    applyGunGameTier(f, gunGameTier[i]);
+                    f.spawnT = 0.85f;
+                    applyBattleModifiers();
+                    fx.ring(f.x, f.y - 6f, f.color, 30f, 0.32f);
                 }
             }
         }
@@ -5071,6 +5289,27 @@ public final class Game {
             host.vibrate(40);
             return;
         }
+        if (mode == M_GUNGAME) {
+            float hpA = fighters[0].dead ? 0f : (fighters[0].health / Math.max(1f, fighters[0].maxHealth));
+            float hpB = fighters[1].dead ? 0f : (fighters[1].health / Math.max(1f, fighters[1].maxHealth));
+            float scoreA = gunGameTier[0] + hpA * 0.5f;
+            float scoreB = gunGameTier[1] + hpB * 0.5f;
+            shots.clear();
+            releaseControls();
+            if (Math.abs(scoreA - scoreB) < 0.01f) {
+                endDraw();
+            } else {
+                boolean p1Won = scoreA > scoreB;
+                roundWinsA = p1Won ? 1 : 0;
+                roundWinsB = p1Won ? 0 : 1;
+                if (p1Won) {
+                    profile.armsWins++;
+                    profile.evaluateAchievements();
+                }
+                endMatch(p1Won);
+            }
+            return;
+        }
         float a;
         float b;
         if (mode == M_KOOUT) {
@@ -5312,7 +5551,7 @@ public final class Game {
         drawn = false;
         if (won) {
             resultTitle = "VICTORY";
-            resultCoins = mode == M_SURVIVAL ? 40 : (mode == M_BOSS ? 100 : 70);
+            resultCoins = mode == M_SURVIVAL ? 40 : (mode == M_BOSS ? 100 : (mode == M_GUNGAME ? 85 : 70));
             profile.wins++;
             profile.streak++;
             profile.bestStreak = Math.max(profile.bestStreak, profile.streak);
@@ -5345,6 +5584,10 @@ public final class Game {
                         + (activeFighterCount > 3 ? " P4:" + partyCrowns[3] : "")
                         + "  ·  " + arena.name;
             }
+        } else if (mode == M_GUNGAME) {
+            int p1Shown = Math.min(GUNGAME_TIERS, gunGameTier[0] + 1);
+            int p2Shown = Math.min(GUNGAME_TIERS, gunGameTier[1] + 1);
+            resultSub = "Arms Tier " + p1Shown + "/6 vs " + p2Shown + "/6  \u00b7  " + arena.name;
         } else {
             resultSub = (isFootball() ? "Goals " : "Rounds ") + roundWinsA + " - " + roundWinsB + "  ·  " + arena.name;
         }
@@ -5967,6 +6210,38 @@ public final class Game {
                 g.reset();
             }
         }
+
+        // Cycling Plasma Laser Gates (SAFE -> CHARGING warning -> ACTIVE beam)
+        for (int i = 0; i < arena.lasers.size(); i++) {
+            Maps.LaserGate lg = arena.lasers.get(i);
+            int st = lg.stateAt(arena.worldTime);
+            float prog = lg.stateProgress(arena.worldTime);
+            g.rrect(lg.x - 11f, lg.y1 - 6f, 22f, 10f, 3f, 0xFF1E293B);
+            g.rrect(lg.x - 11f, lg.y2 - 4f, 22f, 10f, 3f, 0xFF1E293B);
+            g.rrectStroke(lg.x - 11f, lg.y1 - 6f, 22f, 10f, 3f, 1.4f, lg.color);
+            g.rrectStroke(lg.x - 11f, lg.y2 - 4f, 22f, 10f, 3f, 1.4f, lg.color);
+            if (st == Maps.LaserGate.SAFE) {
+                g.circle(lg.x, lg.y1 - 1f, 3.0f, Painter.withAlpha(lg.color, 130));
+                g.circle(lg.x, lg.y2 + 1f, 3.0f, Painter.withAlpha(lg.color, 130));
+            } else if (st == Maps.LaserGate.CHARGING) {
+                int blink = (((int) (time * 16f)) & 1) == 0 ? 190 : 85;
+                g.stroke(lg.x, lg.y1 + 4f, lg.x, lg.y2 - 4f, 1.8f + prog * 1.4f,
+                        Painter.withAlpha(lg.color, blink));
+                float rCharge = 12f * (1f - prog * 0.55f);
+                g.circle(lg.x, lg.y1 + 3f, rCharge, Painter.withAlpha(lg.color, 110));
+                g.circle(lg.x, lg.y2 - 3f, rCharge, Painter.withAlpha(lg.color, 110));
+            } else {
+                float beamPulse = 1f + 0.14f * (float) Math.sin(time * 28f + i);
+                g.stroke(lg.x, lg.y1 + 2f, lg.x, lg.y2 - 2f, 15f * beamPulse,
+                        Painter.withAlpha(lg.color, 72));
+                g.stroke(lg.x, lg.y1 + 2f, lg.x, lg.y2 - 2f, 7.2f * beamPulse, lg.color);
+                g.stroke(lg.x, lg.y1 + 2f, lg.x, lg.y2 - 2f, 2.6f, 0xFFFFFFFF);
+                g.circle(lg.x, lg.y1 + 2f, 8.5f * beamPulse, lg.color);
+                g.circle(lg.x, lg.y2 - 2f, 8.5f * beamPulse, lg.color);
+                g.circle(lg.x, lg.y1 + 2f, 3.6f, 0xFFFFFFFF);
+                g.circle(lg.x, lg.y2 - 2f, 3.6f, 0xFFFFFFFF);
+            }
+        }
     }
 
     private void drawPortalNode(Painter g, float px, float py, int col, float phaseAngle) {
@@ -6202,6 +6477,17 @@ public final class Game {
             g.circle(-4f, 0f, 12.5f, 0x66FB923C);
             g.circle(0f, 0f, 8.8f, p.color);
             g.circle(2.5f, 0f, 4.4f, 0xFFFFF3B0);
+        } else if (p.special == 21) {
+            g.circle(0f, 0f, 11.5f, 0x5522D3EE);
+            g.stroke(-14f, -3f, -4f, 3.5f, 3.0f, p.color);
+            g.stroke(-4f, 3.5f, 5f, -3.5f, 3.0f, 0xFFFACC15);
+            g.stroke(5f, -3.5f, 14f, 1f, 3.0f, p.color);
+            g.circle(4f, 0f, 3.4f, 0xFFFFFFFF);
+        } else if (p.weapon == Weapons.VORTEX_BLADE) {
+            g.circle(0f, 0f, 12.5f, 0x5522D3EE);
+            g.circle(0f, 0f, 9.5f, p.color);
+            g.circle(0f, 0f, 5.2f, 0xFF0F172A);
+            g.circle(0f, 0f, 2.4f, 0xFFFFFFFF);
         } else if (p.weapon == Weapons.CARDS) {
             g.rrect(-9f, -6f, 18f, 12f, 2f, 0xFFF8FAFC);
             g.rrect(-6.5f, -4f, 13f, 8f, 1.4f, p.color);
@@ -6402,7 +6688,8 @@ public final class Game {
                 : (mode == M_KOOUT ? ("SUMO KOOUT · R" + roundNumber + " · " + clockText(roundClock))
                 : (mode == M_CROWN ? ("CROWN RUSH · R" + roundNumber + " · " + clockText(roundClock))
                 : (mode == M_BOMBTAG ? ("BOMB TAG · R" + roundNumber + " · " + clockText(roundClock))
-                : "ROUND " + roundNumber + " · " + clockText(roundClock))))));
+                : (mode == M_GUNGAME ? ("ARMS RACE · 6 TIERS · " + clockText(roundClock))
+                : "ROUND " + roundNumber + " · " + clockText(roundClock)))))));
         boolean warn = (isFootball() && matchClock <= 10f) || (isDuel() && roundClock <= 10f);
         g.textCenter(mid, viewW / 2, 40, warn ? 0xFFFF8A8A : 0xCCFFFFFF);
         if (mode == M_SURVIVAL) {
@@ -6525,6 +6812,23 @@ public final class Game {
                     ? ("BOMB · " + (tenths / 10) + "." + (tenths % 10) + "s FUSE!")
                     : "SAFE · EVADE BOMB",
                     x + w * 0.5f, y + 12.2f, 0xFFFFFFFF);
+        } else if (mode == M_GUNGAME && f.id < 2) {
+            int tIdx = Math.max(0, Math.min(GUNGAME_TIERS - 1, gunGameTier[f.id]));
+            float pipGap = 3f;
+            float pipW = (w - 4f - pipGap * (GUNGAME_TIERS - 1)) / GUNGAME_TIERS;
+            for (int p = 0; p < GUNGAME_TIERS; p++) {
+                int slot = right ? (GUNGAME_TIERS - 1 - p) : p;
+                float px = x + 2f + p * (pipW + pipGap);
+                int pCol = slot < tIdx ? 0xFF38BDF8
+                        : (slot == tIdx ? (tIdx == GUNGAME_TIERS - 1 ? 0xFFFFD166 : 0xFF6BE88A)
+                        : 0x33FFFFFF);
+                g.rrect(px, y + 2f, pipW, 12f, 4f, pCol);
+            }
+            g.size(10.5f);
+            g.textCenter(tIdx == GUNGAME_TIERS - 1
+                            ? "TIER 6/6 · GOLDEN FISTS!"
+                            : ("TIER " + (tIdx + 1) + "/6 · " + Math.round(Math.max(0f, f.health)) + " HP"),
+                    x + w * 0.5f, y + 12.0f, 0xFFFFFFFF);
         } else if (battleModifier == MOD_NO_HP_BAR && !f.dead) {
             g.rrect(x + 2, y + 2, w - 4, 12, 6, 0x88F72585);
             g.size(11f);
@@ -6634,7 +6938,7 @@ public final class Game {
         modeBtn(g, px, y, pw, bh, "SURVIVAL", "endless waves", A_SURVIVAL, 0xFFE8556D, ICON_SKULL);
         y += bh + gap + (wide ? 5f : 4f);
 
-        // ---- extra modes: Row 1 (4 chips) + Row 2 (3 chips) cleanly inside pw ----
+        // ---- extra modes: symmetric 4x2 arcade chip grid cleanly inside pw ----
         float cg = 6f;
         float ch = wide ? 34f : 33f;
         float cw4 = (pw - cg * 3f) / 4f;
@@ -6644,12 +6948,11 @@ public final class Game {
         for (int i = 0; i < 4; i++) {
             chip(g, px + i * (cw4 + cg), y, cw4, ch, row1Labels[i], row1Actions[i], row1Tints[i]);
         }
-        float cw3 = (pw - cg * 2f) / 3f;
-        String[] row2Labels = { "BOSS", "FOOTBALL", "2P BALL" };
-        int[] row2Actions = { A_BOSS, A_FOOTBALL_CPU, A_FOOTBALL_LOCAL };
-        int[] row2Tints = { 0xFFFF9F43, 0xFF9BE86B, 0xFF51E5FF };
-        for (int i = 0; i < 3; i++) {
-            chip(g, px + i * (cw3 + cg), y + ch + 5f, cw3, ch, row2Labels[i], row2Actions[i], row2Tints[i]);
+        String[] row2Labels = { "BOSS", "FOOTBALL", "2P BALL", "ARMS" };
+        int[] row2Actions = { A_BOSS, A_FOOTBALL_CPU, A_FOOTBALL_LOCAL, A_GUNGAME };
+        int[] row2Tints = { 0xFFFF9F43, 0xFF9BE86B, 0xFF51E5FF, 0xFF22D3EE };
+        for (int i = 0; i < 4; i++) {
+            chip(g, px + i * (cw4 + cg), y + ch + 5f, cw4, ch, row2Labels[i], row2Actions[i], row2Tints[i]);
         }
 
         // ---- bottom corners: utilities on the left, shop on the right ----
@@ -6713,7 +7016,7 @@ public final class Game {
         uiBtnCount = 0;
         g.rect(0, 0, viewW, viewH, 0xCC060912);
         float mw = Math.min(680f, viewW - 32f);
-        float mh = 472f;
+        float mh = 502f;
         float mx = (viewW - mw) * 0.5f;
         float my = (viewH - mh) * 0.5f;
         g.rrect(mx, my, mw, mh, 16f, 0xFF121A2B);
@@ -6752,13 +7055,14 @@ public final class Game {
                     "CLAIM +" + dailyAmt, A_CLAIM_DAILY, 0xFF4CC35A);
         }
 
-        // 8 Achievement Cards (2 cols x 4 rows)
+        // 10 Achievement Cards (2 cols x 5 rows)
+        int achRows = (Profile.ACH_COUNT + 1) / 2;
         float gx0 = mx + 14f;
-        float gy0 = my + 116f;
+        float gy0 = my + 112f;
         float gapX = 10f;
-        float gapY = 8f;
+        float gapY = 6f;
         float cw = (mw - 28f - gapX) * 0.5f;
-        float ch = (mh - 128f - gapY * 3f) / 4f;
+        float ch = (mh - 122f - gapY * (achRows - 1)) / achRows;
         for (int i = 0; i < Profile.ACH_COUNT; i++) {
             int col = i % 2;
             int row = i / 2;
@@ -6771,19 +7075,19 @@ public final class Game {
             g.rrect(cx, cy, cw, ch, 10f, bg);
             g.rrectStroke(cx, cy, cw, ch, 10f, 1.4f, brd);
 
-            g.size(13f);
-            g.text(Profile.ACH_TITLES[i], cx + 12f, cy + 22f,
+            g.size(12.2f);
+            g.text(Profile.ACH_TITLES[i], cx + 12f, cy + 19f,
                     unlocked ? 0xFFFFFFFF : 0xAAABB8CC);
-            g.size(10.5f);
-            g.text(Profile.ACH_DESCS[i], cx + 12f, cy + 40f, 0x99DCE6FF);
-            g.size(10.5f);
+            g.size(10f);
+            g.text(Profile.ACH_DESCS[i], cx + 12f, cy + 35f, 0x99DCE6FF);
+            g.size(10f);
             if (claimed) {
-                g.text("CLAIMED \u2713", cx + 12f, cy + ch - 11f, 0xFF5EE89A);
+                g.text("CLAIMED \u2713", cx + 12f, cy + ch - 9f, 0xFF5EE89A);
             } else {
-                g.circle(cx + 17f, cy + ch - 15f, 4.5f, 0xFFFFC46B);
-                g.text("+" + Profile.ACH_REWARDS[i] + " coins", cx + 25f, cy + ch - 11f, 0xFFFFC46B);
+                g.circle(cx + 17f, cy + ch - 13f, 4.2f, 0xFFFFC46B);
+                g.text("+" + Profile.ACH_REWARDS[i] + " coins", cx + 25f, cy + ch - 9f, 0xFFFFC46B);
                 if (unlocked) {
-                    btn(g, cx + cw - 82f, cy + ch - 34f, 72f, 26f,
+                    btn(g, cx + cw - 82f, cy + ch - 30f, 72f, 25f,
                             "CLAIM", A_CLAIM_ACH_BASE + i, 0xFF4CC35A);
                 }
             }
@@ -7046,8 +7350,8 @@ public final class Game {
         // card wide enough for the name, where three columns left a lone card.
         // Narrower windows drop to three or two columns so names stay readable
         // and the cards never shrink past the size of a thumb.
-        int cols = gridW >= 620f ? 7 : 4;
-        float gap = viewW >= 700f ? 7f : 4f;
+        int cols = gridW >= 620f ? 8 : 6;
+        float gap = viewW >= 700f ? 6f : 4f;
         float cw = (gridW - (cols - 1) * gap) / cols;
         float startX = 40f;
         float startY = 114f;
@@ -7100,6 +7404,13 @@ public final class Game {
                 float kx = x + 6 + (sp.x / a.bounds.width()) * (cw - 12);
                 float ky = y + 6 + (sp.y / a.bounds.height()) * pvH - 3f;
                 g.circle(kx, ky, 3.2f, sp.color);
+            }
+            for (int lIdx = 0; lIdx < a.lasers.size() && lIdx < 3; lIdx++) {
+                Maps.LaserGate lg = a.lasers.get(lIdx);
+                float lx = x + 6 + (lg.x / a.bounds.width()) * (cw - 12);
+                float ly1 = y + 6 + (lg.y1 / a.bounds.height()) * pvH;
+                float ly2 = y + 6 + (lg.y2 / a.bounds.height()) * pvH;
+                g.stroke(lx, ly1, lx, ly2, 2.0f, lg.color);
             }
             g.rrectStroke(x, y, cw, ch, 12, sel ? 3f : 1.5f,
                     sel ? 0xFFFFC46B : 0x33FFFFFF);
@@ -7189,7 +7500,7 @@ public final class Game {
         drawCoinPillAt(g, coinX, 32f, 128f, 40f);
 
         boolean wide = viewW >= 820f;
-        int cols = wide ? 8 : 6;
+        int cols = wide ? 10 : 7;
         float m = wide ? 26f : 14f;
         float gapX = wide ? 5f : 4f;
         float cw = (viewW - m * 2f - (cols - 1) * gapX) / cols;
@@ -7230,6 +7541,15 @@ public final class Game {
                     sel ? 0xFFFFFFFF : (equipped ? 0xFFFFC46B : 0x33FFFFFF));
             WeaponChip(g, i, x + cw / 2f, y + ch * 0.23f, owned, Math.min(cw, ch * 0.78f),
                     x + cw - 15f, y + 15f);
+            int cardMastery = profile.masteryRank(i);
+            if (owned && cardMastery > 0) {
+                int mCol = cardMastery >= 3 ? 0xFFFFD166
+                        : (cardMastery == 2 ? 0xFFE2E8F0 : 0xFFD97706);
+                g.circle(x + 9f, y + 9f, 4.2f, mCol);
+                if (cardMastery >= 3) {
+                    g.circle(x + 9f, y + 9f, 1.8f, 0xFFFFFFFF);
+                }
+            }
             float nameSz = Math.min(13.0f, cw * 0.145f);
             g.size(nameSz);
             float nameW = g.text.measureText(d.name);
@@ -7282,10 +7602,13 @@ public final class Game {
         g.size(wide ? 12f : 10.5f);
         g.text(d.blurb, tx, stripY + (wide ? 54f : 46f), 0x99FFFFFF);
         int cdTenths = Math.round(d.cooldown * 100f);
+        int mRank = profile.masteryRank(sel);
+        int mXp = profile.weaponMasteryXp[sel];
         String stats = "DMG " + Math.round(d.damage) + "   \u00b7   "
                 + (d.reach > 0f ? "REACH " + Math.round(d.reach) : "RANGE") + "   \u00b7   "
-                + (cdTenths / 100) + "." + twoDigits(cdTenths % 100) + " s";
-        g.text(stats, tx, stripY + (wide ? 76f : 66f), 0x88FFFFFF);
+                + (cdTenths / 100) + "." + twoDigits(cdTenths % 100) + " s   \u00b7   "
+                + "MASTERY: " + Profile.masteryLabel(mRank) + " (" + mXp + " XP)";
+        g.text(stats, tx, stripY + (wide ? 76f : 66f), mRank >= 3 ? 0xFFFFD166 : 0x88FFFFFF);
         if (!owned) {
             g.size(wide ? 13f : 11f);
             boolean afford = profile.coins >= d.cost;
@@ -7372,6 +7695,7 @@ public final class Game {
             case M_KOOUT: return "SUMO KOOUT";
             case M_CROWN: return "CROWN RUSH";
             case M_BOMBTAG: return "BOMB TAG";
+            case M_GUNGAME: return "ARMS RACE";
             default: return "1 PLAYER";
         }
     }
@@ -7415,8 +7739,10 @@ public final class Game {
                 ? ("Claim the Golden Crown  \u00b7  Hold 12s to win round  \u00b7  First to 2")
                 : (pendingMode == M_BOMBTAG
                 ? ("Hot-Potato 10s Fuse  \u00b7  Hit or touch rival to pass  \u00b7  First to 2")
+                : (pendingMode == M_GUNGAME
+                ? ("Climb 6 Escalating Weapon Tiers  \u00b7  Final Tier: Golden Fists!")
                 : (pendingMode == M_LOCAL ? "Split-screen duel  \u00b7  First to 2"
-                : "Duel vs CPU  \u00b7  First to 2"))))));
+                : "Duel vs CPU  \u00b7  First to 2")))))));
         g.size(wide ? 11.5f : 10f);
         g.text(sub, 27f, 65f, 0x88DCE6FF);
         drawCoinPillAt(g, coinX, 20f, coinW, 40f);
@@ -7580,7 +7906,9 @@ public final class Game {
         int rightWep = bossMode ? BOSS_WEAPONS[0] : p2WeaponChoice;
 
         boolean kooutLocal = (pendingMode == M_KOOUT && kooutHumans == 2)
-                || (pendingMode == M_CROWN && crownHumans == 2);
+                || (pendingMode == M_CROWN && crownHumans == 2)
+                || (pendingMode == M_BOMBTAG && bombTagHumans == 2)
+                || (pendingMode == M_GUNGAME && gunGameHumans == 2);
         if (!p2WeaponsOpen) {
             drawWeaponSlotCard(g, rSlotX, slotY, slotW, slotH,
                     (pendingMode == M_LOCAL || kooutLocal) ? "2P WEAPON" : (bossMode ? "BOSS GEAR" : "CPU WEAPON"),
@@ -7692,6 +8020,17 @@ public final class Game {
                 drawSkinOrDiffPill(g, p2PillX, 420f, pillW, pillH,
                         BOMBTAG_HUMAN_LABELS[bombTagHumans], 0xFFFF6B35, A_BOMBTAG_HUMANS);
                 if (bombTagHumans == 2) {
+                    drawSkinOrDiffPill(g, p2PillX, 468f, pillW, 38f,
+                            "2P \u00b7 " + skinName(localOpponentColor()), localOpponentColor(), A_P2_SKIN_NEXT);
+                } else {
+                    int diffIdx = Math.max(0, Math.min(DIFF_NAMES.length - 1, profile.difficulty));
+                    drawSkinOrDiffPill(g, p2PillX, 468f, pillW, 38f,
+                            "CPU \u00b7 " + DIFF_NAMES[diffIdx], DIFF_COLORS[diffIdx], A_DIFF);
+                }
+            } else if (pendingMode == M_GUNGAME) {
+                drawSkinOrDiffPill(g, p2PillX, 420f, pillW, pillH,
+                        GUNGAME_HUMAN_LABELS[gunGameHumans], 0xFF22D3EE, A_GUNGAME_HUMANS);
+                if (gunGameHumans == 2) {
                     drawSkinOrDiffPill(g, p2PillX, 468f, pillW, 38f,
                             "2P \u00b7 " + skinName(localOpponentColor()), localOpponentColor(), A_P2_SKIN_NEXT);
                 } else {
@@ -7899,6 +8238,13 @@ public final class Game {
             g.circle(spx, spy, 3.8f, sp.color);
             g.circle(spx, spy, 1.6f, 0xFFFFFFFF);
         }
+        for (int i = 0; i < a.lasers.size(); i++) {
+            Maps.LaserGate lg = a.lasers.get(i);
+            float lx = pvX + ((lg.x - a.bounds.left) / bw) * pvW;
+            float ly1 = pvY + ((lg.y1 - a.bounds.top) / bh) * pvH;
+            float ly2 = pvY + ((lg.y2 - a.bounds.top) / bh) * pvH;
+            g.stroke(lx, ly1, lx, ly2, 2.2f, lg.color);
+        }
 
         // Spawn markers so player sees stage spacing at a glance
         float sAx = pvX + ((a.spawnAx - a.bounds.left) / bw) * pvW;
@@ -7964,7 +8310,7 @@ public final class Game {
                 Maps.THEME_NAMES[customArena.themeIdx], A_ED_THEME, 0xFFFFC46B);
 
         // Interactive Stage Canvas (2200 x 1000 world mapped proportionally)
-        boolean twoRowTools = viewW < 760f;
+        boolean twoRowTools = viewW < 860f;
         float cx = 24f;
         float cy = 58f;
         float cw = viewW - 48f;
@@ -8050,6 +8396,17 @@ public final class Game {
             g.circle(spx, spy - 10f, 5.5f, sp.color);
             g.circle(spx, spy - 10f, 2.2f, 0xFFFFFFFF);
         }
+        // Plasma Laser Gates
+        for (int i = 0; i < customArena.lasers.size(); i++) {
+            Maps.LaserGate lg = customArena.lasers.get(i);
+            float lx = cx + (lg.x / bw) * cw;
+            float ly1 = cy + (lg.y1 / bh) * ch;
+            float ly2 = cy + (lg.y2 / bh) * ch;
+            g.stroke(lx, ly1, lx, ly2, 3.2f, Painter.withAlpha(lg.color, 95));
+            g.stroke(lx, ly1, lx, ly2, 1.5f, 0xFFFFFFFF);
+            g.circle(lx, ly1, 3.2f, lg.color);
+            g.circle(lx, ly2, 3.2f, lg.color);
+        }
         // P1 & P2 spawn pins
         float sAx = cx + (customArena.spawnAx / bw) * cw;
         float sAy = cy + (customArena.spawnAy / bh) * ch;
@@ -8063,16 +8420,17 @@ public final class Game {
 
         g.rrectStroke(cx, cy, cw, ch, 12f, 2f, 0x888AB4F8);
 
-        // Bottom 10-brush palette (0..8 preserve exact existing indices; 9 = PYLON)
+        // Bottom 11-brush palette (0..9 preserve exact existing indices; 10 = LASER)
         int nTools = EDITOR_TOOL_NAMES.length;
-        int toolColsPerRow = twoRowTools ? 5 : nTools;
+        int toolColsPerRow = twoRowTools ? 6 : nTools;
         float bgap = twoRowTools ? 5f : 4f;
         float btnW = (cw - bgap * (toolColsPerRow - 1)) / toolColsPerRow;
         float btnH = twoRowTools ? 41f : 48f;
         float by = twoRowTools ? 450f : 476f;
         int[] toolCols = {
                 0xFF7BE8FF, 0xFF9BA8C0, 0xFF51E5FF, 0xFFFF6E2E,
-                0xFFFF4D2E, 0xFFD0D8E8, 0xFFFF5C8A, 0xFFFF2E93, 0xFF00F5D4, 0xFFFACC15
+                0xFFFF4D2E, 0xFFD0D8E8, 0xFFFF5C8A, 0xFFFF2E93,
+                0xFF00F5D4, 0xFFFACC15, 0xFFFF2E63
         };
         for (int i = 0; i < nTools; i++) {
             boolean active = editorTool == i;
@@ -8176,6 +8534,16 @@ public final class Game {
                     changed = true;
                 }
                 break;
+            case 10: // PLASMA LASER GATE
+                if (customArena.lasers.size() < 4) {
+                    float yTop = Math.max(160f, Math.min(680f, wy - 110f));
+                    float yBot = Math.min(820f, yTop + 210f);
+                    float ph = (customArena.lasers.size() % 2) * 2.5f;
+                    int lCol = customArena.lasers.size() % 2 == 0 ? 0xFFFF2E63 : 0xFF22D3EE;
+                    customArena.lasers.add(new Maps.LaserGate(wx, yTop, yBot, ph, lCol));
+                    changed = true;
+                }
+                break;
         }
         if (changed) {
             sfx(SoundFx.CLICK);
@@ -8261,6 +8629,16 @@ public final class Game {
                 bestIdx = i;
             }
         }
+        for (int i = 0; i < customArena.lasers.size(); i++) {
+            Maps.LaserGate lg = customArena.lasers.get(i);
+            float midY = (lg.y1 + lg.y2) * 0.5f;
+            float d2 = (lg.x - wx) * (lg.x - wx) + (midY - wy) * (midY - wy);
+            if (d2 < bestD2) {
+                bestD2 = d2;
+                kind = 8;
+                bestIdx = i;
+            }
+        }
         if (kind == 1) {
             customArena.platforms.remove(bestIdx);
             return true;
@@ -8282,6 +8660,9 @@ public final class Game {
         } else if (kind == 7) {
             customArena.pylons.remove(bestIdx);
             return true;
+        } else if (kind == 8) {
+            customArena.lasers.remove(bestIdx);
+            return true;
         }
         return false;
     }
@@ -8296,6 +8677,9 @@ public final class Game {
     }
 
     private static String arenaHazardTag(Maps.Arena a) {
+        if (!a.lasers.isEmpty() && !a.pylons.isEmpty()) return "LASERS + PYLONS";
+        if (!a.lasers.isEmpty() && !a.portals.isEmpty()) return "LASERS + PORTALS";
+        if (!a.lasers.isEmpty()) return "PLASMA LASERS";
         if (!a.pylons.isEmpty() && !a.portals.isEmpty()) return "PYLONS + PORTALS";
         if (!a.pylons.isEmpty() && !a.bumpers.isEmpty()) return "PYLONS + BUMPERS";
         if (!a.pylons.isEmpty()) return "SKILL PYLONS";
@@ -8381,8 +8765,8 @@ public final class Game {
             p2ListRect.set(dx + 4f, listTop, dx + dw - 4f, listBot);
         }
 
-        int totalRows = Weapons.COUNT + 1; // Row 0 = ? Random, Rows 1..48 = WEAPON_PRICE_ORDER
-        float rowH = 29f;
+        int totalRows = Weapons.COUNT + 1; // Row 0 = ? Random, Rows 1..50 = WEAPON_PRICE_ORDER
+        float rowH = 28f;
         float rowGap = 2f;
         float contentH = totalRows * (rowH + rowGap) + 4f;
         float maxScroll = Math.max(0f, contentH - listH);
@@ -8453,8 +8837,14 @@ public final class Game {
                 } else if (equipped) {
                     g.text("EQUIPPED", tx, ry + 26.2f, 0xFF9BE86B);
                 } else {
-                    g.text(d.cost == 0 ? "STARTER \u00b7 OWNED" : ("OWNED" + (isLast ? " \u00b7 ULTIMATE" : "")),
-                            tx, ry + 26.2f, 0x889BE86B);
+                    int mRank = profile.masteryRank(wId);
+                    String ownTag = d.cost == 0 ? "STARTER" : "OWNED";
+                    if (mRank > 0) {
+                        ownTag += " \u00b7 " + Profile.masteryLabel(mRank);
+                    } else if (isLast) {
+                        ownTag += " \u00b7 ULTIMATE";
+                    }
+                    g.text(ownTag, tx, ry + 26.2f, mRank >= 3 ? 0xFFFFD166 : 0x889BE86B);
                 }
             }
 
@@ -8718,7 +9108,7 @@ public final class Game {
                 + "  \u00b7  Best streak " + profile.bestStreak
                 + "  \u00b7  Best wave " + profile.bestWave
                 + "  \u00b7  Boss clears " + profile.bossClears, x, viewH - 30, 0x88FFFFFF);
-        g.text("Stick Duelist v0.3.24 \u00b7 built in Arena Agent Mode", x, viewH - 13, 0x66FFFFFF);
+        g.text("Stick Duelist v0.3.25 \u00b7 built in Arena Agent Mode", x, viewH - 13, 0x66FFFFFF);
         c.restore();
     }
 
@@ -8752,25 +9142,25 @@ public final class Game {
                 "First to 2 rounds wins · a double K.O. replays without a point",
                 "Boss Tournament: defeat five escalating opponents and recover between fights",
                 "Football: first to 3 goals · contact kicks · release near the ball for a power kick",
+                "Arms Race: climb 6 weapon tiers per K.O. · land Golden Fists K.O. · earn Weapon Mastery!",
         };
         g.size(14);
         float availW = Math.max(200f, viewW - 72f);
         for (int i = 0; i < lines.length; i++) {
-            g.size(14f);
+            g.size(13.5f);
             float lw = g.text.measureText(lines[i]);
             if (lw > availW) {
-                g.size(Math.max(9.5f, 14f * availW / lw));
+                g.size(Math.max(9.5f, 13.5f * availW / lw));
             }
-            g.text(lines[i], 46, 118 + i * 26, i % 2 == 0 ? 0xDDEEEEFF : 0xBBDDEEFF);
+            g.text(lines[i], 46, 114 + i * 24.5f, i % 2 == 0 ? 0xDDEEEEFF : 0xBBDDEEFF);
         }
-        String tips = "Tips: Hammer releases a shockwave. Spear has the longest reach. "
-                + "Sword dashes in any direction.";
-        g.size(13f);
+        String tips = "Tips: Time jumps through cycling Plasma Laser Gates · Gold Mastery glints your weapon tip!";
+        g.size(12.5f);
         float tipW = g.text.measureText(tips);
         if (tipW > availW) {
-            g.size(Math.max(9.5f, 13f * availW / tipW));
+            g.size(Math.max(9.5f, 12.5f * availW / tipW));
         }
-        g.text(tips, 46, 118 + lines.length * 26 + 14, 0x99FFC46B);
+        g.text(tips, 46, 114 + lines.length * 24.5f + 12, 0x99FFC46B);
         c.restore();
     }
 
@@ -9005,6 +9395,8 @@ public final class Game {
             arenaIndex = 16; // Warp Citadel showcase stage
         } else if (m == M_BOMBTAG && !useCustomArena && !arenaRandom) {
             arenaIndex = 20; // Gravity Core showcase stage
+        } else if (m == M_GUNGAME && !useCustomArena && !arenaRandom) {
+            arenaIndex = 28; // Laser Vault showcase stage
         }
         weaponCursor = profile.starter;
         p2WeaponCursor = p2WeaponChoice >= 0 ? p2WeaponChoice : Weapons.FIST;
@@ -9280,6 +9672,20 @@ public final class Game {
         bombTagPassCd = 0f;
         fighters[0].bombTagHaste = (mode == M_BOMBTAG && bombTagCarrier == 0);
         fighters[1].bombTagHaste = (mode == M_BOMBTAG && bombTagCarrier == 1);
+    }
+
+    int debugGunGameTier(int idx) {
+        return idx >= 0 && idx < 2 ? gunGameTier[idx] : 0;
+    }
+
+    void debugSetGunGameTier(int idx, int tier) {
+        if (idx >= 0 && idx < 2) {
+            gunGameTier[idx] = Math.max(0, Math.min(GUNGAME_TIERS - 1, tier));
+            if (mode == M_GUNGAME) {
+                applyGunGameTier(fighters[idx], gunGameTier[idx]);
+                applyBattleModifiers();
+            }
+        }
     }
 
     // --------------------------------------------------------------- helpers

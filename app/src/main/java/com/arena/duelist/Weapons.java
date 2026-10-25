@@ -86,6 +86,8 @@ public final class Weapons {
     public static final int ROCKET = 45;
     public static final int WHIP = 46;
     public static final int METEOR_STAFF = 47;
+    public static final int TESLA_COIL = 48;
+    public static final int VORTEX_BLADE = 49;
 
     /**
      * Attack cadence, in seconds between the starts of two swings.
@@ -193,6 +195,10 @@ public final class Weapons {
                     "Long-reach energy lash. Release: snare crack."),
             new Def("Astral Staff", RANGED, 19.5f, 0f, 0.56f, 360f, 0xFFFB923C, 1470, 980f, 5, 20,
                     "Solar meteor staff. Release: starfall barrage. 5 ammo."),
+            new Def("Tesla Cannon", RANGED, 16.5f, 0f, 0.52f, 290f, 0xFF22D3EE, 1180, 1280f, 5, 21,
+                    "Arc-volt coil gun. Release: storm trident. 5 ammo."),
+            new Def("Vortex Blade", MELEE, 16.5f, 66f, 0.56f, 420f, 0xFFC084FC, 1340, 960f, -1, 3,
+                    "Gyro chakram glaive. Release: cyclone disc."),
     };
 
     public static final int COUNT = DEFS.length;
@@ -232,6 +238,7 @@ public final class Weapons {
             case POTION: return 1.50f;
             case ROCKET: return 1.85f;
             case METEOR_STAFF: return 1.60f;
+            case TESLA_COIL: return 1.50f;
             default: return 0f;
         }
     }
@@ -617,6 +624,24 @@ public final class Weapons {
                 g.circle(10f, -6f, 7.2f, 0x55FB923C);
                 g.circle(10f, -6f, 4.6f, c);
                 g.circle(10f, -6f, 2.2f, 0xFFFFFFFF);
+                break;
+            }
+            case TESLA_COIL: {
+                g.rrect(-15f, -5f, 20f, 10f, 2.5f, 0xFF1E293B);
+                g.stroke(-8f, -6.5f, -8f, 6.5f, 2.2f, 0xFFFACC15);
+                g.stroke(-2f, -6.5f, -2f, 6.5f, 2.2f, 0xFFFACC15);
+                g.stroke(5f, -3.5f, 15f, -3.5f, 2.4f, c);
+                g.stroke(5f, 3.5f, 15f, 3.5f, 2.4f, c);
+                g.circle(15.5f, 0f, 4.2f, c);
+                g.circle(15.5f, 0f, 1.9f, 0xFFFFFFFF);
+                break;
+            }
+            case VORTEX_BLADE: {
+                g.stroke(-16f, 7f, 16f, -7f, 4.2f, c);
+                g.stroke(-14f, 6f, 14f, -6f, 1.6f, 0xFFFFFFFF);
+                g.circle(0f, 0f, 7.5f, 0x5522D3EE);
+                g.circle(0f, 0f, 4.2f, 0xFF22D3EE);
+                g.circle(0f, 0f, 1.8f, 0xFFFFFFFF);
                 break;
             }
             default: {

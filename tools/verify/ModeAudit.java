@@ -232,6 +232,25 @@ public final class ModeAudit {
             check("bomb tag win paid coins", p.coins > coins0, "paid=" + (p.coins - coins0));
         }
 
+        // ---------- 10. arms race: final Golden Fists K.O. wins match and pays once ----------
+        {
+            Game g = boot(10, 28);
+            Profile p = g.profile;
+            int coins0 = p.coins, wins0 = p.wins, arms0 = p.armsWins;
+            toFight(g);
+            f(g, 1).cpu = false;
+            call(g, "debugSetGunGameTier", new Class<?>[] { int.class, int.class }, 0, 5);
+            check("tier 5 equips golden fists",
+                    f(g, 0).weapon == Weapons.FIST && f(g, 0).goldenFists,
+                    "w=" + f(g, 0).weapon + " gold=" + f(g, 0).goldenFists);
+            f(g, 1).kill(0);
+            step(g, 120);
+            check("arms race final K.O. ends the match", toResult(g, 200), "screen=" + i(g, "debugScreen"));
+            check("arms race win counted once", p.wins == wins0 + 1 && p.armsWins == arms0 + 1,
+                    "wins=" + p.wins + " armsWins=" + p.armsWins);
+            check("arms race win paid coins", p.coins >= coins0 + 85, "paid=" + (p.coins - coins0));
+        }
+
         System.out.println("checks=" + checks + " failures=" + fails);
     }
 }

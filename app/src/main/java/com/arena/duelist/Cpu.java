@@ -421,7 +421,8 @@ public final class Cpu {
                 || me.weapon == Weapons.PORTAL_GUN || me.weapon == Weapons.FLAIL
                 || me.weapon == Weapons.UMBRELLA || me.weapon == Weapons.NUNCHUCKS
                 || me.weapon == Weapons.CHAINSAW || me.weapon == Weapons.SCROLL
-                || me.weapon == Weapons.TWINBLADE || me.weapon == Weapons.TONFA;
+                || me.weapon == Weapons.TWINBLADE || me.weapon == Weapons.TONFA
+                || me.weapon == Weapons.VORTEX_BLADE;
         return !dash || (Math.abs(aimY) < 0.30f && safeStep(me, arena, aimX));
     }
 
@@ -452,7 +453,8 @@ public final class Cpu {
                 || me.weapon == Weapons.SNIPER || me.weapon == Weapons.LIGHT_WHEELS
                 || me.weapon == Weapons.SCROLL || me.weapon == Weapons.GRIMOIRE
                 || me.weapon == Weapons.POTION || me.weapon == Weapons.ROCKET
-                || me.weapon == Weapons.WHIP || me.weapon == Weapons.METEOR_STAFF) ? 380f : 235f;
+                || me.weapon == Weapons.WHIP || me.weapon == Weapons.METEOR_STAFF
+                || me.weapon == Weapons.TESLA_COIL || me.weapon == Weapons.VORTEX_BLADE) ? 380f : 235f;
         if (dist > maxSkillDist) {
             return false;
         }
@@ -703,6 +705,18 @@ public final class Cpu {
                 return true;
             }
         }
+        for (int i = 0; i < arena.lasers.size(); i++) {
+            Maps.LaserGate lg = arena.lasers.get(i);
+            int st = lg.stateAt(arena.worldTime);
+            if (st == Maps.LaserGate.ACTIVE
+                    || (st == Maps.LaserGate.CHARGING && lg.stateProgress(arena.worldTime) >= 0.45f)) {
+                boolean nearX = Math.abs(x - lg.x) < 22f + margin * 0.65f;
+                boolean relevantY = feet > lg.y1 + 6f && (me.y - Fighter.HEAD) < lg.y2 - 4f;
+                if (nearX && relevantY) {
+                    return true;
+                }
+            }
+        }
         return false;
     }
 
@@ -735,6 +749,15 @@ public final class Cpu {
                     return -1f;
                 }
                 return me.x < h.r.centerX() ? -1f : 1f;
+            }
+        }
+        for (int i = 0; i < arena.lasers.size(); i++) {
+            Maps.LaserGate lg = arena.lasers.get(i);
+            if (lg.stateAt(arena.worldTime) != Maps.LaserGate.SAFE
+                    && Math.abs(me.x - lg.x) < 28f
+                    && me.y + Fighter.FEET > lg.y1 + 6f
+                    && (me.y - Fighter.HEAD) < lg.y2 - 4f) {
+                return me.x <= lg.x ? -1f : 1f;
             }
         }
         return arena.bounds.centerX() > me.x ? 1f : -1f;

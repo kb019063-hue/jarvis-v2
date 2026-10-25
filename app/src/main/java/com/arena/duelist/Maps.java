@@ -154,6 +154,52 @@ public final class Maps {
         }
     }
 
+    /**
+     * Cycling vertical Plasma Laser Gate: cycles cleanly through
+     * SAFE (0) -> CHARGING WARNING (1) -> ACTIVE BEAM (2) on a deterministic period.
+     */
+    public static final class LaserGate {
+        public static final int SAFE = 0;
+        public static final int CHARGING = 1;
+        public static final int ACTIVE = 2;
+
+        public final float x, y1, y2;
+        public final float period, warnDur, activeDur, phase;
+        public final int color;
+
+        public LaserGate(float x, float y1, float y2, float phase, int color) {
+            this(x, y1, y2, 5.0f, 1.0f, 1.25f, phase, color);
+        }
+
+        public LaserGate(float x, float y1, float y2,
+                         float period, float warnDur, float activeDur, float phase, int color) {
+            this.x = x;
+            this.y1 = Math.min(y1, y2);
+            this.y2 = Math.max(y1, y2);
+            this.period = Math.max(2.5f, period);
+            this.warnDur = warnDur;
+            this.activeDur = activeDur;
+            this.phase = phase;
+            this.color = color;
+        }
+
+        public int stateAt(float time) {
+            float coolDur = period - warnDur - activeDur;
+            float t = ((time + phase) % period + period) % period;
+            if (t < coolDur) return SAFE;
+            if (t < coolDur + warnDur) return CHARGING;
+            return ACTIVE;
+        }
+
+        public float stateProgress(float time) {
+            float coolDur = period - warnDur - activeDur;
+            float t = ((time + phase) % period + period) % period;
+            if (t < coolDur) return coolDur > 0.01f ? t / coolDur : 0f;
+            if (t < coolDur + warnDur) return (t - coolDur) / Math.max(0.01f, warnDur);
+            return (t - coolDur - warnDur) / Math.max(0.01f, activeDur);
+        }
+    }
+
     public static final String[] THEME_NAMES = {
         "DUSK", "NEON", "INFERNO", "GLACIER", "CYBER", "VOID"
     };
@@ -181,7 +227,9 @@ public final class Maps {
         public final ArrayList<WindZone> winds = new ArrayList<WindZone>();
         public final ArrayList<Bumper> bumpers = new ArrayList<Bumper>();
         public final ArrayList<SkillPylon> pylons = new ArrayList<SkillPylon>();
+        public final ArrayList<LaserGate> lasers = new ArrayList<LaserGate>();
         public final ArrayList<float[]> barrelSpawns = new ArrayList<float[]>();
+        public float worldTime;
         public final float spawnAy, spawnBy;
         public final float spawnAx, spawnBx;
 
@@ -217,6 +265,7 @@ public final class Maps {
         }
 
         public void resetMotion() {
+            worldTime = 0f;
             for (int i = 0, n = platforms.size(); i < n; i++) {
                 platforms.get(i).resetMotion();
             }
@@ -226,6 +275,7 @@ public final class Maps {
         }
 
         public void stepMotion(float time) {
+            worldTime = time;
             for (int i = 0, n = platforms.size(); i < n; i++) {
                 platforms.get(i).stepMotion(time);
             }
@@ -258,6 +308,11 @@ public final class Maps {
 
         Arena pylon(float cx, float topY, int color) {
             pylons.add(new SkillPylon(cx, topY, color));
+            return this;
+        }
+
+        Arena laser(float x, float y1, float y2, float phase, int color) {
+            lasers.add(new LaserGate(x, y1, y2, phase, color));
             return this;
         }
 
@@ -307,6 +362,7 @@ public final class Maps {
         a.winds.clear();
         a.bumpers.clear();
         a.pylons.clear();
+        a.lasers.clear();
         a.barrelSpawns.clear();
         // Platform 0 is always the guaranteed spawn floor so fighters never spawn over void.
         a.add(200, 820, 1800, 180, 2);
@@ -375,6 +431,14 @@ public final class Maps {
                     .append(Math.round(sp.y)).append(',')
                     .append(sp.color);
         }
+        for (int i = 0; i < a.lasers.size(); i++) {
+            LaserGate lg = a.lasers.get(i);
+            sb.append(";G,").append(Math.round(lg.x)).append(',')
+                    .append(Math.round(lg.y1)).append(',')
+                    .append(Math.round(lg.y2)).append(',')
+                    .append(Math.round(lg.phase * 100f)).append(',')
+                    .append(lg.color);
+        }
         return sb.toString();
     }
 
@@ -416,6 +480,10 @@ public final class Maps {
                 } else if ("K".equals(kind) && tok.length >= 4 && a.pylons.size() < 4) {
                     a.pylon(Float.parseFloat(tok[1]), Float.parseFloat(tok[2]),
                             Integer.parseInt(tok[3]));
+                } else if ("G".equals(kind) && tok.length >= 6 && a.lasers.size() < 4) {
+                    a.laser(Float.parseFloat(tok[1]), Float.parseFloat(tok[2]),
+                            Float.parseFloat(tok[3]), Float.parseFloat(tok[4]) / 100f,
+                            Integer.parseInt(tok[5]));
                 }
             } catch (NumberFormatException ignored) {
             }
@@ -711,7 +779,52 @@ public final class Maps {
                     .bumper(1540, 565, 28f, 650f, 0xFFFFD166)
                     .pylon(520, 725, 0xFF00F5D4).pylon(1880, 725, 0xFF00F5D4)
                     .pylon(1200, 590, 0xFFFFD166)
-                    .haz(0, 900, 180, 160, HAZ_LAVA).haz(2220, 900, 160, 160, HAZ_LAVA)
+                    .haz(0, 900, 180, 160, HAZ_LAVA).haz(2220, 900, 160, 160, HAZ_LAVA),
+            new Arena("Laser Vault", 0xFF060C1D, 0xFF17274E, 0xFF131D38, 0xFFFF2E63, 0xFF253864,
+                    2200, 1040, 836, 1364, 810)
+                    .add(180, 840, 1840, 200, 2)
+                    .add(300, 705, 340, 20, 2).add(930, 705, 340, 20, 2)
+                    .add(1560, 705, 340, 20, 2).add(980, 570, 240, 20, 3)
+                    .laser(1100, 590, 705, 0f, 0xFFFF2E63)
+                    .laser(470, 560, 705, 1.7f, 0xFF22D3EE)
+                    .laser(1730, 560, 705, 3.3f, 0xFF22D3EE)
+                    .pylon(1100, 570, 0xFFFFD166)
+                    .pad(740, 840, 70).pad(1460, 840, 70)
+                    .haz(0, 885, 180, 155, HAZ_SPIKES).haz(2020, 885, 180, 155, HAZ_SPIKES),
+            new Arena("Prism Citadel", 0xFF110726, 0xFF2E155C, 0xFF1F123E, 0xFF22D3EE, 0xFF3D2674,
+                    2300, 1040, 874, 1426, 810)
+                    .add(190, 840, 1920, 200, 3)
+                    .add(330, 705, 340, 20, 3).add(980, 705, 340, 20, 3)
+                    .add(1630, 705, 340, 20, 3).add(1030, 570, 240, 20, 3)
+                    .laser(1150, 725, 840, 0.8f, 0xFF22D3EE)
+                    .laser(680, 560, 705, 2.5f, 0xFFC084FC)
+                    .laser(1620, 560, 705, 2.5f, 0xFFC084FC)
+                    .portal(240, 645, 2060, 645, 0xFF22D3EE)
+                    .bumper(850, 555, 28f, 640f, 0xFFFF2E93)
+                    .bumper(1450, 555, 28f, 640f, 0xFFFFD166)
+                    .haz(0, 885, 190, 155, HAZ_WATER).haz(2110, 885, 190, 155, HAZ_WATER),
+            new Arena("Dynamo Foundry", 0xFF1A0A06, 0xFF5A1D0D, 0xFF2B1510, 0xFFFF9F1C, 0xFF4A2218,
+                    2300, 1060, 874, 1426, 830)
+                    .add(180, 860, 1940, 200, 0)
+                    .add(340, 725, 340, 20, 2).add(980, 725, 340, 20, 2)
+                    .add(1620, 725, 340, 20, 2).add(1030, 590, 240, 20, 2)
+                    .belt(230, 860, 270, -160f).belt(1800, 860, 270, 160f)
+                    .laser(510, 585, 725, 0.4f, 0xFFFF5E1A)
+                    .laser(1790, 585, 725, 2.9f, 0xFFFF5E1A)
+                    .wind(1070, 455, 160, 265, 0f, -1540f)
+                    .barrel(1150, 725)
+                    .haz(0, 900, 180, 160, HAZ_LAVA).haz(2120, 900, 180, 160, HAZ_LAVA),
+            new Arena("Apex Colosseum", 0xFF0A0F24, 0xFF281A4A, 0xFF1B1F3A, 0xFFFFD166, 0xFF342C66,
+                    2400, 1060, 912, 1488, 830)
+                    .add(180, 860, 2040, 200, 3)
+                    .add(340, 725, 360, 20, 3).add(1020, 725, 360, 20, 3)
+                    .add(1700, 725, 360, 20, 3).add(1080, 590, 240, 20, 3)
+                    .laser(1200, 745, 860, 1.2f, 0xFFFF2E63)
+                    .pylon(520, 725, 0xFFFFD166).pylon(1880, 725, 0xFFFFD166)
+                    .bumper(860, 565, 28f, 645f, 0xFF22D3EE)
+                    .bumper(1540, 565, 28f, 645f, 0xFFC084FC)
+                    .pad(760, 860, 72).pad(1640, 860, 72)
+                    .haz(0, 900, 180, 160, HAZ_SPIKES).haz(2220, 900, 180, 160, HAZ_SPIKES)
         };
     }
 

@@ -67,6 +67,7 @@ public final class InputAudit {
             Game g = boot(0, 0);
             toFight(g);
             Fighter p = f(g, 0);
+            f(g, 1).cpu = false;
             g.pointerDown(1, 100 * S, 440 * S);
             g.pointerMove(1, 160 * S, 440 * S);
             for (int i = 0; i < 30; i++) g.tick(1f / 60f);

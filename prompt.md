@@ -12,11 +12,13 @@ mistakes; ignoring it means re-paying for them.
 An Android game written from scratch in plain Java + Canvas (no engine, no game
 framework), with the original as the fidelity target: one joystick where release
 casts the weapon skill, ragdoll knockouts, coins and weapon unlocks, the arena
-and mode structure, the menu. Current release is **0.3.24**, `versionCode 28`
+and mode structure, the menu. Current release is **0.3.25**, `versionCode 29`
 (bump `versionCode` and `versionName` on every round of changes).
 14 source files in `app/src/main/java/com/arena/duelist`.
 
-Shipped so far: 48 weapons + overhauled Special Skill engine (guard-release
+Shipped so far: 50 weapons (crowned by Tesla Cannon & Vortex Blade, `Balance`
+fair-TTK spread `1.7x`) + Per-Weapon Mastery Ranks (`Bronze`/`Silver`/`Gold` +
+Gold weapon-tip glints) + overhauled Special Skill engine (guard-release
 protection + guard-counter flicks, `90 ms` thumb peel-off stabilization, `0.22 s`
 near-ready/mantle skill input buffer, cliff-edge dash safety brake, hit-stop
 lunge anchoring, startup poise armor, active clash/parry/headshot cooldown
@@ -26,7 +28,9 @@ Launcher, Plasma Whip, and Astral Staff alongside Engi Wrench, Pyro Torch,
 Chakram Rings, Ninja Scroll, Spell Grimoire, Plasma Glaive, Nunchucks, Yo-Yo,
 Paint Brush, Chainsaw, Sniper Rifle, Titan Gauntlet, Laser Gun, Flail, Razor
 Cards, War Pickaxe, Battle Parasol, Void Scepter, Hover Boots, Giant Shuriken,
-Crossbow, Battle Guitar, Trident, and Portal Gun), `Bomb Tag` (`TAG`)
+Crossbow, Battle Guitar, Trident, and Portal Gun), `Arms Race` (`ARMS`) 6-Tier Gun-Game
+Mode (continuous `1.05s` respawns climbing 6 seeded weapon categories per K.O.
+to `+14%`-haste Golden Fists, 1P vs CPU or 2P Local), `Bomb Tag` (`TAG`)
 Hot-Potato Mode (`10.0s` sizzling fuse, `+18%` carrier speed haste, pass on
 melee/projectile hit or close-body tag with `>= 2.2s` fuse floor, 1P vs CPU or
 2P Local), `Crown Rush` (`CROWN`) Objective Mode (claim & hold the gleaming
@@ -34,18 +38,19 @@ Golden Crown for `12.0s` per round, knock it loose with heavy hits, `+2.5s` K.O.
 bonus & instant mid-round respawns, 1P vs CPU or 2P Local), Sumo `KOOUT`
 Ring-Out Mode (infinite HP, escalating `%` knockback meter, side/pit blast
 zones, 1P vs CPU or 2P Local), 1–4 Fighter Party Arena (`4P FFA`, `2V2 TEAM`,
-and `3P FFA` with up to 4 simultaneous corner touch joysticks + CPU bots), 28
-skill-pylon, bumper, warp, wind-tunnel, kinetic & interactive arenas (adding
-Hyper-Charge Skill Pylons across Hyperion Spire, Alchemist Vault, Thunder
-Sanctum, and Omega Reactor alongside radial Shock-Ring Bumpers, bidirectional
+and `3P FFA` with up to 4 simultaneous corner touch joysticks + CPU bots), 32
+plasma-laser, skill-pylon, bumper, warp, wind-tunnel, kinetic & interactive arenas (adding
+cycling Plasma Laser Gates across Laser Vault, Prism Citadel, Dynamo Foundry,
+and Apex Colosseum alongside Hyper-Charge Skill Pylons across Hyperion Spire, Alchemist Vault, Thunder
+Sanctum, and Omega Reactor, radial Shock-Ring Bumpers, bidirectional
 Warp Portals, Wind-Tunnel updrafts/gales, conveyor belts, oscillating hover
 ledges, jump pads, fusion barrels, and Vitality/Overcharge orbs) plus an in-game
-Custom Map Editor (persistent playable stage with 10 placement/erase brushes
-including Skill Pylons, Bumpers & Portals, and 6 themes) and a football stadium,
-Player Progression (XP/Levels, Rank titles, 8 claimable Achievements, and a
+Custom Map Editor (persistent playable stage with 11 placement/erase brushes
+including Plasma Laser Gates, Skill Pylons, Bumpers & Portals, and 6 themes) and a football stadium,
+Player Progression (XP/Levels, Rank titles, Weapon Mastery, 10 claimable Achievements, and a
 7-day Daily Login Streak Chest), 10 battle modifiers (Standard, Giant Gear,
 Turbo, Super Jump, Mystery Swap, Vampire, Radioactive, Random Gravity, Mirror
-Match, Blind Health), 10 modes (1P, 2P, Bomb Tag, Crown Rush, KOOUT Sumo, Party
+Match, Blind Health), 11 modes (1P, 2P, Arms Race, Bomb Tag, Crown Rush, KOOUT Sumo, Party
 Arena, survival, boss tournament, football vs CPU, 2P football), 5-tier tactical
 CPU AI (`EASY..IMPOSSIBLE` apex overlord), smooth glitch-free platform jumping &
 mantling, shields, ragdolls, weapon-specific poses, 8 headgear archetypes, 8

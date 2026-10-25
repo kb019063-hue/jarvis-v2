@@ -1326,7 +1326,8 @@ public class SmokeTest {
                 3, 0, 5, 0, 0, 1,
                 0, 2, 1, 0, 1, 0,
                 1, 4, 3, 3, 3, 0,
-                0, 3, 0, 2, 0, 3
+                0, 3, 0, 2, 0, 3,
+                3, 1
         };
         boot();
         for (int w = 0; w < Weapons.COUNT; w++) {
@@ -1355,7 +1356,8 @@ public class SmokeTest {
                     || w == Weapons.UMBRELLA || w == Weapons.NUNCHUCKS
                     || w == Weapons.CHAINSAW || w == Weapons.TITAN_GAUNTLET
                     || w == Weapons.TWINBLADE || w == Weapons.TONFA
-                    || w == Weapons.BELL || w == Weapons.WHIP) {
+                    || w == Weapons.BELL || w == Weapons.WHIP
+                    || w == Weapons.TESLA_COIL || w == Weapons.VORTEX_BLADE) {
                 assertTrue("shockwave should damage for " + Weapons.name(w), foe.health < foeHealth);
             }
             if (w == 0 || w == 1 || w == 2 || w == 11
@@ -1368,7 +1370,8 @@ public class SmokeTest {
                     || w == Weapons.PAINT_BRUSH || w == Weapons.CHAINSAW
                     || w == Weapons.TITAN_GAUNTLET || w == Weapons.WRENCH
                     || w == Weapons.TWINBLADE || w == Weapons.TONFA
-                    || w == Weapons.BELL || w == Weapons.WHIP) {
+                    || w == Weapons.BELL || w == Weapons.WHIP
+                    || w == Weapons.VORTEX_BLADE) {
                 assertTrue("dash skill should swing for " + Weapons.name(w), p.attacking);
             }
         }
@@ -2134,7 +2137,7 @@ public class SmokeTest {
 
     @Test
     public void newSignatureWeaponsWorkEndToEnd() {
-        assertEquals(48, Weapons.COUNT);
+        assertEquals(50, Weapons.COUNT);
         assertEquals(Weapons.COUNT, Game.WEAPON_PRICE_ORDER.length);
         for (int i = 1; i < Game.WEAPON_PRICE_ORDER.length; i++) {
             int prev = Weapons.DEFS[Game.WEAPON_PRICE_ORDER[i - 1]].cost;
@@ -2398,7 +2401,7 @@ public class SmokeTest {
 
     @Test
     public void interactiveStagePadsBarrelsAndOrbsWorkCleanly() {
-        assertEquals("expanded roster should have 28 arenas (7x4 / 4x7 grid)", 28, Maps.ALL.length);
+        assertEquals("expanded roster should have 32 arenas (8x4 / 6x6 grid)", 32, Maps.ALL.length);
         assertEquals("Sky Citadel", Maps.ALL[10].name);
         assertEquals("Cyber Foundry", Maps.ALL[11].name);
         assertEquals("Factory Belt", Maps.ALL[12].name);
@@ -2748,7 +2751,7 @@ public class SmokeTest {
     @Test
     public void phase10SixNewSupremeDuelistWeaponsDeliverDistinctMechanicsAndSkills() {
         boot();
-        assertEquals(48, Weapons.COUNT);
+        assertEquals(50, Weapons.COUNT);
         game.debugStartMatch(1, 0);
         game.debugStartFight();
         game.debugSuppressPickups();
@@ -3916,6 +3919,160 @@ public class SmokeTest {
         step(24);
         assertTrue("Ninja Scroll Substitution Jutsu turns and hits close foe after blink",
                 p2.health < 100f);
+    }
+
+    @Test
+    public void phase15ArmsRaceGunGameLadderClimbsSixTiersToGoldenFistsVictory() {
+        boot();
+        assertTrue(tapAction(action("A_GUNGAME")));
+        assertEquals("ARMS title chip opens Supreme Duelist loadout", 8, game.debugScreen());
+        assertTrue(tapAction(action("A_START_MATCH")));
+        assertEquals("Play screen starts for Arms Race", 5, game.debugScreen());
+        game.debugStartFight();
+        game.debugSuppressPickups();
+
+        Fighter p1 = game.debugFighter(0);
+        Fighter p2 = game.debugFighter(1);
+        p2.cpu = false;
+        assertEquals(0, game.debugGunGameTier(0));
+        assertEquals(0, game.debugGunGameTier(1));
+        assertFalse(p1.goldenFists);
+
+        // Step into Laser Vault's active Plasma Laser Gate window and capture showcase frame!
+        p1.giveWeapon(Weapons.TESLA_COIL);
+        p2.giveWeapon(Weapons.VORTEX_BLADE);
+        step(250);
+        shot("arms-race-lasers");
+        p1.health = 100f;
+        p2.health = 100f;
+        game.debugSetGunGameTier(0, 0);
+        game.debugSetGunGameTier(1, 0);
+
+        int coinsBefore = game.profile.coins;
+        int armsBefore = game.profile.armsWins;
+        for (int expectedNext = 1; expectedNext <= 5; expectedNext++) {
+            p2.kill(0);
+            step(4);
+            assertEquals("1P advances to tier " + expectedNext, expectedNext, game.debugGunGameTier(0));
+            assertEquals("Match remains live before final Golden Fists K.O.", 5, game.debugScreen());
+            step(70); // 1.05s respawn
+            assertFalse("Rival respawns continuously in Arms Race", p2.dead);
+        }
+        assertEquals("Final tier 6 equips bare Golden Fists", Weapons.FIST, p1.weapon);
+        assertTrue("Final tier 6 activates Golden Fists aura & haste", p1.goldenFists);
+
+        // Final K.O. at Tier 6 wins the match immediately!
+        p2.kill(0);
+        step(100);
+        assertEquals("Final Golden Fists K.O. reaches Result screen", 6, game.debugScreen());
+        assertEquals(armsBefore + 1, game.profile.armsWins);
+        assertTrue("Arms Champion achievement unlocks", game.profile.isAchievementUnlocked(8));
+        assertTrue("Arms Race victory pays 85+ coins", game.profile.coins >= coinsBefore + 85);
+        game.draw(canvas);
+    }
+
+    @Test
+    public void phase15PlasmaLaserGatesCycleZapAndSerializeInCustomMapEditor() {
+        boot();
+        assertEquals(32, Maps.ALL.length);
+        assertEquals("Laser Vault", Maps.ALL[28].name);
+        assertEquals("Prism Citadel", Maps.ALL[29].name);
+        assertEquals("Dynamo Foundry", Maps.ALL[30].name);
+        assertEquals("Apex Colosseum", Maps.ALL[31].name);
+        assertFalse("Laser Vault includes Plasma Laser Gates", Maps.ALL[28].lasers.isEmpty());
+
+        Maps.LaserGate gate = new Maps.LaserGate(900f, 580f, 840f, 5.0f, 1.0f, 1.25f, 0f, 0xFFFF2E63);
+        assertEquals(Maps.LaserGate.SAFE, gate.stateAt(1.0f));
+        assertEquals(Maps.LaserGate.CHARGING, gate.stateAt(3.1f));
+        assertEquals(Maps.LaserGate.ACTIVE, gate.stateAt(4.2f));
+
+        game.debugStartMatch(1, 28);
+        game.debugStartFight();
+        game.debugSuppressPickups();
+        Maps.Arena custom = Maps.createCustomArena();
+        Maps.resetCustomArena(custom, true);
+        custom.lasers.add(gate);
+        game.debugSetArena(custom);
+        Fighter p1 = game.debugFighter(0);
+        Fighter p2 = game.debugFighter(1);
+        p2.cpu = false;
+        float floorY = custom.platforms.get(0).r.top - Fighter.FEET;
+        p1.reset(900f, floorY);
+        p1.spawnT = 0f;
+        p1.health = 100f;
+
+        // Safe phase (0..2.75s) deals zero damage
+        step(60); // 1.0s into match -> SAFE
+        assertEquals(100f, p1.health, 0.01f);
+
+        // Advance match past CHARGING (2.75..3.75s) into ACTIVE (3.75..5.0s)
+        p1.x = 900f;
+        p1.y = floorY;
+        step(190); // total ~4.17s -> ACTIVE beam!
+        assertTrue("Active Plasma Laser Gate zaps fighter inside beam", p1.health < 100f);
+        assertTrue("Laser zap sets immunity cooldown & burn", p1.laserZapCd > 0f && p1.burnT > 0f);
+        game.draw(canvas);
+
+        // Custom Arena serialization & deserialization preserves LaserGate (;G,...)
+        String encoded = Maps.serializeCustom(custom);
+        assertTrue("Serialized custom arena contains ;G, laser gate token", encoded.contains(";G,900,"));
+        Maps.Arena restored = Maps.createCustomArena();
+        Maps.deserializeCustom(restored, encoded);
+        assertEquals("Deserialized custom arena restores LaserGate", 1, restored.lasers.size());
+        assertEquals(900f, restored.lasers.get(0).x, 0.5f);
+    }
+
+    @Test
+    public void phase15TeslaCannonVortexBladeAndWeaponMasteryProgression() {
+        boot();
+        assertEquals(50, Weapons.COUNT);
+        assertEquals("Tesla Cannon", Weapons.name(Weapons.TESLA_COIL));
+        assertEquals("Vortex Blade", Weapons.name(Weapons.VORTEX_BLADE));
+
+        game.debugStartMatch(1, 0);
+        game.debugStartFight();
+        game.debugSuppressPickups();
+        Fighter p1 = game.debugFighter(0);
+        Fighter p2 = game.debugFighter(1);
+        float floorY = Maps.ALL[0].platforms.get(0).r.top - Fighter.FEET;
+
+        // 1. Tesla Cannon (48): volt bolt stuns target on impact & fires 3-bolt Storm Trident skill
+        p1.reset(640f, floorY);
+        p2.reset(740f, floorY);
+        p1.spawnT = p2.spawnT = 0f;
+        p2.health = 100f;
+        p1.giveWeapon(Weapons.TESLA_COIL);
+        Projectile volt = new Projectile(Weapons.TESLA_COIL, 0, 716f, floorY - 6f, 900f, 0f);
+        game.debugAddShot(volt);
+        step(3);
+        assertTrue("Tesla Cannon arc bolt damages and stuns foe", p2.health < 100f && p2.hurtT > 0f);
+
+        // 2. Vortex Blade (49): Cyclone Vacuum Pull + Gyro Disc skill + deflects incoming bullet
+        p1.reset(620f, floorY);
+        p2.reset(780f, floorY);
+        p1.spawnT = p2.spawnT = 0f;
+        p2.health = 100f;
+        p1.giveWeapon(Weapons.VORTEX_BLADE);
+        p1.abilityT = 0f;
+        float p2StartX = p2.x;
+        assertTrue(game.debugUseAbility(0, 1f, 0f));
+        assertEquals("Vortex Blade skill launches returning Gyro Vortex Disc", 1, game.debugShotCount());
+        assertTrue("Vortex Blade cyclone pulls nearby rival inward", p2.vx < 0f || p2.x < p2StartX);
+
+        // 3. Per-Weapon Mastery ranks (Bronze 15 -> Silver 45 -> Gold 100) + Weapon Master achievement
+        game.profile.weaponMasteryXp[Weapons.VORTEX_BLADE] = 0;
+        assertEquals(0, game.profile.masteryRank(Weapons.VORTEX_BLADE));
+        assertEquals(1, game.profile.addWeaponMastery(Weapons.VORTEX_BLADE, 15));
+        assertEquals(2, game.profile.addWeaponMastery(Weapons.VORTEX_BLADE, 30));
+        assertEquals(3, game.profile.addWeaponMastery(Weapons.VORTEX_BLADE, 55));
+        assertEquals("GOLD \u2605", Profile.masteryLabel(game.profile.masteryRank(Weapons.VORTEX_BLADE)));
+        assertTrue("Gold Mastery unlocks Weapon Master achievement (index 9)",
+                game.profile.isAchievementUnlocked(9));
+        int c0 = game.profile.coins;
+        int bounty = game.profile.claimAchievement(9);
+        assertEquals(220, bounty);
+        assertEquals(c0 + 220, game.profile.coins);
+        game.draw(canvas);
     }
 
 }
