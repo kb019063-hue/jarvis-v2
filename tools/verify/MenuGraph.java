@@ -40,7 +40,7 @@ public final class MenuGraph {
         } catch (Exception e) { throw new RuntimeException(e); }
     }
 
-    static final String[] SCREEN_NAMES = { "TITLE", "MAPS", "ARSENAL", "SETTINGS", "STYLE", "PLAY", "RESULT", "HOW" };
+    static final String[] SCREEN_NAMES = { "TITLE", "MAPS", "ARSENAL", "SETTINGS", "STYLE", "PLAY", "RESULT", "HOW", "LOADOUT" };
 
     static Game newGame() {
         Game g = new Game(new Context(), new Game.Host() {
@@ -117,18 +117,18 @@ public final class MenuGraph {
                 h.pointerUp(1, b[1] * (720f / 540f), b[2] * (720f / 540f));
                 h.tick(1f / 60f);
                 int after = screenOf(h);
-                String key = SCREEN_NAMES[from] + " -[" + (int) b[0] + "]-> " + SCREEN_NAMES[Math.max(0, Math.min(7, after))];
+                String key = SCREEN_NAMES[from] + " -[" + (int) b[0] + "]-> " + SCREEN_NAMES[Math.max(0, Math.min(8, after))];
                 if (!edges.containsKey(SCREEN_NAMES[from])) edges.put(SCREEN_NAMES[from], new TreeSet<String>());
-                edges.get(SCREEN_NAMES[from]).add(SCREEN_NAMES[Math.max(0, Math.min(7, after))]);
+                edges.get(SCREEN_NAMES[from]).add(SCREEN_NAMES[Math.max(0, Math.min(8, after))]);
                 if (before == after) {
                     // A no-op button is fine only for toggles, purchases and confirmations.
                     if (!isToggleOrConfirm((int) b[0])) {
                         fail("button does nothing", SCREEN_NAMES[from] + " action " + (int) b[0]);
                     }
                 }
-                seenScreens.add(SCREEN_NAMES[Math.max(0, Math.min(7, after))]);
+                seenScreens.add(SCREEN_NAMES[Math.max(0, Math.min(8, after))]);
                 System.out.printf("   tap %-4d -> %-8s %s%n", (int) b[0],
-                        SCREEN_NAMES[Math.max(0, Math.min(7, after))], (before == after ? "(stays)" : ""));
+                        SCREEN_NAMES[Math.max(0, Math.min(8, after))], (before == after ? "(stays)" : ""));
             }
             // Back must always get the player out: from a menu it returns to the
             // title, and from a live match it opens the pause menu (a second
@@ -174,7 +174,10 @@ public final class MenuGraph {
     static boolean isToggleOrConfirm(int action) {
         // Actions that legitimately keep the same screen: RESUME, RESTART,
         // REMATCH, the settings toggles, and buying/equipping in the arsenal.
-        return action >= 200 || (action >= 20 && action <= 26) || action == 8 || action == 9 || action == 11;
+        return action >= 200 || (action >= 20 && action <= 26) || action == 8 || action == 9 || action == 11
+                || action == 18
+                || (action >= 100 && action < 200)      // arena cards only select
+                || action == 18;                        // A_WEAPON_BUY stays on the shop
     }
 
     /** Navigates a fresh game to `target` using only public input. */
@@ -202,7 +205,9 @@ public final class MenuGraph {
             for (int f = 0; f < 300 && screenOf(g) != 6; f++) g.tick(1f / 60f);
             return screenOf(g) == 6;
         }
-        String[] paths = { null, "A_QUICK", "A_ARSENAL", "A_SETTINGS", "A_STYLE", null, null, "A_HOW" };
+        // 1 MAPS is reached through the loadout now; 8 LOADOUT shares the
+        // quick-fight entry because that is the mode button that opens it.
+        String[] paths = { null, "A_QUICK", "A_ARSENAL", "A_SETTINGS", "A_STYLE", null, null, "A_HOW", "A_QUICK" };
         String name = paths[target];
         if (name == null) return false;
         int action = actionValue(name);

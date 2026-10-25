@@ -101,10 +101,54 @@ Rooftop Dusk, Neon Alley, Lava Core, Sky Temple, Frozen Lake, Bamboo Grove, Orbi
 
 ### Meta and accessibility
 
-- Coins, two-tap weapon purchases, persistent starter selection, body colours and hair styles.
+- Coins, a shop-style weapon picker on the way into every match (buy with the BUY button, never by tapping a card), persistent starter selection, body colours and hair styles.
 - Gravity, instant-KO hazard and energy-shield house rules. With the shield rule on, holding DOWN blocks 85 % of damage; the shield recharges after a short pause and a broken one comes back within a few seconds.
 - Sound effects and a voice announcer with independent switches; disabling Voice suppresses match and UI speech.
 - Persistent records and settings through `SharedPreferences`.
+
+## The menu in 0.3.12
+
+The title screen now follows the original's layout: a logo plate with its ribbon
+across the top, the three primary modes as big coloured buttons down the middle
+with their own icons, the extra modes as a row of chips underneath, and the
+utilities in the bottom corners — sound on the left, the shop on the right, the
+coin balance beside it. The two sparring silhouettes moved to the outside edges
+where the original keeps its fighters.
+
+**Every mode now passes through the weapon picker.** Picking 1 PLAYER, 2 PLAYERS,
+SURVIVAL or BOSS opens the arsenal first; the arena grid comes after it, and its
+side panel shows the weapon you are taking in with **CHANGE WEAPON** and
+**START MATCH**. The whole arsenal is listed whether it is owned or not, which is
+what makes the picker the shop:
+
+| | |
+|---|---|
+| Owned card | drawn in the weapon's colour, with EQUIPPED or OWNED under it |
+| Locked card | greyed, padlock in the corner, price tag with the coin icon |
+| Detail strip | icon, name, description, damage, reach, cooldown, and the price |
+| **BUY n** | the only control that spends coins; it charges once, unlocks and equips |
+| **EQUIP** | for an owned weapon that is not equipped |
+| **CHOOSE ARENA** | carries the loadout on to the arena grid |
+
+Two changes in the purchase rules came with it:
+
+- **A card tap can never cost coins.** The old screen armed a purchase on the
+  first tap and spent on the second; now the card only selects and the BUY button
+  spends, so a mis-tap is never a purchase.
+- **The whole roster is visible before the fight.** Selecting a weapon used to be
+  a separate screen you had to remember to visit; now the mode button takes you
+  through it, and the arena grid shows what you are carrying.
+
+Arrow list of what moved: the old title's "QUICK FIGHT / LOCAL DUEL / SURVIVAL /
+BOSS TOURNAMENT / ARSENAL / CUSTOMIZE / SETTINGS / ?" column is gone; those
+actions are now the three mode buttons, the mode chips, the ARSENAL bar, and the
+gear/person/question icons.
+
+Screens are rendered by `tools/verify/Shots.java` through
+`tools/verify/render_menu.py` — the same draw code the phone runs, rasterised
+with Pillow, so the images in `docs/screenshots` can be checked without a device.
+
+Details: [docs/IMPLEMENTATION-0.3.12.md](docs/IMPLEMENTATION-0.3.12.md).
 
 ## The long soak in 0.3.11
 
@@ -355,7 +399,7 @@ gradle assembleDebug
 gradle testDebugUnitTest
 ```
 
-No Gradle wrapper is committed. CI installs Gradle 8.7 and the SDK, then publishes `stick-duelist-<run>.apk`. The application metadata is currently `versionCode 15`, `versionName 0.3.11`.
+No Gradle wrapper is committed. CI installs Gradle 8.7 and the SDK, then publishes `stick-duelist-<run>.apk`. The application metadata is currently `versionCode 16`, `versionName 0.3.12`.
 
 ## Structure
 

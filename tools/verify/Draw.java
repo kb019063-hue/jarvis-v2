@@ -24,6 +24,16 @@ public final class Draw {
         try{Method m=o.getClass().getDeclaredMethod(n,t);m.setAccessible(true);m.invoke(o,a);}catch(Exception e){throw new RuntimeException(e);} }
     static Object invoke(Object o,String n,Class<?>[] t,Object... a){
         try{Method m=o.getClass().getDeclaredMethod(n,t);m.setAccessible(true);return m.invoke(o,a);}catch(Exception e){throw new RuntimeException(e);} }
+    static Object field(Object o, String n) {
+        try {
+            Class<?> c = o.getClass();
+            while (c != null) {
+                try { Field f = c.getDeclaredField(n); f.setAccessible(true); return f.get(o); }
+                catch (NoSuchFieldException e) { c = c.getSuperclass(); }
+            }
+            throw new NoSuchFieldException(n);
+        } catch (Exception e) { throw new RuntimeException(e); }
+    }
 
     static Game g;
     static Method draw;
@@ -58,6 +68,27 @@ public final class Draw {
     }
 
     static double lastPerFrame;
+
+    /** Draws, then taps the live hitbox carrying `action`. */
+    @SuppressWarnings("unchecked")
+    static void tapButton(Game g, Object canvas, int action, Method draw) throws Exception {
+        float k = 720f / 540f;
+        draw.invoke(g, canvas);
+        java.util.ArrayList<Object> btns = (java.util.ArrayList<Object>) field(g, "uiBtns");
+        int n = (Integer) field(g, "uiBtnCount");
+        for (int i = 0; i < n; i++) {
+            Object b = btns.get(i);
+            if ((Integer) field(b, "action") == action) {
+                android.graphics.RectF r = (android.graphics.RectF) field(b, "r");
+                g.pointerDown(9, r.centerX() * k, r.centerY() * k);
+                g.pointerUp(9, r.centerX() * k, r.centerY() * k);
+                g.tick(1f / 60f);
+                draw.invoke(g, canvas);
+                return;
+            }
+        }
+        System.out.println("  no button " + action);
+    }
 
     public static void main(String[] a) throws Exception {
         g = new Game(new Context(), new Game.Host() {
@@ -96,20 +127,24 @@ public final class Draw {
         menu.resize(1600, 720);
         Method mdraw = menu.getClass().getDeclaredMethod("draw", canvasCls);
         mdraw.setAccessible(true);
-        for (int i = 0; i < 40; i++) mdraw.invoke(menu, canvas);
-        float k = 720f / 540f;
-        menu.pointerDown(9, 1020f * k, 154f * k);
-        menu.pointerUp(9, 1020f * k, 154f * k);
-        menu.tick(1f / 60f);
-        mdraw.invoke(menu, canvas);
+        // its own canvas: the shared one belongs to the match game
+        Object menuCanvas = canvasCls.getDeclaredConstructor().newInstance();
+        for (int i = 0; i < 40; i++) mdraw.invoke(menu, menuCanvas);
+        // A real path through the new menus: QUICK -> buy the sword -> CHOOSE
+        // ARENA -> select an arena -> START. Tapping live hitboxes keeps this
+        // about pooling rather than about where a button happens to sit.
+        tapButton(menu, menuCanvas, 1, mdraw);           // A_QUICK
         int afterTap = (Integer) invoke(menu, "debugScreen", new Class<?>[] {});
-        menu.pointerDown(9, 210f * k, 166f * k);
-        menu.pointerUp(9, 210f * k, 166f * k);
-        menu.tick(1f / 60f);
-        mdraw.invoke(menu, canvas);
+        tapButton(menu, menuCanvas, 201, mdraw);         // the sword card
+        tapButton(menu, menuCanvas, 18, mdraw);          // A_WEAPON_BUY
+        tapButton(menu, menuCanvas, 19, mdraw);          // A_LOADOUT_NEXT
+        int afterNext = (Integer) invoke(menu, "debugScreen", new Class<?>[] {});
+        tapButton(menu, menuCanvas, 100, mdraw);         // first arena card (selects)
+        tapButton(menu, menuCanvas, 28, mdraw);          // A_START_MATCH
         int afterArena = (Integer) invoke(menu, "debugScreen", new Class<?>[] {});
-        check("menu buttons live after 40 pooled draws", afterTap == 1 && afterArena == 5,
-                "screen " + afterTap + " then " + afterArena);
+        check("menu buttons live after 40 pooled draws",
+                afterTap == 8 && afterNext == 1 && afterArena == 5,
+                "screens " + afterTap + " / " + afterNext + " / " + afterArena);
 
         check("the match draw path allocates nothing", duelAlloc == 0,
                 String.format("%.2f objects/frame", duelAlloc));

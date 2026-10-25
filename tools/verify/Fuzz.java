@@ -125,7 +125,7 @@ public final class Fuzz {
 
                 int screen = (Integer) invoke(g, "debugScreen", new Class<?>[] {});
                 // Every screen must have a way out: the pause menu, a BACK button, or backPressed.
-                if (screen < 0 || screen > 7) fail("unknown screen id", String.valueOf(screen));
+                if (screen < 0 || screen > 8) fail("unknown screen id", String.valueOf(screen));
 
                 int shots = (Integer) invoke(g, "debugShotCount", new Class<?>[] {});
                 int pk = (Integer) invoke(g, "debugPickupCount", new Class<?>[] {});

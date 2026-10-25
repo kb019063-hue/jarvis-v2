@@ -219,27 +219,12 @@ public final class InputAudit {
             p.weaponUnlocked[target] = false;
             int cost = Weapons.DEFS[target].cost;
             for (int i = 0; i < 5; i++) { g.backPressed(); g.tick(1f / 60f); }
-            tapAction(g, 4);
+            tapAction(g, 4);                       // ARSENAL
+            // select the card first (free), then hammer the BUY button
+            tapButton(g, 200 + target);
+            tapButton(g, 18);                      // A_WEAPON_BUY
             for (int tap = 0; tap < 3; tap++) {
-                Method draw;
-                try { draw = Game.class.getMethod("draw", android.graphics.Canvas.class); }
-                catch (Exception e) { throw new RuntimeException(e); }
-                try { draw.invoke(g, new android.graphics.Canvas()); } catch (Exception e) { throw new RuntimeException(e); }
-                @SuppressWarnings("unchecked")
-                java.util.ArrayList<Object> btns = (java.util.ArrayList<Object>) field(g, "uiBtns");
-                int n = (Integer) field(g, "uiBtnCount");
-                float tx = -1, ty = -1;
-                for (int i = 0; i < n; i++) {
-                    Object b = btns.get(i);
-                    if ((Integer) field(b, "action") == 200 + target) {
-                        android.graphics.RectF r = (android.graphics.RectF) field(b, "r");
-                        tx = r.centerX() * S; ty = r.centerY() * S;
-                    }
-                }
-                if (tx < 0) break;
-                g.pointerDown(1, tx, ty);
-                g.pointerUp(1, tx, ty);
-                g.tick(1f / 60f);
+                tapButton(g, 18);
             }
             check("three taps buy once", p.coins == 5000 - cost, "coins spent=" + (5000 - p.coins) + " cost=" + cost);
             check("the weapon is owned", p.unlocked(target), "not unlocked");
@@ -287,6 +272,29 @@ public final class InputAudit {
         java.util.ArrayList<Object> btns = (java.util.ArrayList<Object>) field(g, "uiBtns");
         int n = (Integer) field(g, "uiBtnCount");
         float S = 720f / 540f;
+        for (int i = 0; i < n; i++) {
+            Object b = btns.get(i);
+            if ((Integer) field(b, "action") == action) {
+                android.graphics.RectF r = (android.graphics.RectF) field(b, "r");
+                g.pointerDown(1, r.centerX() * S, r.centerY() * S);
+                g.pointerUp(1, r.centerX() * S, r.centerY() * S);
+                g.tick(1f / 60f);
+                return;
+            }
+        }
+    }
+
+    /** Draws, then taps the live hitbox carrying `action`. */
+    static void tapButton(Game g, int action) {
+        final float S = 720f / 540f;
+        Method draw;
+        try { draw = Game.class.getMethod("draw", android.graphics.Canvas.class); }
+        catch (Exception e) { throw new RuntimeException(e); }
+        try { draw.invoke(g, new android.graphics.Canvas()); }
+        catch (Exception e) { throw new RuntimeException(e); }
+        @SuppressWarnings("unchecked")
+        java.util.ArrayList<Object> btns = (java.util.ArrayList<Object>) field(g, "uiBtns");
+        int n = (Integer) field(g, "uiBtnCount");
         for (int i = 0; i < n; i++) {
             Object b = btns.get(i);
             if ((Integer) field(b, "action") == action) {

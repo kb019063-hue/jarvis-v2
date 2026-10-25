@@ -125,6 +125,115 @@ public final class Weapons {
         return DEFS[i].color;
     }
 
+    /**
+     * Draws a weapon glyph centred on (x, y) in the shop grid.
+     *
+     * The cards used to show a plain coloured dot, which said nothing about
+     * what the weapon is; these are the same silhouettes the fighter holds, at
+     * card size. Everything is strokes and rects so the menu still allocates
+     * nothing per frame.
+     *
+     * @param s    scale, 1 = about 40 units wide
+     * @param tint the colour to draw in (already dimmed by the caller)
+     */
+    public static void icon(Painter g, int w, float x, float y, float s, int tint) {
+        if (w < 0 || w >= COUNT) {
+            return;
+        }
+        int c = tint;
+        g.c.save();
+        g.c.translate(x, y);
+        g.c.scale(s, s);
+        switch (w) {
+            case FIST: {
+                g.circle(0f, 0f, 9f, c);
+                g.circle(-4f, -5f, 3.2f, Painter.withAlpha(0xFFFFFFFF, (c >>> 24) & 0xFF));
+                g.circle(2f, -6f, 3.2f, Painter.withAlpha(0xFFFFFFFF, (c >>> 24) & 0xFF));
+                g.circle(7f, -3f, 3f, Painter.withAlpha(0xFFFFFFFF, (c >>> 24) & 0xFF));
+                break;
+            }
+            case SWORD: {
+                g.stroke(-13f, 0f, -6f, 0f, 4f, 0xFF8A6B3A);
+                g.stroke(-6f, -8f, -6f, 8f, 3f, 0xFFB38A4A);
+                g.rect(-4f, -2.2f, 20f, 4.4f, c);
+                g.rect(14f, -1.2f, 6f, 2.4f, c);
+                break;
+            }
+            case SPEAR: {
+                g.stroke(-18f, 0f, 8f, 0f, 3.4f, 0xFF8A6B3A);
+                g.rect(6f, -3.4f, 8f, 6.8f, c);
+                g.rect(13f, -1.6f, 8f, 3.2f, c);
+                break;
+            }
+            case DUAL_SABERS: {
+                g.stroke(-12f, 7f, 10f, -9f, 4f, c);
+                g.stroke(-12f, -9f, 10f, 7f, 4f, Painter.withAlpha(c, 190));
+                g.rrect(-15f, 4f, 6f, 5f, 2f, 0xFF76552D);
+                g.rrect(-15f, -11f, 6f, 5f, 2f, 0xFF76552D);
+                break;
+            }
+            case KUNAI: {
+                g.rect(-2f, -11f, 5f, 15f, c);
+                g.rect(-1f, -14f, 3f, 4f, c);
+                g.circle(-9f, 5f, 4f, 0xFFB38A4A);
+                g.stroke(-4f, 4f, -6f, 4.6f, 2.4f, 0xFFB38A4A);
+                break;
+            }
+            case HAMMER: {
+                g.stroke(-16f, 0f, 6f, 0f, 3.6f, 0xFF8A6B3A);
+                g.rrect(3f, -10f, 13f, 20f, 3f, c);
+                g.rrect(3f, -10f, 4f, 20f, 2f, Painter.withAlpha(c, 150));
+                break;
+            }
+            case BOW: {
+                g.stroke(-8f, -14f, 2f, 0f, 3f, c);
+                g.stroke(2f, 0f, -8f, 14f, 3f, c);
+                g.stroke(-10f, -14f, -10f, 14f, 1.4f, 0xFFE8E8E8);
+                g.stroke(-14f, 0f, 12f, 0f, 1.8f, 0xFFE8E8E8);
+                g.rect(10f, -1.6f, 6f, 3.2f, c);
+                break;
+            }
+            case WAND: {
+                g.stroke(-14f, 8f, 4f, -6f, 3.2f, 0xFF8A6B3A);
+                g.circle(8f, -9f, 6f, c);
+                g.circle(8f, -9f, 2.4f, 0xFFFFFFFF);
+                g.circle(15f, -15f, 1.8f, c);
+                break;
+            }
+            case BOMB: {
+                g.circle(0f, 2f, 10f, 0xFF303039);
+                g.circle(-3f, -1f, 3f, Painter.withAlpha(0xFFFFFFFF, 70));
+                g.rrect(2f, -12f, 5f, 6f, 2f, c);
+                g.circle(9f, -13f, 3f, 0xFFFFE38A);
+                break;
+            }
+            case BOOMERANG: {
+                g.stroke(-12f, 8f, 0f, -10f, 4f, c);
+                g.stroke(0f, -10f, 12f, 8f, 4f, Painter.withAlpha(c, 190));
+                g.stroke(-12f, 8f, 12f, 8f, 4f, c);
+                break;
+            }
+            case PISTOL: {
+                g.rrect(-12f, -6f, 24f, 9f, 2.5f, 0xFF4A4A55);
+                g.rrect(-8f, 2f, 8f, 9f, 2f, 0xFF2A2A32);
+                g.rect(10f, -4f, 6f, 4f, c);
+                break;
+            }
+            case ENERGY_BLADE: {
+                g.rrect(-16f, -4f, 10f, 8f, 2.5f, 0xFF384650);
+                g.rect(-6f, -3.2f, 22f, 6.4f, c);
+                g.rect(6f, -1.2f, 14f, 2.4f, Painter.withAlpha(0xFFFFFFFF, 210));
+                break;
+            }
+            default: {
+                g.circle(0f, 0f, 8f, c);
+                break;
+            }
+        }
+        g.c.restore();
+        g.reset();
+    }
+
     private Weapons() {
     }
 }

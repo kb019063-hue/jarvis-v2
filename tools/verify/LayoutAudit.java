@@ -38,7 +38,7 @@ public final class LayoutAudit {
         } catch (Exception e) { throw new RuntimeException(e); }
     }
 
-    static final String[] SCREEN_NAMES = { "TITLE", "MAPS", "ARSENAL", "SETTINGS", "STYLE", "PLAY", "RESULT", "HOW" };
+    static final String[] SCREEN_NAMES = { "TITLE", "MAPS", "ARSENAL", "SETTINGS", "STYLE", "PLAY", "RESULT", "HOW", "LOADOUT" };
 
     static Game newGame(int pw, int ph) {
         Game g = new Game(new Context(), new Game.Host() {
@@ -90,17 +90,37 @@ public final class LayoutAudit {
         g.tick(1f / 60f);
     }
 
+    /**
+     * Walks to a screen the same way a player would. Screens behind the weapon
+     * picker need two taps now: the mode button opens the picker, and CHOOSE
+     * ARENA carries on to the grid.
+     */
     static void goTo(Game g, int screen, float invScale) {
         if (screen == 0) return;
-        String actionName = new String[] { null, "A_QUICK", "A_ARSENAL", "A_SETTINGS", "A_STYLE", null, null, "A_HOW" }[screen];
-        if (actionName == null) {
+        String[][] paths = {
+                null,                                        // TITLE
+                { "A_QUICK", "A_LOADOUT_NEXT" },             // MAPS (via the picker)
+                { "A_ARSENAL" },                             // ARSENAL
+                { "A_SETTINGS" },                            // SETTINGS
+                { "A_STYLE" },                               // STYLE
+                null,                                        // PLAY: a live match
+                null,                                        // RESULT
+                { "A_HOW" },                                 // HOW
+                { "A_QUICK" }                                // LOADOUT
+        };
+        String[] path = paths[screen];
+        if (path == null) {
             call(g, "debugStartMatch", new Class<?>[] { int.class, int.class }, 0, 0);
             call(g, "debugStartFight", new Class<?>[] {});
             return;
         }
-        int want = action(actionName);
-        for (float[] b : buttons(g)) {
-            if ((int) b[0] == want) { tap(g, b, invScale); return; }
+        for (String actionName : path) {
+            int want = action(actionName);
+            boolean tapped = false;
+            for (float[] b : buttons(g)) {
+                if ((int) b[0] == want) { tap(g, b, invScale); tapped = true; break; }
+            }
+            if (!tapped) return;
         }
     }
 
@@ -159,6 +179,21 @@ public final class LayoutAudit {
                     }
                 }
                 checks++;
+            }
+
+            // The arena grid must always offer a way to start the match: on a
+            // wide window that lives in the loadout sidebar, on a narrow one in
+            // a bottom bar. Without both, the grid is a dead end.
+            {
+                Game gm = newGame(pw, ph);
+                goTo(gm, 1, inv);
+                boolean toPicker = false, start = false;
+                for (float[] b : buttons(gm)) {
+                    if ((int) b[0] == 27) toPicker = true;
+                    if ((int) b[0] == 28) start = true;
+                }
+                check("arena grid can change weapon at " + pw + "x" + ph, toPicker, "no A_TO_LOADOUT");
+                check("arena grid can start at " + pw + "x" + ph, start, "no A_START_MATCH");
             }
 
             // The pause menu is drawn over a live match.

@@ -164,6 +164,38 @@ public class SmokeTest {
         assertTrue("screenshots should be written", shotsWritten >= 3);
     }
 
+    /** Action constants are private to Game; read them the way a test can. */
+    private static int action(String name) {
+        try {
+            java.lang.reflect.Field f = Game.class.getDeclaredField(name);
+            f.setAccessible(true);
+            return f.getInt(null);
+        } catch (Exception e) {
+            throw new RuntimeException(e);
+        }
+    }
+
+    /**
+     * Taps the live hitbox of an action instead of a hard-coded pixel.
+     *
+     * The menus are laid out from the window size, so pixel taps broke every
+     * time a button moved. This still drives the production path: the button
+     * centre comes from the hitbox the draw pass just built.
+     */
+    private boolean tapAction(String name) {
+        game.draw(canvas);
+        float[] p = game.debugBtnCenter(action(name));
+        if (p == null) {
+            return false;
+        }
+        float k = SCREEN_H / 540f;
+        game.pointerDown(9, p[0] * k, p[1] * k);
+        game.pointerUp(9, p[0] * k, p[1] * k);
+        game.tick(1f / 60f);
+        game.draw(canvas);
+        return true;
+    }
+
     private void tap(float vx, float vy) {
         float k = SCREEN_H / 540f;
         game.pointerDown(9, vx * k, vy * k);
@@ -175,55 +207,119 @@ public class SmokeTest {
     @Test
     public void menusAreReachable() {
         boot();
-        // title -> QUICK FIGHT -> arena picker
-        tap(1020, 154);
-        shot("10-arena-picker");
-        // pick first arena
-        tap(210, 166);
-        assertEquals("arena pick starts a match", 5, game.debugScreen());
+        // title -> weapon picker -> arena grid
+        assertTrue("the title offers 1 PLAYER", tapAction("A_QUICK"));
+        shot("10-weapon-picker");
+        assertEquals("1 PLAYER opens the weapon picker", 8, game.debugScreen());
+        assertTrue("the picker offers CHOOSE ARENA", tapAction("A_LOADOUT_NEXT"));
+        shot("10b-arena-picker");
+        assertEquals("CHOOSE ARENA opens the arena grid", 1, game.debugScreen());
+        // pick an arena, then start: the grid shows the loadout before the fight
+        assertTrue(tapAction("A_MAP_BASE"));
+        assertEquals("picking an arena stays on the grid", 1, game.debugScreen());
+        assertTrue(tapAction("A_START_MATCH"));
+        assertEquals("START begins the match", 5, game.debugScreen());
 
+        // the shop is the same grid, reached from the title
         boot();
-        tap(1020, 390);       // ARSENAL
+        assertTrue(tapAction("A_ARSENAL"));
         shot("11-arsenal");
-        // Sword costs 120; the player starts with 250 coins. The first tap must
-        // only arm the purchase, the second must actually spend.
+        // Sword costs 120; the player starts with 250 coins. Selecting a card
+        // must not spend anything: only BUY does.
         int coinsBefore = game.profile.coins;
-        tap(458, 166);
+        assertTrue(tapAction("A_WEAPON_BASE"));
         shot("12-arsenal-after-tap");
-        assertEquals("one tap must not spend coins", coinsBefore, game.profile.coins);
-        assertTrue("one tap must not unlock", !game.profile.unlocked(1));
-        tap(458, 166);
-        assertEquals("second tap spends the price", coinsBefore - 120, game.profile.coins);
-        assertTrue("second tap unlocks the sword", game.profile.unlocked(1));
+        assertEquals("selecting a card must not spend coins", coinsBefore, game.profile.coins);
+        assertFalse("selecting a card must not unlock", game.profile.unlocked(1));
+        assertFalse("an owned-only in-shop BUY has nothing to buy", game.profile.unlocked(0));
+        assertTrue("the BUY button appears for a locked card", tapAction("A_WEAPON_BUY"));
+        assertEquals("BUY spends the price", coinsBefore - 120, game.profile.coins);
+        assertTrue("BUY unlocks the sword", game.profile.unlocked(1));
         Profile reloaded = new Profile(RuntimeEnvironment.getApplication());
         assertEquals("newly bought starter must survive an app restart", 1, reloaded.starter);
         shot("20-arsenal-bought");
 
         boot();
-        tap(1020, 494);       // SETTINGS
+        tapAction("A_SETTINGS");
         shot("13-settings");
         tap(200, 147);        // flip gravity
         tap(200, 190);        // flip instant KO (row moved with the compact layout)
         tap(320, 399);        // CPU difficulty cycles
 
         boot();
-        tap(1020, 442);       // CUSTOMIZE
+        tapAction("A_STYLE");
         tap(282, 150);        // pick a body colour
         tap(362, 284);        // pick hair
         tap(186, 284);        // spiky hair
         shot("14-customize");
 
         boot();
-        tap(826, 494);        // "?" how to play (was 786: six units outside the button)
+        tapAction("A_HOW");
         shot("15-how-to-play");
 
         boot();
-        tap(1020, 334);       // BOSS TOURNAMENT
-        assertEquals("boss mode opens the arena picker", 1, game.debugScreen());
+        assertTrue("the title offers BOSS", tapAction("A_BOSS"));
+        assertEquals("boss mode opens the weapon picker first", 8, game.debugScreen());
+        tapAction("A_LOADOUT_NEXT");
+        assertEquals("boss mode then opens the arena picker", 1, game.debugScreen());
         shot("21-boss-arena-picker");
-        tap(210, 166);
-        assertEquals("choosing an arena starts the boss tournament", 5, game.debugScreen());
+        tapAction("A_MAP_BASE");
+        assertTrue(tapAction("A_START_MATCH"));
+        assertEquals("START begins the boss tournament", 5, game.debugScreen());
         assertEquals("the tournament starts with Ironclad", "IRONCLAD", game.debugFighter(1).name);
+    }
+
+    /** The weapon picker every mode passes through, and the buying done there. */
+    @Test
+    public void everyModeGoesThroughTheWeaponPicker() {
+        String[] modes = { "A_QUICK", "A_LOCAL", "A_SURVIVAL", "A_BOSS" };
+        for (String mode : modes) {
+            boot();
+            assertTrue("the title offers " + mode, tapAction(mode));
+            assertEquals(mode + " must open the weapon picker", 8, game.debugScreen());
+            // every weapon is listed, owned or not, which is how the shop works
+            game.draw(canvas);
+            int cards = 0;
+            for (int i = 0; i < Weapons.COUNT; i++) {
+                if (game.debugBtnCenter(200 + i) != null) {
+                    cards++;
+                }
+            }
+            assertEquals(mode + " must list the whole arsenal", Weapons.COUNT, cards);
+            // and the way out leads to the arenas
+            assertTrue(tapAction("A_LOADOUT_NEXT"));
+            assertEquals(mode + " must go on to the arena picker", 1, game.debugScreen());
+        }
+        // football skips the picker: its fighters always use fists
+        boot();
+        tapAction("A_FOOTBALL_CPU");
+        assertEquals("football starts straight away", 5, game.debugScreen());
+    }
+
+    @Test
+    public void weaponPickerBuysTheCarriedWeapon() {
+        boot();
+        tapAction("A_QUICK");
+        int coins = game.profile.coins;
+
+        // the sword is locked and costs 120: select it, then buy from the strip
+        assertTrue(tapAction("A_WEAPON_BASE"));
+        assertEquals("selecting a card is free", coins, game.profile.coins);
+        assertTrue(tapAction("A_WEAPON_BUY"));
+        assertEquals("the price is charged once", coins - 120, game.profile.coins);
+        assertEquals("the bought weapon is equipped", 1, game.profile.starter);
+
+        // an owned weapon offers EQUIP, never a second charge
+        tapAction("A_WEAPON_BASE");               // select the sword again
+        tapAction("A_WEAPON_BUY");                // no BUY button exists now
+        assertEquals("an owned weapon cannot be bought twice", coins - 120, game.profile.coins);
+
+        // the hammer costs 700 and cannot be afforded with what is left
+        game.debugSelectWeapon(Weapons.HAMMER);
+        int before = game.profile.coins;
+        tapAction("A_WEAPON_BUY");
+        assertEquals("an unaffordable weapon charges nothing", before, game.profile.coins);
+        assertFalse("and stays locked", game.profile.unlocked(Weapons.HAMMER));
     }
 
     @Test
@@ -235,16 +331,18 @@ public class SmokeTest {
         for (int i = 0; i < 40; i++) {
             game.draw(canvas);
         }
-        tap(1020, 154);                       // QUICK FIGHT
-        assertEquals("a button must still be live after repeated draws", 1, game.debugScreen());
-        tap(210, 166);                        // first arena
+        assertTrue("a button must still be live after repeated draws", tapAction("A_QUICK"));
+        assertEquals("QUICK opens the weapon picker", 8, game.debugScreen());
+        assertTrue("and the picker is still live too", tapAction("A_LOADOUT_NEXT"));
+        tapAction("A_MAP_BASE");
+        assertTrue("the grid is live too", tapAction("A_START_MATCH"));
         assertEquals("and must still start the match", 5, game.debugScreen());
     }
 
     @Test
     public void androidBackClearsStaleMenuHitboxes() {
         boot();
-        tap(1020, 390); // Arsenal
+        tapAction("A_ARSENAL");
         int coins = game.profile.coins;
         assertTrue("Back should leave the arsenal", game.backPressed());
         assertEquals("Back should return to the title", 0, game.debugScreen());
@@ -1071,8 +1169,9 @@ public class SmokeTest {
         boot();
         game.profile.voice = false;
         host.announcements = 0;
-        tap(1020, 390); // Arsenal
-        tap(175, 166);  // equip Fists: normally announces the weapon name
+        tapAction("A_ARSENAL");
+        // selecting a card announces its name unless voice is off
+        assertTrue(tapAction("A_WEAPON_BASE"));
         assertEquals("voice-off must suppress UI announcements", 0, host.announcements);
         game.debugStartMatch(0, 0);
         assertEquals("voice-off must suppress Ready", 0, host.announcements);
