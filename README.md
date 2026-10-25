@@ -2,7 +2,7 @@
 
 A native Android 2D stick-fighting game inspired by Neron's Brother's *Supreme Duelist Stickman*, built with original Java code and Canvas artwork.
 
-**Scope:** this is an independent recreation—not a port and not content-volume parity with the original's ~66-weapon / ~46-map roster. Every major system from the reference game is now live: **30 weapons** with custom release skills, 2H/dual-wield IK grips, live stick-whip swinging, blade clashes & projectile parrying; **Sumo `KOOUT` Ring-Out Mode** (infinite HP, Smash-style escalating `%` knockback meter, side/pit blast zones, 1P vs CPU or 2P Local); **1–4 Fighter Party Play** (`4P FFA`, `2V2 TEAM`, and `3P FFA` with 1–4 simultaneous corner touch joysticks + CPU bots); **16 curated kinetic & interactive arenas** (with motorized conveyor belts, oscillating hover platforms, jump pads, fusion barrels, and power orbs) plus an in-game **Custom Map Editor** (persistent playable custom stage with 7 brushes and 6 themes); **Player Progression** (XP/Levels, Rank titles, 8 claimable Achievements, and a Daily Login Streak Chest); **5 CPU difficulty tiers** up to `IMPOSSIBLE`; **10 battle modifiers** (including `Mirror Match`, `Blind Health`, `Radioactive`, and `Random Gravity`); and seven mode families (eight CPU/local/party/minigame entries). See [the fidelity audit](docs/FIDELITY-AUDIT.md) for the exact boundary.
+**Scope:** this is an independent recreation—not a port and not content-volume parity with the original's ~66-weapon / ~46-map roster. Every major system from the reference game is now live: **36 weapons** with custom release skills, 2H/dual-wield IK grips, live stick-whip swinging, blade clashes & projectile parrying; **`Crown Rush` (`CROWN`) Objective Mode** (claim & hold the gleaming Golden Crown for `12.0s` per round, knock it loose with heavy hits, `+2.5s` K.O. bonus & instant mid-round respawns, 1P vs CPU or 2P Local); **Sumo `KOOUT` Ring-Out Mode** (infinite HP, Smash-style escalating `%` knockback meter, side/pit blast zones, 1P vs CPU or 2P Local); **1–4 Fighter Party Play** (`4P FFA`, `2V2 TEAM`, and `3P FFA` with 1–4 simultaneous corner touch joysticks + CPU bots); **20 curated warp, wind-tunnel, kinetic & interactive arenas** (with linked bidirectional Warp Portals, aerodynamic Wind-Tunnel updrafts/gales, motorized conveyor belts, oscillating hover platforms, jump pads, fusion barrels, and power orbs) plus an in-game **Custom Map Editor** (persistent playable custom stage with 7 brushes and 6 themes); **3-Tier Stickman Wardrobe** (8 body colors, 8 headgear archetypes, and **8 Wings & Back Gear styles** including Angel Wings, Demon Wings, Cyber Jetpack, Crossed Katanas, and Raijin Ring); **Player Progression** (XP/Levels, Rank titles, 8 claimable Achievements, and a Daily Login Streak Chest); **5 CPU difficulty tiers** up to `IMPOSSIBLE`; **10 battle modifiers** (including `Mirror Match`, `Blind Health`, `Radioactive`, and `Random Gravity`); and eight mode families (nine CPU/local/party/minigame entries). See [the fidelity audit](docs/FIDELITY-AUDIT.md) for the exact boundary.
 
 **Install (latest test build):** download the APK from the [latest release](https://github.com/kb019063-hue/jarvis-v2/releases/latest) and side-load it on Android 7.0 or newer (allow unknown sources). Landscape, touch-only and offline. Releases are debug-signed test builds, not store-ready production packages.
 
@@ -457,7 +457,7 @@ gradle assembleDebug
 gradle testDebugUnitTest
 ```
 
-No Gradle wrapper is committed. CI installs Gradle 8.7 and the SDK, then publishes `stick-duelist-<run>.apk`. The application metadata is currently `versionCode 22`, `versionName 0.3.18`.
+No Gradle wrapper is committed. CI installs Gradle 8.7 and the SDK, then publishes `stick-duelist-<run>.apk`. The application metadata is currently `versionCode 25`, `versionName 0.3.21`.
 
 ## Structure
 
@@ -465,18 +465,18 @@ No Gradle wrapper is committed. CI installs Gradle 8.7 and the SDK, then publish
 app/src/main/java/com/arena/duelist/
   MainActivity.java   activity, immersive fullscreen, TTS announcer, haptics
   GameView.java       SurfaceView, fixed-step loop, multi-touch routing
-  Game.java           screens, match flow, combat, stage interactives, map editor, trophies HUD
-  Fighter.java        movement, smooth jump/mantle, attacks, weapon pose, shield
+  Game.java           screens, match flow, Crown Rush / KOOUT / Party, combat, stage interactives, map editor
+  Fighter.java        movement, wind tunnels, smooth jump/mantle, attacks, weapon pose, back gear, shield
   Ragdoll.java        11-joint Verlet body, constraints and one-way safe collision
-  Weapons.java        18 weapon definitions and skill descriptions
-  Projectile.java     thrown/projectile state and second-based lifetime
-  Maps.java           12 arenas + custom arena serializer, platforms, jump pads, barrels, hazards, themes
+  Weapons.java        36 weapon definitions, icons and skill descriptions
+  Projectile.java     thrown/projectile state, tethers, portal cooldown and second-based lifetime
+  Maps.java           20 arenas + custom arena serializer, portals, wind zones, conveyors, moving ledges
   Football.java       ball physics, contacts, power kicks, goals and pitch rendering
   Cpu.java            5-tier tactical AI (EASY..IMPOSSIBLE, parries, micro-guards, punishes)
   Particles.java      combat and movement effects
   Painter.java        Canvas drawing helpers
   SoundFx.java        on-device synthesized sound effects
-  Profile.java        coins, XP/levels, achievements, daily streak, custom map & records
+  Profile.java        coins, XP/levels, achievements, daily streak, back gear, custom map & records
 app/src/test/java/com/arena/duelist/    Robolectric suites (run in CI)
 tools/verify/                          32 headless probes
 tools/headless/                        bootstrap, build, stubs, JUnit fakes, battery
@@ -485,12 +485,13 @@ tools/headless/                        bootstrap, build, stubs, JUnit fakes, bat
 ## Remaining parity work
 
 - [ ] Side-by-side visual, animation and physics tuning against a selected current-version reference
-- [ ] Original-scale weapon and arena roster
-- [ ] 3–4 player local party matches
+- [ ] Full 66-weapon / 46-arena roster volume (currently at **36 weapons** / **20 curated arenas**)
+- [x] 3–4 player local party matches (`4P FFA`, `2V2 TEAM`, `3P FFA` with 4 corner joysticks)
+- [x] Sumo `KOOUT` Ring-Out & `Crown Rush` (`CROWN`) objective minigames
 - [x] Football category: independent CPU/local implementation
 - [ ] Reference-verified football fidelity and additional original modes
 - [x] In-game Custom Map Editor (persistent playable custom stage with ledges, solid blocks, jump pads, fusion barrels, hazards & 6 themes)
-- [x] Player Progression, Rank XP, Achievements & Daily Login Rewards
+- [x] Player Progression, Rank XP, Achievements, Daily Login Rewards & 3-Tier Wardrobe (Skins, Headgear, Wings & Back Gear)
 - [ ] Wi-Fi/LAN multiplayer
 - [ ] Physical-device gameplay/performance validation
 - [ ] Production signing, store assets and release hardening

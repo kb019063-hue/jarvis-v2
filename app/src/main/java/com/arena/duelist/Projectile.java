@@ -21,6 +21,8 @@ public final class Projectile {
     public boolean hitThisPass;
     /** Tracks last fighter pierced by a laser lance so one beam hits each rival at most once. */
     public int lastHitId = -1;
+    /** Cooldown after hopping through a stage portal pair so shots never ping-pong infinitely. */
+    public float portalCd;
     /** True after a melee weapon has deflected/parried this projectile. */
     public boolean deflected;
 
@@ -39,16 +41,24 @@ public final class Projectile {
         this.color = d.color;
         this.special = d.special;
         this.r = special == 1 ? 16f
-                : (special == 7 || special == 9 ? 12f
-                : (special == 4 ? 11f : (special >= 5 ? 10f : 9f)));
+                : (special == 11 ? 14f
+                : (special == 7 || special == 9 || special == 10 ? 12f
+                : (special == 4 ? 11f : (special >= 5 ? 10f : 9f))));
         this.life = special == 4 ? 0.55f
-                : (special == 8 ? 1.4f : (special == 9 ? 2.6f : 4f)); // seconds, not frames: behaviour must not change with FPS
+                : (special == 10 ? 1.35f
+                : (special == 11 ? 1.15f
+                : (special == 8 || special == 12 ? 1.4f
+                : (special == 9 ? 2.6f : 4f)))); // seconds, not frames: behaviour must not change with FPS
         this.angle = (float) Math.atan2(vy, vx);
-        this.spin = weapon == Weapons.CARDS ? 34f : ((special == 3 || special == 7) ? 26f : 0f);
+        this.spin = weapon == Weapons.CARDS || special == 10 ? 34f
+                : ((special == 3 || special == 7) ? 26f : 0f);
     }
 
     public void update(float dt) {
         timer += dt;
+        if (portalCd > 0f) {
+            portalCd = Math.max(0f, portalCd - dt);
+        }
         prevX = x;
         prevY = y;
         if (special == 1) {
@@ -63,7 +73,7 @@ public final class Projectile {
             vy += 70f * dt;
         } else if (weapon == Weapons.CHAIN_HOOK) {
             vy += 95f * dt;
-        } else if (weapon == Weapons.CARDS) {
+        } else if (weapon == Weapons.CARDS || special == 11) {
             vy += 35f * dt;
         }
         x += vx * dt;
@@ -72,7 +82,8 @@ public final class Projectile {
             angle += spin * dt;
         } else if (weapon == Weapons.BOW || weapon == Weapons.KUNAI || weapon == Weapons.CROSSBOW
                 || weapon == Weapons.CHAIN_HOOK || weapon == Weapons.ICE_STAFF
-                || weapon == Weapons.LASER_GUN) {
+                || weapon == Weapons.LASER_GUN || weapon == Weapons.SNIPER
+                || special == 11) {
             angle = (float) Math.atan2(vy, vx);
         }
         life -= dt;

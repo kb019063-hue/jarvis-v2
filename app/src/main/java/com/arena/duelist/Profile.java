@@ -17,8 +17,10 @@ public final class Profile {
     public int bossClears;
     public int skinColor;
     public int hairStyle;
+    public int backGear;
     public int p2SkinColor;
     public int p2HairStyle;
+    public int p2BackGear;
     public int starter;
     public boolean gravity = true;
     public boolean instantKO = true;
@@ -65,8 +67,10 @@ public final class Profile {
         bossClears = sp.getInt("bossclears", 0);
         skinColor = sp.getInt("skin", 0xFF48E879);
         hairStyle = sp.getInt("hair", 2);
+        backGear = Math.max(0, Math.min(7, sp.getInt("backgear", 0)));
         p2SkinColor = sp.getInt("p2skin", 0xFFFFE52E);
         p2HairStyle = sp.getInt("p2hair", 1);
+        p2BackGear = Math.max(0, Math.min(7, sp.getInt("p2backgear", 0)));
         starter = sp.getInt("starter", 0);
         gravity = sp.getBoolean("gravity", true);
         instantKO = sp.getBoolean("instantko", true);
@@ -228,8 +232,10 @@ public final class Profile {
         e.putInt("bossclears", bossClears);
         e.putInt("skin", skinColor);
         e.putInt("hair", hairStyle);
+        e.putInt("backgear", backGear);
         e.putInt("p2skin", p2SkinColor);
         e.putInt("p2hair", p2HairStyle);
+        e.putInt("p2backgear", p2BackGear);
         e.putInt("starter", starter);
         e.putBoolean("gravity", gravity);
         e.putBoolean("instantko", instantKO);

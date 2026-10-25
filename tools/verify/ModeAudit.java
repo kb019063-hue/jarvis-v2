@@ -182,6 +182,31 @@ public final class ModeAudit {
             check("koout win paid coins", p.coins > coins0, "paid=" + (p.coins - coins0));
         }
 
+        // ---------- 8. crown rush: holding Crown to 12s twice wins match and pays once ----------
+        {
+            Game g = boot(8, 16);
+            Profile p = g.profile;
+            int coins0 = p.coins, wins0 = p.wins;
+            toFight(g);
+            f(g, 1).cpu = false;
+            f(g, 1).x = 1280f;
+            call(g, "debugPlaceCrown", new Class<?>[] { float.class, float.class },
+                    f(g, 0).x, f(g, 0).y - 6f);
+            step(g, 735);
+            check("crown rush 12s hold awards round 1", i(g, "debugRoundWinsA") == 1,
+                    "winsA=" + i(g, "debugRoundWinsA"));
+            step(g, 200);
+            toFight(g);
+            f(g, 1).cpu = false;
+            f(g, 1).x = 1280f;
+            call(g, "debugPlaceCrown", new Class<?>[] { float.class, float.class },
+                    f(g, 0).x, f(g, 0).y - 6f);
+            step(g, 820);
+            check("two crown rush rounds end the match", toResult(g, 240), "screen=" + i(g, "debugScreen"));
+            check("crown rush win counted once", p.wins == wins0 + 1, "wins " + wins0 + " -> " + p.wins);
+            check("crown rush win paid coins", p.coins > coins0, "paid=" + (p.coins - coins0));
+        }
+
         System.out.println("checks=" + checks + " failures=" + fails);
     }
 }

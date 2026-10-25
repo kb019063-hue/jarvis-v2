@@ -224,6 +224,10 @@ public final class Fighter {
     public int color = 0xFF48E879;
     public int accent = 0xFFFF4D6D;
     public int hair;
+    /** Back-gear / wings style: 0 Scarf, 1 Cape, 2 Angel, 3 Demon, 4 Jetpack, 5 Katana, 6 Raijin, 7 None. */
+    public int backGear;
+    /** Cooldown after stepping through a stage portal pair so fighters never ping-pong infinitely. */
+    public float portalCd;
 
     public float score;
 
@@ -544,7 +548,7 @@ public final class Fighter {
 
     public boolean isFistStyle() {
         return weapon == Weapons.FIST || weapon == Weapons.GAUNTLETS
-                || weapon == Weapons.HOVER_BOOTS;
+                || weapon == Weapons.HOVER_BOOTS || weapon == Weapons.TITAN_GAUNTLET;
     }
 
     public boolean meleeActive() {
@@ -677,6 +681,9 @@ public final class Fighter {
         }
         if (chillT > 0f) {
             chillT = Math.max(0f, chillT - dt);
+        }
+        if (portalCd > 0f) {
+            portalCd = Math.max(0f, portalCd - dt);
         }
         if (iframes > 0f) {
             iframes -= dt;
@@ -910,6 +917,20 @@ public final class Fighter {
             vy = vy * 0.95f + ZERO_G_GRAVITY * dt;
             vx *= 0.995f;
         }
+        // Aerodynamic stage wind tunnels / updrafts: strong lift while rising, smooth glide after apex
+        if (arena != null && !arena.winds.isEmpty() && !dead && !down && spawnT <= 0f) {
+            for (int wi = 0, wn = arena.winds.size(); wi < wn; wi++) {
+                Maps.WindZone wz = arena.winds.get(wi);
+                if (x >= wz.r.left && x <= wz.r.right
+                        && y + FEET >= wz.r.top && y - HEAD <= wz.r.bottom) {
+                    if (!onGround && !crouch) {
+                        float lift = (wz.vy < 0f && vy >= -40f) ? (wz.vy * 0.52f) : wz.vy;
+                        vy = Math.max(-460f, vy + lift * dt);
+                    }
+                    vx += wz.vx * (onGround ? 0.35f : 1.0f) * dt;
+                }
+            }
+        }
 
         prevBottom = y + FEET;
         prevTop = y - headExtent();
@@ -1135,8 +1156,9 @@ public final class Fighter {
                     case Weapons.FIST:
                     case Weapons.GAUNTLETS:
                     case Weapons.HOVER_BOOTS:
+                    case Weapons.TITAN_GAUNTLET:
                         offset = sign * (-0.10f * windup + 0.10f * strike * follow);
-                        if (punchHand == 0) {
+                        if (punchHand == 0 || weapon == Weapons.TITAN_GAUNTLET) {
                             armLen += -5f * windup + 13f * strike * follow;
                         } else {
                             armLen = 14f;
@@ -1150,6 +1172,7 @@ public final class Fighter {
                         attackLean = sign * (0.72f * strike * follow - 0.24f * windup);
                         break;
                     case Weapons.DUAL_SABERS:
+                    case Weapons.NUNCHUCKS:
                         offset = sign * (-0.62f * windup + 2.45f * strike * follow);
                         armLen += 2f * strike * follow;
                         attackLean = sign * 0.3f * strike * follow;
@@ -1159,9 +1182,15 @@ public final class Fighter {
                     case Weapons.BATTLE_GUITAR:
                     case Weapons.FLAIL:
                     case Weapons.PICKAXE:
+                    case Weapons.PAINT_BRUSH:
                         offset = sign * (-1.08f * windup + 1.48f * strike * follow);
                         armLen += -5f * windup + 3f * strike * follow;
                         attackLean = sign * (0.55f * strike * follow - 0.20f * windup);
+                        break;
+                    case Weapons.CHAINSAW:
+                        offset = sign * (-0.32f * windup + 0.48f * strike * follow);
+                        armLen += -3f * windup + 9f * strike * follow;
+                        attackLean = sign * 0.45f * strike * follow;
                         break;
                     case Weapons.KATANA:
                     case Weapons.ENERGY_BLADE:
@@ -1258,7 +1287,9 @@ public final class Fighter {
                 case Weapons.FLAIL:
                 case Weapons.PICKAXE:
                 case Weapons.UMBRELLA:
-                    // Two-handed heavy haft / parasol / guitar neck grip.
+                case Weapons.PAINT_BRUSH:
+                case Weapons.CHAINSAW:
+                    // Two-handed heavy haft / parasol / guitar / chainsaw grip.
                     handXl = handXr + wx * 9.5f;
                     handYl = handYr + wy * 9.5f;
                     break;
@@ -1302,13 +1333,15 @@ public final class Fighter {
                     handYl = handYr + 2.8f;
                     break;
                 case Weapons.CROSSBOW:
-                    // Fore-stock support hand bracing the crossbow limb rail.
+                case Weapons.SNIPER:
+                    // Fore-stock support hand bracing the rifle/crossbow rail.
                     handXl = handXr + wx * 7.5f;
                     handYl = handYr + wy * 7.5f + 1.6f;
                     break;
                 case Weapons.FIST:
                 case Weapons.GAUNTLETS:
                 case Weapons.HOVER_BOOTS:
+                case Weapons.TITAN_GAUNTLET:
                     // Martial-arts guard + alternating left jab / right cross.
                     if (attacking && punchHand == 1) {
                         float jabLen = 19f - 4f * windupAmt + 12f * strikeAmt;
@@ -1693,6 +1726,7 @@ public final class Fighter {
         shieldHeld = false;
         landed = false;
         landSquashT = 0f;
+        portalCd = 0f;
         scarfInit = false;
         coyote = 0f;
         walkPhase = 0f;
@@ -1774,7 +1808,7 @@ public final class Fighter {
         if (!scarfInit) {
             stepScarf(1f / 60f);
         }
-        drawScarf(g, outline);
+        drawBackGear(g, jx, jy, outline);
 
         // Athletic legs + directional martial-arts boots.
         bone(g, jx[Ragdoll.HIPS], jy[Ragdoll.HIPS],
@@ -1833,6 +1867,118 @@ public final class Fighter {
                 dead || down, hurtT > 0.02f, fierce, 1f);
     }
 
+    private void drawBackGear(Painter g, float[] jx, float[] jy, int outline) {
+        int sign = facing >= 0 ? 1 : -1;
+        float cx = jx[Ragdoll.CHEST];
+        float cy = jy[Ragdoll.CHEST];
+        float hx = jx[Ragdoll.HIPS];
+        float hy = jy[Ragdoll.HIPS];
+        switch (backGear) {
+            case 1: { // Royal Cape (Verlet-driven billowing mantle + gold clasp)
+                Path cape = scratchPath;
+                cape.reset();
+                float sx0 = cx - sign * 3.5f;
+                float sy0 = cy - 1.5f;
+                float ex = scarfInit ? scarfX[SCARF_NODES - 1] - sign * 6f : (hx - sign * 18f);
+                float ey = scarfInit ? Math.max(hy + 12f, scarfY[SCARF_NODES - 1] + 8f) : (hy + 18f);
+                float mx = scarfInit ? scarfX[2] - sign * 3f : (hx - sign * 10f);
+                float my = scarfInit ? Math.max(cy + 8f, scarfY[2] + 4f) : (hy + 6f);
+                cape.moveTo(sx0, sy0);
+                cape.lineTo(mx, my);
+                cape.lineTo(ex, ey);
+                cape.lineTo(ex + sign * 11f, ey + 2.5f);
+                cape.lineTo(hx + sign * 2f, hy + 2f);
+                cape.close();
+                g.path(cape, outline);
+                g.stroke(sx0, sy0, ex, ey, 4.4f, accent);
+                g.stroke(sx0 + sign * 2f, sy0 + 1f, ex + sign * 8f, ey + 1.5f, 5.2f,
+                        Painter.mix(accent, 0xFF1E1B4B, 0.25f));
+                g.circle(sx0 + sign * 1.5f, sy0 + 0.5f, 2.6f, 0xFFFFD166);
+                break;
+            }
+            case 2: { // Angel Wings (articulated feathered wings that beat faster airborne)
+                float flap = (float) Math.sin(anim * (onGround ? 4.2f : 11.5f)) * (onGround ? 3.5f : 8.5f);
+                for (int side = -1; side <= 1; side += 2) {
+                    float dir = side == -1 ? -sign : sign * 0.55f;
+                    float wx = cx + dir * 20f;
+                    float wy = cy - 11f - flap;
+                    g.stroke(cx, cy - 1f, wx, wy, 5.2f, outline);
+                    g.stroke(cx, cy - 1f, wx, wy, 3.4f, 0xFFF8FAFC);
+                    g.stroke(wx * 0.45f + cx * 0.55f, (wy + cy) * 0.5f,
+                            wx - dir * 3f, wy + 11f, 3.0f, 0xFFE0F2FE);
+                    g.stroke(cx, cy + 2f, wx - dir * 6f, wy + 17f, 2.6f, 0xFFBAE6FD);
+                }
+                break;
+            }
+            case 3: { // Demon Wings (clawed obsidian/crimson bat wings)
+                float flap = (float) Math.sin(anim * (onGround ? 3.8f : 10.5f)) * (onGround ? 3.0f : 7.5f);
+                int memCol = Painter.mix(accent, 0xFF991B1B, 0.55f);
+                for (int side = -1; side <= 1; side += 2) {
+                    float dir = side == -1 ? -sign : sign * 0.50f;
+                    float ax = cx + dir * 13f;
+                    float ay = cy - 14f - flap;
+                    float tx = cx + dir * 23f;
+                    float ty = cy - 4f - flap * 0.6f;
+                    Path wing = scratchPath;
+                    wing.reset();
+                    wing.moveTo(cx, cy);
+                    wing.lineTo(ax, ay);
+                    wing.lineTo(tx, ty);
+                    wing.lineTo(cx + dir * 11f, cy + 9f);
+                    wing.close();
+                    g.path(wing, memCol);
+                    g.stroke(cx, cy, ax, ay, 2.8f, outline);
+                    g.stroke(ax, ay, tx, ty, 2.4f, outline);
+                    g.circle(ax, ay, 2.0f, 0xFFFF6B35);
+                }
+                break;
+            }
+            case 4: { // Cyber Jetpack (twin thruster pods + plasma exhaust when airborne/dashing)
+                float px = cx - sign * 6.5f;
+                float py = cy - 3f;
+                g.rrect(px - 4.5f, py, 9f, 15f, 2.8f, outline);
+                g.rrect(px - 3.3f, py + 1.2f, 6.6f, 12.6f, 2.0f, 0xFF64748B);
+                g.rect(px - 2.2f, py + 3.5f, 4.4f, 3.2f, 0xFF38BDF8);
+                if (!onGround || attacking || Math.abs(vx) > 190f) {
+                    float jetLen = 8f + ((int) (anim * 24f) % 3) * 3.5f;
+                    g.stroke(px - 1.5f, py + 15f, px - sign * 2.5f, py + 15f + jetLen, 4.2f, 0xAA38BDF8);
+                    g.stroke(px - 1.5f, py + 15f, px - sign * 1.5f, py + 15f + jetLen * 0.65f, 2.2f, 0xFFFFFFFF);
+                }
+                break;
+            }
+            case 5: { // Crossed Ronin Katana Scabbards
+                g.stroke(cx - 11f, cy - 12f, hx + 9f, hy + 9f, 4.2f, outline);
+                g.stroke(cx - 11f, cy - 12f, hx + 9f, hy + 9f, 2.4f, 0xFF334155);
+                g.stroke(cx + 11f, cy - 12f, hx - 9f, hy + 9f, 4.2f, outline);
+                g.stroke(cx + 11f, cy - 12f, hx - 9f, hy + 9f, 2.4f, 0xFF334155);
+                g.circle(cx - 9f, cy - 10f, 2.5f, 0xFFFFD166);
+                g.circle(cx + 9f, cy - 10f, 2.5f, 0xFFFFD166);
+                break;
+            }
+            case 6: { // Raijin Thunder Ring (5 orbiting lightning drums behind shoulders)
+                float r = 17.5f;
+                float rcY = cy - 4f;
+                for (int d = 0; d < 5; d++) {
+                    float a = (float) (-Math.PI * 0.92 + d * (Math.PI * 0.46) + Math.sin(anim * 2.4f) * 0.08);
+                    float dx = cx + (float) Math.cos(a) * r;
+                    float dy = rcY + (float) Math.sin(a) * r;
+                    g.circle(dx, dy, 4.1f, outline);
+                    g.circle(dx, dy, 2.9f, 0xFFFFD166);
+                    g.circle(dx, dy, 1.3f, 0xFF38BDF8);
+                }
+                break;
+            }
+            case 7: // Minimalist (only head ribbon if headgear has one)
+                if (hair == 2 || hair == 5 || hair == 7) {
+                    drawScarf(g, outline);
+                }
+                break;
+            default: // 0: Classic Verlet Scarf
+                drawScarf(g, outline);
+                break;
+        }
+    }
+
     private void drawScarf(Painter g, int outline) {
         if (!scarfInit) {
             return;
@@ -1876,6 +2022,27 @@ public final class Fighter {
                     jx[Ragdoll.HAND_L], jy[Ragdoll.HAND_L], rawC, outline, gs);
             drawGauntletFist(g, jx[Ragdoll.ELBOW_R], jy[Ragdoll.ELBOW_R],
                     jx[Ragdoll.HAND_R], jy[Ragdoll.HAND_R], rawC, outline, gs);
+        } else if (weapon == Weapons.TITAN_GAUNTLET) {
+            g.circle(jx[Ragdoll.HAND_L], jy[Ragdoll.HAND_L], 4.6f, outline);
+            g.circle(jx[Ragdoll.HAND_L], jy[Ragdoll.HAND_L], 3.4f, bodyColor);
+            float ang = (float) Math.atan2(
+                    jy[Ragdoll.HAND_R] - jy[Ragdoll.ELBOW_R],
+                    jx[Ragdoll.HAND_R] - jx[Ragdoll.ELBOW_R]);
+            g.c.save();
+            g.c.translate(jx[Ragdoll.HAND_R], jy[Ragdoll.HAND_R]);
+            g.c.rotate((float) Math.toDegrees(ang));
+            if (reachScale != 1f) {
+                g.c.scale(reachScale, reachScale);
+            }
+            g.rrect(-7f, -6.2f, 17f, 12.4f, 3.8f, outline);
+            g.rrect(-5.8f, -5.0f, 14.6f, 10.0f, 3.0f, 0xFFFFD166);
+            g.rrect(-4.2f, -3.6f, 6.5f, 7.2f, 2.0f, 0xFFB45309);
+            g.circle(3.5f, -2.6f, 1.5f, 0xFFEF4444);
+            g.circle(5.8f, 0f, 1.5f, 0xFF3B82F6);
+            g.circle(3.5f, 2.6f, 1.5f, 0xFFA855F7);
+            g.circle(0.5f, 0f, 1.7f, 0xFF10B981);
+            g.c.restore();
+            g.reset();
         } else {
             float fistR = weapon == Weapons.FIST ? 4.4f * reachScale : 3.4f;
             g.circle(jx[Ragdoll.HAND_L], jy[Ragdoll.HAND_L], fistR + 1.2f, outline);
@@ -2587,6 +2754,70 @@ public final class Fighter {
                 g.circle(orbX, 0f, 2.1f, fadeColor(0xFF48CAE4, opacity));
                 break;
             }
+            case Weapons.NUNCHUCKS: {
+                float swingSpin = attacking ? (float) Math.sin(anim * 28f) * 11f : 5.5f;
+                g.stroke(-4f, 0f, 20f, 0f, 4.2f, fadeColor(0xFF7C4D2B, opacity));
+                g.stroke(16f, 0f, 20f, 0f, 4.2f, c);
+                g.circle(23f, swingSpin * 0.35f, 2.0f, fadeColor(0xFFE2E8F0, opacity));
+                g.stroke(25f, swingSpin * 0.5f, d.reach, swingSpin, 4.2f, fadeColor(0xFF7C4D2B, opacity));
+                g.stroke(d.reach - 5f, swingSpin * 0.9f, d.reach, swingSpin, 4.2f, c);
+                break;
+            }
+            case Weapons.YOYO: {
+                g.stroke(0f, 0f, 8f, 2f, 1.6f, fadeColor(0xFFE2E8F0, opacity));
+                g.circle(10f, 2f, 7.0f, c);
+                g.circle(10f, 2f, 4.0f, fadeColor(0xFF1E293B, opacity));
+                g.circle(10f, 2f, 1.8f, fadeColor(0xFFFFFFFF, opacity));
+                break;
+            }
+            case Weapons.PAINT_BRUSH: {
+                float ferrule = d.reach - 15f;
+                g.stroke(-14f, 0f, ferrule, 0f, 3.8f, fadeColor(0xFF8B5E34, opacity));
+                g.rrect(ferrule - 2f, -3.5f, 6f, 7f, 1.2f, fadeColor(0xFFCBD5E1, opacity));
+                Path tipB = scratchPath;
+                tipB.reset();
+                tipB.moveTo(ferrule + 3f, -5.5f);
+                tipB.lineTo(d.reach + 2f, -1.5f);
+                tipB.lineTo(d.reach + 3f, 2.5f);
+                tipB.lineTo(ferrule + 3f, 5.5f);
+                tipB.close();
+                g.path(tipB, c);
+                g.circle(d.reach - 1f, -2.5f, 2.4f, fadeColor(0xFFFF2E63, opacity));
+                g.circle(d.reach + 1f, 2.0f, 2.1f, fadeColor(0xFFFFD166, opacity));
+                break;
+            }
+            case Weapons.CHAINSAW: {
+                if (Math.cos(wAng) < 0.0) {
+                    g.c.scale(1f, -1f);
+                }
+                g.rrect(-10f, -6f, 16f, 11f, 2.8f, c);
+                g.rrect(-6f, -3.5f, 8f, 6f, 1.6f, fadeColor(0xFF1E293B, opacity));
+                g.rrect(5f, -4.2f, d.reach - 6f, 8.4f, 4.0f, fadeColor(0xFFCBD5E1, opacity));
+                float toothShift = ((int) (anim * 30f) & 1) == 0 ? 0f : 4f;
+                for (float tx = 8f + toothShift; tx < d.reach - 4f; tx += 8f) {
+                    g.rect(tx, -6.2f, 3.4f, 2.2f, fadeColor(0xFFFFFFFF, opacity));
+                    g.rect(tx, 4.0f, 3.4f, 2.2f, fadeColor(0xFFFFFFFF, opacity));
+                }
+                break;
+            }
+            case Weapons.SNIPER: {
+                if (Math.cos(wAng) < 0.0) {
+                    g.c.scale(1f, -1f);
+                }
+                if (!dead && !down && !shieldOn) {
+                    g.stroke(30f, -1.2f, 210f, -1.2f, 1.3f, fadeColor(0x55FF3864, opacity));
+                }
+                g.rrect(-14f, -3.8f, 20f, 6.8f, 1.8f, fadeColor(0xFF334155, opacity));
+                g.rrect(-6f, 2.2f, 5.2f, 7.2f, 1.5f, fadeColor(0xFF1E293B, opacity));
+                g.stroke(5f, -1.2f, 31f, -1.2f, 2.8f, fadeColor(0xFF94A3B8, opacity));
+                g.rrect(-2f, -7.8f, 12f, 3.6f, 1.6f, c);
+                break;
+            }
+            case Weapons.TITAN_GAUNTLET:
+                if (abilityT <= 0f && !dead && !down) {
+                    g.circle(4f, 0f, 8.5f, fadeColor(0x33FFD166, opacity));
+                }
+                break;
             default:
                 g.circle(0f, 0f, 4f, fadeColor(color, opacity));
                 break;

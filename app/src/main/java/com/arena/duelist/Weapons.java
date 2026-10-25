@@ -68,6 +68,12 @@ public final class Weapons {
     public static final int PICKAXE = 27;
     public static final int UMBRELLA = 28;
     public static final int SCEPTER = 29;
+    public static final int NUNCHUCKS = 30;
+    public static final int YOYO = 31;
+    public static final int PAINT_BRUSH = 32;
+    public static final int CHAINSAW = 33;
+    public static final int SNIPER = 34;
+    public static final int TITAN_GAUNTLET = 35;
 
     /**
      * Attack cadence, in seconds between the starts of two swings.
@@ -139,6 +145,18 @@ public final class Weapons {
                     "Air-glide canopy. Release: gust vault."),
             new Def("Void Scepter", RANGED, 15f, 0f, 0.68f, 340f, 0xFFB5179E, 1460, 760f, 4, 9,
                     "Gravity orb. Release: singularity. 4 ammo."),
+            new Def("Nunchucks", MELEE, 11f, 46f, 0.38f, 220f, 0xFFFFB703, 440, 0f, -1, 0,
+                    "Rapid twin batons. Release: dragon flurry."),
+            new Def("Yo-Yo", THROW, 14f, 0f, 0.56f, 240f, 0xFFFF2E63, 540, 860f, 3, 10,
+                    "Tethered trick blade. Release: twin orbit. 3 ammo."),
+            new Def("Paint Brush", MELEE, 15f, 58f, 0.54f, 310f, 0xFF00F5D4, 680, 780f, -1, 11,
+                    "Ink splatter sweeps. Release: chromatic wave."),
+            new Def("Chainsaw", MELEE, 12f, 52f, 0.42f, 270f, 0xFFFF6B35, 840, 0f, -1, 0,
+                    "Shield-shred teeth. Release: rev-dash."),
+            new Def("Sniper Rifle", RANGED, 22f, 0f, 0.88f, 460f, 0xFF38BDF8, 1160, 1520f, 3, 12,
+                    "Laser-sight rail shot. Release: recoil vault. 3 ammo."),
+            new Def("Titan Gauntlet", MELEE, 19f, 46f, 0.64f, 480f, 0xFFFFD166, 1480, 0f, -1, 0,
+                    "Six-gem cosmic fist. Release: infinity nova."),
     };
 
     public static final int COUNT = DEFS.length;
@@ -169,6 +187,8 @@ public final class Weapons {
             case LASER_GUN: return 2.0f;
             case CARDS: return 1.7f;
             case SCEPTER: return 2.3f;
+            case YOYO: return 1.5f;
+            case SNIPER: return 2.2f;
             default: return 0f;
         }
     }
@@ -422,6 +442,52 @@ public final class Weapons {
                 g.circle(11f, -7f, 6.8f, Painter.withAlpha(c, 190));
                 g.circle(11f, -7f, 3.8f, 0xFF48CAE4);
                 g.circle(11f, -7f, 1.8f, 0xFFFFFFFF);
+                break;
+            }
+            case NUNCHUCKS: {
+                g.stroke(-14f, 9f, -3f, -5f, 4.4f, 0xFF7C4D2B);
+                g.stroke(14f, 7f, 4f, -6f, 4.4f, 0xFF7C4D2B);
+                g.stroke(-4.5f, -3.5f, -3f, -5f, 4.4f, c);
+                g.stroke(5.5f, -4f, 4f, -6f, 4.4f, c);
+                g.circle(0.5f, -7.5f, 2.2f, 0xFFE2E8F0);
+                break;
+            }
+            case YOYO: {
+                g.stroke(-14f, 7f, 3f, -1f, 1.8f, 0xFFE2E8F0);
+                g.circle(6f, -2f, 8.5f, c);
+                g.circle(6f, -2f, 5.2f, 0xFF1E293B);
+                g.circle(6f, -2f, 2.3f, 0xFFFFFFFF);
+                break;
+            }
+            case PAINT_BRUSH: {
+                g.stroke(-15f, 8f, 4f, -3f, 3.8f, 0xFF8B5E34);
+                g.rrect(2f, -6.5f, 5f, 7f, 1.4f, 0xFFCBD5E1);
+                g.rrect(6f, -8.5f, 10f, 10f, 3.5f, c);
+                g.circle(14f, -6f, 2.8f, 0xFFFF2E63);
+                g.circle(15f, 0f, 2.4f, 0xFFFFD166);
+                break;
+            }
+            case CHAINSAW: {
+                g.rrect(-15f, -6f, 12f, 11f, 2.8f, c);
+                g.rrect(-4f, -4f, 21f, 7.5f, 3.5f, 0xFFCBD5E1);
+                g.stroke(-2f, -4.8f, 15f, -4.8f, 2.0f, 0xFFFFFFFF);
+                g.stroke(-2f, 4.2f, 15f, 4.2f, 2.0f, 0xFFFFFFFF);
+                break;
+            }
+            case SNIPER: {
+                g.rrect(-16f, -4f, 15f, 7f, 2f, 0xFF334155);
+                g.stroke(-2f, -1.5f, 18f, -1.5f, 2.8f, 0xFF94A3B8);
+                g.rrect(-6f, -8.5f, 11f, 3.6f, 1.6f, c);
+                g.rrect(-9f, 2f, 5.5f, 7f, 1.6f, 0xFF1E293B);
+                break;
+            }
+            case TITAN_GAUNTLET: {
+                g.rrect(-11f, -8f, 22f, 16f, 4.8f, c);
+                g.rrect(-8f, -5.5f, 16f, 11f, 3.2f, 0xFFB45309);
+                g.circle(-3f, -3f, 2.1f, 0xFFEF4444);
+                g.circle(2f, -3.5f, 2.1f, 0xFF3B82F6);
+                g.circle(7f, -2.5f, 2.1f, 0xFFA855F7);
+                g.circle(0f, 2.5f, 2.4f, 0xFF10B981);
                 break;
             }
             default: {

@@ -99,6 +99,34 @@ public final class Maps {
         }
     }
 
+    /** Linked bi-directional stage teleporter gates: entering A warps to B and vice versa. */
+    public static final class PortalPair {
+        public final float ax, ay;
+        public final float bx, by;
+        public final int color;
+
+        public PortalPair(float ax, float ay, float bx, float by, int color) {
+            this.ax = ax;
+            this.ay = ay;
+            this.bx = bx;
+            this.by = by;
+            this.color = color;
+        }
+    }
+
+    /** Aerodynamic wind tunnel / updraft zone applying smooth directional lift. */
+    public static final class WindZone {
+        public final RectF r;
+        public final float vx;
+        public final float vy;
+
+        public WindZone(float x, float y, float w, float h, float vx, float vy) {
+            this.r = new RectF(x, y, x + w, y + h);
+            this.vx = vx;
+            this.vy = vy;
+        }
+    }
+
     public static final String[] THEME_NAMES = {
         "DUSK", "NEON", "INFERNO", "GLACIER", "CYBER", "VOID"
     };
@@ -122,6 +150,8 @@ public final class Maps {
         public final ArrayList<Hazard> hazards = new ArrayList<Hazard>();
         public final ArrayList<JumpPad> pads = new ArrayList<JumpPad>();
         public final ArrayList<Conveyor> conveyors = new ArrayList<Conveyor>();
+        public final ArrayList<PortalPair> portals = new ArrayList<PortalPair>();
+        public final ArrayList<WindZone> winds = new ArrayList<WindZone>();
         public final ArrayList<float[]> barrelSpawns = new ArrayList<float[]>();
         public final float spawnAy, spawnBy;
         public final float spawnAx, spawnBx;
@@ -179,6 +209,16 @@ public final class Maps {
             return this;
         }
 
+        Arena portal(float ax, float ay, float bx, float by, int color) {
+            portals.add(new PortalPair(ax, ay, bx, by, color));
+            return this;
+        }
+
+        Arena wind(float x, float y, float w, float h, float vx, float vy) {
+            winds.add(new WindZone(x, y, w, h, vx, vy));
+            return this;
+        }
+
         Arena barrel(float cx, float topY) {
             barrelSpawns.add(new float[] {cx, topY});
             return this;
@@ -221,6 +261,8 @@ public final class Maps {
         a.hazards.clear();
         a.pads.clear();
         a.conveyors.clear();
+        a.portals.clear();
+        a.winds.clear();
         a.barrelSpawns.clear();
         // Platform 0 is always the guaranteed spawn floor so fighters never spawn over void.
         a.add(200, 820, 1800, 180, 2);
@@ -466,7 +508,50 @@ public final class Maps {
                     .addMoving(1320, 695, 280, 20, 1, 0f, 8f, 1.30f, 3.14f)
                     .add(960, 565, 180, 20, 1)
                     .belt(350, 830, 210, -155f).belt(1540, 830, 210, 155f)
-                    .haz(0, 880, 330, 140, HAZ_WATER).haz(1770, 880, 330, 140, HAZ_WATER)
+                    .haz(0, 880, 330, 140, HAZ_WATER).haz(1770, 880, 330, 140, HAZ_WATER),
+            new Arena("Warp Citadel", 0xFF0A1128, 0xFF283566, 0xFF1C2541, 0xFF38BDF8, 0xFF3A506B,
+                    2300, 1040, 874, 1426, 810)
+                    .add(180, 840, 1940, 200, 3)
+                    .add(300, 705, 360, 20, 3).add(970, 705, 360, 20, 3)
+                    .add(1640, 705, 360, 20, 3).add(1020, 570, 260, 20, 3)
+                    .portal(225, 650, 2075, 650, 0xFF38BDF8)
+                    .portal(815, 635, 1485, 635, 0xFFC77DFF)
+                    .pad(225, 840, 68).pad(2075, 840, 68)
+                    .haz(0, 880, 180, 160, HAZ_WATER).haz(2120, 880, 180, 160, HAZ_WATER)
+                    .barrel(1150, 705),
+            new Arena("Cyclone Spire", 0xFF0D2818, 0xFF2B6CB0, 0xFF1E3A3A, 0xFF64DFDF, 0xFF2C5E5A,
+                    2200, 1040, 836, 1364, 810)
+                    .add(160, 840, 1880, 200, 1)
+                    .add(280, 705, 340, 20, 1).add(930, 705, 340, 20, 1)
+                    .add(1580, 705, 340, 20, 1).add(980, 570, 240, 20, 1)
+                    .wind(640, 560, 150, 275, 0f, -1560f)
+                    .wind(1410, 560, 150, 275, 0f, -1560f)
+                    .haz(0, 880, 160, 160, HAZ_SPIKES).haz(2040, 880, 160, 160, HAZ_SPIKES)
+                    .barrel(450, 705).barrel(1750, 705),
+            new Arena("Quantum Lab", 0xFF0B0914, 0xFF1F2041, 0xFF191D32, 0xFF00F5D4, 0xFF313866,
+                    2400, 1060, 912, 1488, 830)
+                    .add(180, 860, 2040, 200, 2)
+                    .add(340, 725, 360, 20, 2)
+                    .addMoving(1020, 725, 360, 20, 2, 48f, 0f, 1.40f, 0f)
+                    .add(1700, 725, 360, 20, 2)
+                    .add(1080, 590, 240, 20, 3)
+                    .belt(220, 860, 280, -175f).belt(1900, 860, 280, 175f)
+                    .portal(255, 824, 1140, 554, 0xFF00F5D4)
+                    .portal(2145, 824, 1260, 554, 0xFFFF4DA6)
+                    .haz(0, 900, 180, 160, HAZ_LAVA).haz(2220, 900, 180, 160, HAZ_LAVA)
+                    .barrel(520, 725).barrel(1880, 725),
+            new Arena("Sky Gale", 0xFF1D3557, 0xFFA8DADC, 0xFF457B9D, 0xFFF1FAEE, 0xFF6B9AC4,
+                    2200, 1040, 836, 1364, 810)
+                    .add(200, 840, 1800, 200, 3)
+                    .addMoving(340, 710, 320, 20, 3, 36f, 8f, 1.35f, 0f)
+                    .add(940, 710, 320, 20, 3)
+                    .addMoving(1540, 710, 320, 20, 3, 36f, 8f, 1.35f, 3.14f)
+                    .add(980, 580, 240, 20, 3)
+                    .wind(1015, 420, 170, 285, 0f, -1580f)
+                    .wind(220, 580, 130, 255, 160f, -1520f)
+                    .wind(1850, 580, 130, 255, -160f, -1520f)
+                    .haz(0, 885, 200, 155, HAZ_WATER).haz(2000, 885, 200, 155, HAZ_WATER)
+                    .pad(740, 840, 70).pad(1460, 840, 70)
         };
     }
 

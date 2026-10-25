@@ -166,6 +166,7 @@ public final class Shots {
         shot(h, dir, "settings");
         Game i = game(pw, ph);
         tap(i, action("A_STYLE"));
+        tap(i, action("A_BACK_GEAR_BASE") + 2);
         shot(i, dir, "style");
         Game j = game(pw, ph);
         tap(j, action("A_ARSENAL"));
@@ -546,6 +547,60 @@ public final class Shots {
             kb.tick(1f / 60f);
         }
         shot(kb, dir, "kinetic-factory-belt");
+
+        // Phase 12 showcase 1: Live CROWN RUSH on Quantum Lab (Golden Crown carrier, Angel Wings + Titan Gauntlet vs Demon Wings + Chainsaw, Warp Portals & Conveyors)
+        Game cr = game(pw, ph);
+        cr.profile.backGear = 2;   // Angel Wings
+        cr.profile.p2BackGear = 3; // Demon Wings
+        call(cr, "debugStartMatch", new Class<?>[] { int.class, int.class }, action("M_CROWN"), 18); // Quantum Lab
+        call(cr, "debugStartFight", new Class<?>[] {});
+        Fighter crA = (Fighter) invoke(cr, "debugFighter", new Class<?>[] { int.class }, 0);
+        Fighter crB = (Fighter) invoke(cr, "debugFighter", new Class<?>[] { int.class }, 1);
+        crB.cpu = false;
+        crA.reset(1080f, 725f - Fighter.FEET);
+        crB.reset(1280f, 725f - Fighter.FEET);
+        crA.spawnT = crB.spawnT = 0f;
+        crA.backGear = 2;
+        crB.backGear = 3;
+        crA.giveWeapon(Weapons.TITAN_GAUNTLET);
+        crB.giveWeapon(Weapons.CHAINSAW);
+        crA.facing = 1;
+        crB.facing = -1;
+        call(cr, "debugPlaceCrown", new Class<?>[] { float.class, float.class }, crA.x, crA.y - 6f);
+        for (int t = 0; t < 180; t++) {
+            cr.tick(1f / 60f);
+        }
+        crA.abilityT = 0f;
+        call(cr, "debugUseAbility", new Class<?>[] { int.class, float.class, float.class }, 0, 1f, 0f);
+        for (int t = 0; t < 3; t++) {
+            cr.tick(1f / 60f);
+        }
+        shot(cr, dir, "crown-rush-warp");
+
+        // Phase 12 showcase 2: Cyclone Spire Wind Tunnels (Cyber Jetpack + Sniper Rail vs Raijin Ring + Tethered Yo-Yo)
+        Game wg = game(pw, ph);
+        call(wg, "debugStartMatch", new Class<?>[] { int.class, int.class }, 1, 17); // Cyclone Spire
+        call(wg, "debugStartFight", new Class<?>[] {});
+        Fighter wgA = (Fighter) invoke(wg, "debugFighter", new Class<?>[] { int.class }, 0);
+        Fighter wgB = (Fighter) invoke(wg, "debugFighter", new Class<?>[] { int.class }, 1);
+        wgA.reset(690f, 675f);
+        wgB.reset(1120f, 705f - Fighter.FEET);
+        wgA.spawnT = wgB.spawnT = 0f;
+        wgA.onGround = false;
+        wgA.vy = -180f;
+        wgA.backGear = 4; // Cyber Jetpack
+        wgB.backGear = 6; // Raijin Ring
+        wgA.giveWeapon(Weapons.SNIPER);
+        wgB.giveWeapon(Weapons.YOYO);
+        wgA.facing = 1;
+        wgB.facing = -1;
+        wgA.abilityT = wgB.abilityT = 0f;
+        call(wg, "debugUseAbility", new Class<?>[] { int.class, float.class, float.class }, 0, 1f, 0.05f);
+        call(wg, "debugUseAbility", new Class<?>[] { int.class, float.class, float.class }, 1, -1f, -0.05f);
+        for (int t = 0; t < 5; t++) {
+            wg.tick(1f / 60f);
+        }
+        shot(wg, dir, "cyclone-spire-gale");
 
         System.out.println("done");
     }

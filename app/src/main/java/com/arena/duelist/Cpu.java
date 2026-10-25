@@ -255,15 +255,16 @@ public final class Cpu {
 
         if (ranged) {
             boolean reloading = me.reloadT > 0.05f;
+            boolean shortTether = me.weapon == Weapons.YOYO || me.weapon == Weapons.BOOMERANG;
             // Fire at close range AND while changing distance, not just in a
             // narrow 260–360px band. Reaction delay governs travel, not cooldown.
-            float maxShotDist = me.weapon == Weapons.CHAIN_HOOK ? 430f : 700f;
+            float maxShotDist = shortTether ? 330f : (me.weapon == Weapons.CHAIN_HOOK ? 430f : 700f);
             attack = requestAttack(!reloading && sameHeight && dist < maxShotDist
                     && ready && clearShot(me, foe, arena), tier, punishWindow);
             if (thinkTimer <= 0f) {
                 thinkTimer = reaction;
-                float keepAway = reloading && tier >= 2 ? 290f : 200f;
-                float closeIn = me.weapon == Weapons.CHAIN_HOOK ? 280f : 360f;
+                float keepAway = shortTether ? 140f : (reloading && tier >= 2 ? 290f : 200f);
+                float closeIn = shortTether ? 235f : (me.weapon == Weapons.CHAIN_HOOK ? 280f : 360f);
                 move = dist > closeIn ? dir : (dist < keepAway ? -dir * 0.72f : 0f);
                 if (!safeStep(me, arena, move)) move = 0f;
             }
@@ -352,7 +353,8 @@ public final class Cpu {
     }
 
     boolean skillSafe(Fighter me, Maps.Arena arena) {
-        if (me.weapon == Weapons.CROSSBOW || me.weapon == Weapons.LASER_GUN) {
+        if (me.weapon == Weapons.CROSSBOW || me.weapon == Weapons.LASER_GUN
+                || me.weapon == Weapons.SNIPER || me.weapon == Weapons.YOYO) {
             return Math.abs(aimY) < 0.30f && safeStep(me, arena, -aimX);
         }
         boolean dash = me.weapon == Weapons.FIST || me.weapon == Weapons.SWORD
@@ -361,7 +363,8 @@ public final class Cpu {
                 || me.weapon == Weapons.BLINK_DAGGER || me.weapon == Weapons.SCYTHE
                 || me.weapon == Weapons.HOVER_BOOTS || me.weapon == Weapons.TRIDENT
                 || me.weapon == Weapons.PORTAL_GUN || me.weapon == Weapons.FLAIL
-                || me.weapon == Weapons.UMBRELLA;
+                || me.weapon == Weapons.UMBRELLA || me.weapon == Weapons.NUNCHUCKS
+                || me.weapon == Weapons.CHAINSAW;
         return !dash || (Math.abs(aimY) < 0.30f && safeStep(me, arena, aimX));
     }
 
@@ -387,7 +390,9 @@ public final class Cpu {
                 || me.weapon == Weapons.WAND || me.weapon == Weapons.ICE_STAFF
                 || me.weapon == Weapons.SHURIKEN || me.weapon == Weapons.CROSSBOW
                 || me.weapon == Weapons.PORTAL_GUN || me.weapon == Weapons.LASER_GUN
-                || me.weapon == Weapons.CARDS || me.weapon == Weapons.SCEPTER) ? 380f : 235f;
+                || me.weapon == Weapons.CARDS || me.weapon == Weapons.SCEPTER
+                || me.weapon == Weapons.YOYO || me.weapon == Weapons.PAINT_BRUSH
+                || me.weapon == Weapons.SNIPER) ? 380f : 235f;
         if (dist > maxSkillDist) {
             return false;
         }

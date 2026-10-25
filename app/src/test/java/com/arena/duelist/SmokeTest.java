@@ -1323,7 +1323,8 @@ public class SmokeTest {
                 0, 0, 0, 0, 3, 0, 3, 5, 3, 2, 3, 1,
                 0, 0, 0, 1, 3, 0,
                 0, 2, 2, 0, 3, 1,
-                3, 0, 5, 0, 0, 1
+                3, 0, 5, 0, 0, 1,
+                0, 2, 1, 0, 1, 0
         };
         boot();
         for (int w = 0; w < Weapons.COUNT; w++) {
@@ -1348,7 +1349,8 @@ public class SmokeTest {
                     || w == Weapons.ICE_STAFF || w == Weapons.SCYTHE
                     || w == Weapons.HOVER_BOOTS || w == Weapons.BATTLE_GUITAR
                     || w == Weapons.FLAIL || w == Weapons.PICKAXE
-                    || w == Weapons.UMBRELLA) {
+                    || w == Weapons.UMBRELLA || w == Weapons.NUNCHUCKS
+                    || w == Weapons.CHAINSAW || w == Weapons.TITAN_GAUNTLET) {
                 assertTrue("shockwave should damage for " + Weapons.name(w), foe.health < foeHealth);
             }
             if (w == 0 || w == 1 || w == 2 || w == 11
@@ -1356,7 +1358,9 @@ public class SmokeTest {
                     || w == Weapons.BLINK_DAGGER || w == Weapons.SCYTHE
                     || w == Weapons.HOVER_BOOTS || w == Weapons.TRIDENT
                     || w == Weapons.FLAIL || w == Weapons.PICKAXE
-                    || w == Weapons.UMBRELLA) {
+                    || w == Weapons.UMBRELLA || w == Weapons.NUNCHUCKS
+                    || w == Weapons.PAINT_BRUSH || w == Weapons.CHAINSAW
+                    || w == Weapons.TITAN_GAUNTLET) {
                 assertTrue("dash skill should swing for " + Weapons.name(w), p.attacking);
             }
         }
@@ -2122,7 +2126,7 @@ public class SmokeTest {
 
     @Test
     public void newSignatureWeaponsWorkEndToEnd() {
-        assertEquals(30, Weapons.COUNT);
+        assertEquals(36, Weapons.COUNT);
         assertEquals(Weapons.COUNT, Game.WEAPON_PRICE_ORDER.length);
         for (int i = 1; i < Game.WEAPON_PRICE_ORDER.length; i++) {
             int prev = Weapons.DEFS[Game.WEAPON_PRICE_ORDER[i - 1]].cost;
@@ -2386,13 +2390,17 @@ public class SmokeTest {
 
     @Test
     public void interactiveStagePadsBarrelsAndOrbsWorkCleanly() {
-        assertEquals("expanded roster should have 16 arenas (4x4 grid)", 16, Maps.ALL.length);
+        assertEquals("expanded roster should have 20 arenas (5x4 / 4x5 grid)", 20, Maps.ALL.length);
         assertEquals("Sky Citadel", Maps.ALL[10].name);
         assertEquals("Cyber Foundry", Maps.ALL[11].name);
         assertEquals("Factory Belt", Maps.ALL[12].name);
         assertEquals("Pendulum Rift", Maps.ALL[13].name);
         assertEquals("Neon Pinball", Maps.ALL[14].name);
         assertEquals("Sumo Shrine", Maps.ALL[15].name);
+        assertEquals("Warp Citadel", Maps.ALL[16].name);
+        assertEquals("Cyclone Spire", Maps.ALL[17].name);
+        assertEquals("Quantum Lab", Maps.ALL[18].name);
+        assertEquals("Sky Gale", Maps.ALL[19].name);
 
         // 1. Kinetic Jump Pad launches jumping fighter cleanly above -850 vy
         boot();
@@ -2724,7 +2732,7 @@ public class SmokeTest {
     @Test
     public void phase10SixNewSupremeDuelistWeaponsDeliverDistinctMechanicsAndSkills() {
         boot();
-        assertEquals(30, Weapons.COUNT);
+        assertEquals(36, Weapons.COUNT);
         game.debugStartMatch(1, 0);
         game.debugStartFight();
         game.debugSuppressPickups();
@@ -3082,6 +3090,226 @@ public class SmokeTest {
         game.debugFighter(0).health = 45f;
         game.draw(canvas);
         game.debugSetBattleModifier(0);
+    }
+
+    @Test
+    public void crownRushModePickupsDropsRespawnsAndWinsRound() {
+        boot();
+        // Tap CROWN chip from Title -> opens Crown Rush lobby on Warp Citadel (stage 16)
+        game.draw(canvas);
+        float k = SCREEN_H / 540f;
+        float[] crownBtn = game.debugBtnCenter(Game.A_CROWN);
+        assertNotNull("Title must expose CROWN mode chip", crownBtn);
+        game.pointerDown(1, crownBtn[0] * k, crownBtn[1] * k);
+        game.pointerUp(1, crownBtn[0] * k, crownBtn[1] * k);
+        game.tick(1f / 60f);
+        assertEquals(8, game.debugScreen());
+        assertEquals("Crown Rush lobby defaults to Warp Citadel", 16, game.debugArenaIndex());
+
+        // Toggle 1P vs CPU <-> 2P LOCAL pill inside Crown Rush lobby
+        game.draw(canvas);
+        float[] humBtn = game.debugBtnCenter(Game.A_CROWN_HUMANS);
+        assertNotNull("Crown Rush lobby must expose 1P/2P toggle", humBtn);
+        game.pointerDown(1, humBtn[0] * k, humBtn[1] * k);
+        game.pointerUp(1, humBtn[0] * k, humBtn[1] * k);
+        game.tick(1f / 60f);
+
+        // Start 2P Crown Rush on Classic (0) for deterministic physics
+        game.debugStartMatch(Game.M_CROWN, 0);
+        game.debugStartFight();
+        game.debugSuppressPickups();
+        Fighter p1 = game.debugFighter(0);
+        Fighter p2 = game.debugFighter(1);
+        float floorY = Maps.ALL[0].platforms.get(0).r.top - Fighter.FEET;
+        p1.reset(420f, floorY);
+        p2.reset(980f, floorY);
+        p1.spawnT = p2.spawnT = 0f;
+        p1.giveWeapon(Weapons.SWORD);
+        p2.giveWeapon(Weapons.SWORD);
+
+        // 1. Place loose Golden Crown onto P1 -> P1 claims it and accumulates hold time
+        game.debugPlaceCrown(p1.x, p1.y - 6f);
+        step(30);
+        assertEquals("P1 should claim the Golden Crown", 0, game.debugCrownCarrier());
+        assertTrue("Crown hold time should accumulate while carried", game.debugCrownHold(0) > 0.4f);
+
+        // 2. Heavy unshielded melee hit from P2 knocks the Crown loose!
+        p2.x = p1.x + 42f;
+        p2.y = p1.y;
+        p2.faceDirection(-1);
+        p2.aimX = -1f;
+        p2.aimY = 0f;
+        p2.cooldown = 0f;
+        p2.startAttack();
+        step(12);
+        assertEquals("Heavy unshielded hit must knock the Golden Crown off carrier",
+                -1, game.debugCrownCarrier());
+
+        // 3. Non-round-ending K.O. in Crown Rush grants +2.5s bonus to survivor & respawns fallen rival
+        float preHold = game.debugCrownHold(0);
+        p2.kill(0);
+        step(2);
+        assertEquals("Crown Rush K.O. does not end round immediately", 1, game.debugPhase());
+        assertTrue("K.O. awards +2.5s bonus Crown Time to rival",
+                game.debugCrownHold(0) >= preHold + 2.4f);
+        step(90); // > 1.35s respawn timer
+        assertTrue("KO'd fighter respawns mid-round in Crown Rush", !p2.dead && p2.health > 50f);
+
+        // 4. Holding Crown to 12.0s wins the round!
+        p2.x = 1120f;
+        p1.x = 320f;
+        game.debugPlaceCrown(p1.x, p1.y - 6f);
+        step(620);
+        assertEquals("Reaching 12.0s Crown Time wins Round 1", 1, game.debugRoundWinsA());
+    }
+
+    @Test
+    public void portalPairsAndWindZonesWarpAndAccelerateCleanly() {
+        boot();
+        // 1. Warp Citadel (16): linked PortalPair teleports fighter and projectile across stage
+        game.debugStartMatch(1, 16);
+        game.debugStartFight();
+        game.debugSuppressPickups();
+        Fighter p1 = game.debugFighter(0);
+        Fighter p2 = game.debugFighter(1);
+        p1.spawnT = p2.spawnT = 0f;
+        p2.x = 800f;
+        Maps.PortalPair pp = Maps.ALL[16].portals.get(0);
+        p1.reset(pp.ax, pp.ay);
+        p1.spawnT = 0f;
+        p1.portalCd = 0f;
+        step(2);
+        assertTrue("Fighter entering portal node A warps to portal node B",
+                Math.hypot(p1.x - pp.bx, p1.y - pp.by) < 48f && p1.portalCd > 0f);
+
+        Projectile shot = new Projectile(Weapons.PISTOL, 0, pp.bx - 8f, pp.by, 600f, 0f);
+        game.debugAddShot(shot);
+        step(2);
+        assertTrue("Projectile entering portal node B warps to portal node A",
+                shot.portalCd > 0f && Math.abs(shot.x - pp.ax) < 80f);
+
+        // 2. Cyclone Spire (17): central WindZone updraft boosts rising jump against gravity
+        game.debugStartMatch(1, 17);
+        game.debugStartFight();
+        game.debugSuppressPickups();
+        p1 = game.debugFighter(0);
+        Maps.WindZone wz = Maps.ALL[17].winds.get(0);
+        p1.reset(wz.r.centerX(), wz.r.centerY());
+        p1.spawnT = 0f;
+        p1.onGround = false;
+        p1.vy = -120f;
+        step(12);
+        assertTrue("Updraft WindZone accelerates rising jump upward against gravity", p1.vy < -130f);
+    }
+
+    @Test
+    public void phase12SixNewWeaponsAndBackGearWorkEndToEnd() {
+        boot();
+        // 1. Back Gear wardrobe customization + persistence
+        game.profile.backGear = 3;   // Demon Wings
+        game.profile.p2BackGear = 6; // Raijin Ring
+        game.profile.save();
+        Profile reloaded = new Profile(RuntimeEnvironment.getApplication());
+        assertEquals(3, reloaded.backGear);
+        assertEquals(6, reloaded.p2BackGear);
+
+        // Tap through all 8 Back Gear chips on CUSTOMIZE screen
+        game.draw(canvas);
+        float k = SCREEN_H / 540f;
+        float[] styleBtn = game.debugBtnCenter(6); // A_STYLE
+        assertNotNull(styleBtn);
+        game.pointerDown(1, styleBtn[0] * k, styleBtn[1] * k);
+        game.pointerUp(1, styleBtn[0] * k, styleBtn[1] * k);
+        game.tick(1f / 60f);
+        for (int bg = 0; bg < Game.BACK_GEAR_NAMES.length; bg++) {
+            game.draw(canvas);
+            float[] bgBtn = game.debugBtnCenter(Game.A_BACK_GEAR_BASE + bg);
+            assertNotNull("CUSTOMIZE must expose Back Gear button " + bg, bgBtn);
+            game.pointerDown(1, bgBtn[0] * k, bgBtn[1] * k);
+            game.pointerUp(1, bgBtn[0] * k, bgBtn[1] * k);
+            game.tick(1f / 60f);
+            assertEquals(bg, game.profile.backGear);
+        }
+
+        // 2. Test new weapons 30..35 combat signatures
+        game.debugStartMatch(1, 0);
+        game.debugStartFight();
+        game.debugSuppressPickups();
+        Fighter p1 = game.debugFighter(0);
+        Fighter p2 = game.debugFighter(1);
+        float floorY = Maps.ALL[0].platforms.get(0).r.top - Fighter.FEET;
+
+        // YOYO (31): tethered throw returns to hand and charges weapon skill on catch
+        p1.reset(500f, floorY);
+        p2.reset(1080f, floorY);
+        p1.spawnT = p2.spawnT = 0f;
+        p1.giveWeapon(Weapons.YOYO);
+        p1.abilityT = 3.0f;
+        Projectile yoyo = new Projectile(Weapons.YOYO, 0, p1.x + 80f, p1.y - 6f, 680f, 0f);
+        game.debugAddShot(yoyo);
+        step(56);
+        assertTrue("Returning Yo-Yo catch charges weapon skill cooldown", p1.abilityT < 2.2f);
+
+        // PAINT_BRUSH (32): melee rainbow stroke splashes target with chill slow
+        p1.reset(560f, floorY);
+        p2.reset(612f, floorY);
+        p1.spawnT = p2.spawnT = 0f;
+        p1.giveWeapon(Weapons.PAINT_BRUSH);
+        p2.giveWeapon(Weapons.FIST);
+        p1.faceDirection(1);
+        p1.aimX = 1f;
+        p1.aimY = 0f;
+        p1.cooldown = 0f;
+        p1.startAttack();
+        step(12);
+        assertTrue("Paint Brush hit applies chromatic slow (chillT > 0)", p2.chillT > 0.2f);
+
+        // CHAINSAW (33): shreds +14 extra energy shield on guarded foe
+        p1.reset(560f, floorY);
+        p2.reset(612f, floorY);
+        p1.spawnT = p2.spawnT = 0f;
+        p1.giveWeapon(Weapons.CHAINSAW);
+        p2.giveWeapon(Weapons.FIST);
+        p2.shield = 100f;
+        game.pointerDown(2, 1480f, 600f);
+        game.pointerMove(2, 1480f, 680f); // P2 holds stick DOWN to raise energy shield
+        p1.faceDirection(1);
+        p1.aimX = 1f;
+        p1.aimY = 0f;
+        p1.cooldown = 0f;
+        p1.startAttack();
+        step(12);
+        game.pointerUp(2, 1480f, 680f);
+        assertTrue("Chainsaw shreds guarded energy shield heavily", p2.shield < 80f);
+
+        // SNIPER (34): Deadeye rail shot + recoil backflip vault
+        p1.reset(500f, floorY);
+        p2.reset(860f, floorY);
+        p1.spawnT = p2.spawnT = 0f;
+        p2.shieldOn = false;
+        p2.health = 100f;
+        p1.giveWeapon(Weapons.SNIPER);
+        p1.abilityT = 0f;
+        assertTrue(game.debugUseAbility(0, 1f, 0f));
+        assertTrue("Sniper skill vaults shooter backward", p1.vx < -200f && p1.vy < -200f);
+        step(18);
+        assertTrue("Sniper rail round strikes distant target", p2.health < 80f);
+
+        // TITAN_GAUNTLET (35): Cosmic Snap reflects nearby enemy projectile & chills nearby foe
+        p1.reset(640f, floorY);
+        p2.reset(740f, floorY);
+        p1.spawnT = p2.spawnT = 0f;
+        p2.health = 100f;
+        p2.chillT = 0f;
+        p1.giveWeapon(Weapons.TITAN_GAUNTLET);
+        p1.abilityT = 0f;
+        assertTrue(p1.isFistStyle());
+        Projectile enemyBullet = new Projectile(Weapons.PISTOL, 1, 710f, floorY - 8f, -600f, 0f);
+        game.debugAddShot(enemyBullet);
+        assertTrue(game.debugUseAbility(0, 1f, 0f));
+        assertTrue("Titan Gauntlet Cosmic Snap reflects nearby projectile & chills foe",
+                enemyBullet.deflected && enemyBullet.owner == 0 && p2.chillT > 0.3f && p2.health < 100f);
+        game.draw(canvas);
     }
 
 }
