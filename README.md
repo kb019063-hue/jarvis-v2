@@ -16,7 +16,8 @@ The Robolectric suite renders real game frames to PNG on every CI push; these ar
 |---|---|
 | ![Title](docs/screenshots/01-title.png) | ![Local duel](docs/screenshots/05-local-duel.png) |
 | ![Countdown](docs/screenshots/02-quick-fight.png) | ![K.O.](docs/screenshots/03-hit-and-hud.png) |
-| ![Arena picker](docs/screenshots/10-arena-picker.png) | ![Arsenal](docs/screenshots/11-arsenal.png) |
+| ![Weapon picker](docs/screenshots/10-weapon-picker.png) | ![Arena picker](docs/screenshots/10b-arena-picker.png) |
+| ![Arsenal](docs/screenshots/11-arsenal.png) | ![Settings](docs/screenshots/13-settings.png) |
 | ![Lava Core](docs/screenshots/08-lava-core.png) | ![How to play](docs/screenshots/15-how-to-play.png) |
 | ![Knockdown](docs/screenshots/18-knockdown.png) | ![Recovered](docs/screenshots/19-recovered.png) |
 | ![Football CPU](docs/screenshots/23-football-cpu.png) | ![Football local](docs/screenshots/24-football-local.png) |

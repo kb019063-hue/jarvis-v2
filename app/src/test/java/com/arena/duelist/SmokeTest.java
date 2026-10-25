@@ -2,6 +2,7 @@ package com.arena.duelist;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
 import android.content.Context;
@@ -183,8 +184,17 @@ public class SmokeTest {
      * centre comes from the hitbox the draw pass just built.
      */
     private boolean tapAction(String name) {
+        return tapAction(action(name));
+    }
+
+    /** Taps a weapon card in the picker: card 0 is Fists, card 1 the Sword. */
+    private boolean tapWeaponCard(int weapon) {
+        return tapAction(action("A_WEAPON_BASE") + weapon);
+    }
+
+    private boolean tapAction(int actionId) {
         game.draw(canvas);
-        float[] p = game.debugBtnCenter(action(name));
+        float[] p = game.debugBtnCenter(actionId);
         if (p == null) {
             return false;
         }
@@ -227,14 +237,14 @@ public class SmokeTest {
         // Sword costs 120; the player starts with 250 coins. Selecting a card
         // must not spend anything: only BUY does.
         int coinsBefore = game.profile.coins;
-        assertTrue(tapAction("A_WEAPON_BASE"));
+        assertTrue(tapWeaponCard(Weapons.SWORD));
         shot("12-arsenal-after-tap");
         assertEquals("selecting a card must not spend coins", coinsBefore, game.profile.coins);
-        assertFalse("selecting a card must not unlock", game.profile.unlocked(1));
-        assertFalse("an owned-only in-shop BUY has nothing to buy", game.profile.unlocked(0));
+        assertFalse("selecting a card must not unlock", game.profile.unlocked(Weapons.SWORD));
+        assertTrue("the starter is always owned", game.profile.unlocked(Weapons.FIST));
         assertTrue("the BUY button appears for a locked card", tapAction("A_WEAPON_BUY"));
         assertEquals("BUY spends the price", coinsBefore - 120, game.profile.coins);
-        assertTrue("BUY unlocks the sword", game.profile.unlocked(1));
+        assertTrue("BUY unlocks the sword", game.profile.unlocked(Weapons.SWORD));
         Profile reloaded = new Profile(RuntimeEnvironment.getApplication());
         assertEquals("newly bought starter must survive an app restart", 1, reloaded.starter);
         shot("20-arsenal-bought");
@@ -303,15 +313,15 @@ public class SmokeTest {
         int coins = game.profile.coins;
 
         // the sword is locked and costs 120: select it, then buy from the strip
-        assertTrue(tapAction("A_WEAPON_BASE"));
+        assertTrue(tapWeaponCard(Weapons.SWORD));
         assertEquals("selecting a card is free", coins, game.profile.coins);
         assertTrue(tapAction("A_WEAPON_BUY"));
         assertEquals("the price is charged once", coins - 120, game.profile.coins);
         assertEquals("the bought weapon is equipped", 1, game.profile.starter);
 
         // an owned weapon offers EQUIP, never a second charge
-        tapAction("A_WEAPON_BASE");               // select the sword again
-        tapAction("A_WEAPON_BUY");                // no BUY button exists now
+        tapWeaponCard(Weapons.SWORD);             // select the sword again
+        assertFalse("owned cards have no BUY", tapAction("A_WEAPON_BUY"));
         assertEquals("an owned weapon cannot be bought twice", coins - 120, game.profile.coins);
 
         // the hammer costs 700 and cannot be afforded with what is left
@@ -320,6 +330,38 @@ public class SmokeTest {
         tapAction("A_WEAPON_BUY");
         assertEquals("an unaffordable weapon charges nothing", before, game.profile.coins);
         assertFalse("and stays locked", game.profile.unlocked(Weapons.HAMMER));
+    }
+
+    @Test
+    public void everyWindowShapeCanStartFromTheArenaGrid() {
+        // The arena grid used to draw START MATCH only inside the wide window's
+        // sidebar, so a narrow window could choose a weapon and an arena and
+        // then had no way to begin. The activity is locked to landscape, so
+        // these are the shapes it can really be handed: 20:9, 5:3, 4:3 and the
+        // square split-screen window, which is the narrowest design width.
+        int[][] sizes = { { 1600, 720 }, { 800, 480 }, { 960, 720 }, { 720, 720 } };
+        for (int[] size : sizes) {
+            game.resize(size[0], size[1]);
+            bmp = Bitmap.createBitmap(size[0], size[1], Bitmap.Config.ARGB_8888);
+            canvas = new Canvas(bmp);
+            game.draw(canvas);
+            assertTrue("title is live at " + size[0] + "x" + size[1], tapAction("A_QUICK"));
+            assertTrue("the picker leads on at " + size[0] + "x" + size[1],
+                    tapAction("A_LOADOUT_NEXT"));
+            assertEquals("arena grid at " + size[0] + "x" + size[1], 1, game.debugScreen());
+            game.draw(canvas);
+            assertNotNull("a way back to the picker at " + size[0] + "x" + size[1],
+                    game.debugBtnCenter(action("A_TO_LOADOUT")));
+            assertNotNull("a way to start at " + size[0] + "x" + size[1],
+                    game.debugBtnCenter(action("A_START_MATCH")));
+            assertTrue("START works at " + size[0] + "x" + size[1], tapAction("A_START_MATCH"));
+            assertEquals("a match begins at " + size[0] + "x" + size[1], 5, game.debugScreen());
+            game.backPressed();
+            game.backPressed();
+        }
+        game.resize(SCREEN_W, SCREEN_H);
+        bmp = Bitmap.createBitmap(SCREEN_W, SCREEN_H, Bitmap.Config.ARGB_8888);
+        canvas = new Canvas(bmp);
     }
 
     @Test
@@ -344,13 +386,21 @@ public class SmokeTest {
         boot();
         tapAction("A_ARSENAL");
         int coins = game.profile.coins;
+        // Before the next draw, tapping where a card was used to hit an
+        // invisible hitbox and arm a purchase on the title screen. The grid
+        // moves with the window, so the card's live centre is captured while
+        // the arsenal is still up instead of being guessed at.
+        float[] swordCard = game.debugBtnCenter(action("A_WEAPON_BASE") + Weapons.SWORD);
+        assertNotNull("the sword card has a hitbox", swordCard);
         assertTrue("Back should leave the arsenal", game.backPressed());
         assertEquals("Back should return to the title", 0, game.debugScreen());
-        // Before the next draw, this used to hit the invisible Sword card and
-        // arm a purchase while the player was already back on the title screen.
-        tap(458, 166);
+        float k2 = SCREEN_H / 540f;
+        game.pointerDown(9, swordCard[0] * k2, swordCard[1] * k2);
+        game.pointerUp(9, swordCard[0] * k2, swordCard[1] * k2);
+        game.tick(1f / 60f);
         assertEquals("stale arsenal hitboxes must not spend coins", coins, game.profile.coins);
-        assertFalse("stale arsenal hitboxes must not unlock weapons", game.profile.unlocked(1));
+        assertFalse("stale arsenal hitboxes must not unlock weapons",
+                game.profile.unlocked(Weapons.SWORD));
         assertEquals("the stale tap must not navigate away from title", 0, game.debugScreen());
     }
 
@@ -1359,15 +1409,14 @@ public class SmokeTest {
     public void footballMenusAndLocalMultitouchRender() {
         boot();
         float scale = SCREEN_H / 540f;
-        game.pointerDown(1, 150f * scale, 310f * scale);
+        assertTrue("the title offers football vs CPU", tapAction("A_FOOTBALL_CPU"));
         assertEquals(5, game.debugScreen());
         assertTrue(game.debugFighter(1).cpu);
         step(190);
         shot("23-football-cpu");
         game.backPressed();
         game.backPressed();
-        game.draw(canvas);
-        game.pointerDown(2, 150f * scale, 365f * scale);
+        assertTrue("the title offers local football", tapAction("A_FOOTBALL_LOCAL"));
         assertEquals(5, game.debugScreen());
         assertFalse(game.debugFighter(1).cpu);
         game.debugStartFight();
