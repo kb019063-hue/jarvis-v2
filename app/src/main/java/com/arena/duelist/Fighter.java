@@ -644,14 +644,26 @@ public final class Fighter {
         return body != null ? body.y[Ragdoll.HAND_L] : poseY[Ragdoll.HAND_L];
     }
 
+    public float footX() {
+        return body != null ? body.x[Ragdoll.FOOT_R] : poseX[Ragdoll.FOOT_R];
+    }
+
+    public float footY() {
+        return body != null ? body.y[Ragdoll.FOOT_R] : poseY[Ragdoll.FOOT_R];
+    }
+
     public float offTipX() {
-        float reach = (weapon == Weapons.DUAL_SABERS || weapon == Weapons.TONFA) ? 46f * reachScale : 0f;
-        return offHandX() + (float) Math.cos(offHandWeaponAngle) * reach;
+        float reach = (weapon == Weapons.DUAL_SABERS || weapon == Weapons.TONFA) ? 46f * reachScale
+                : (isFistStyle() ? weaponReach() : 0f);
+        float ang = isFistStyle() ? currentWeaponAngle() : offHandWeaponAngle;
+        return offHandX() + (float) Math.cos(ang) * reach;
     }
 
     public float offTipY() {
-        float reach = (weapon == Weapons.DUAL_SABERS || weapon == Weapons.TONFA) ? 46f * reachScale : 0f;
-        return offHandY() + (float) Math.sin(offHandWeaponAngle) * reach;
+        float reach = (weapon == Weapons.DUAL_SABERS || weapon == Weapons.TONFA) ? 46f * reachScale
+                : (isFistStyle() ? weaponReach() : 0f);
+        float ang = isFistStyle() ? currentWeaponAngle() : offHandWeaponAngle;
+        return offHandY() + (float) Math.sin(ang) * reach;
     }
 
     /** True for double-ended twin-emitter staves that also strike & parry behind the grip. */
@@ -1269,9 +1281,9 @@ public final class Fighter {
                     case Weapons.DUAL_SABERS:
                     case Weapons.NUNCHUCKS:
                     case Weapons.TONFA:
-                        offset = sign * (-0.62f * windup + 2.45f * strike * follow);
-                        armLen += 2f * strike * follow;
-                        attackLean = sign * 0.3f * strike * follow;
+                        offset = sign * (-0.68f * windup + 1.46f * strike * follow);
+                        armLen += 4f * strike * follow;
+                        attackLean = sign * 0.38f * strike * follow;
                         break;
                     case Weapons.HAMMER:
                     case Weapons.SCYTHE:
@@ -1418,10 +1430,10 @@ public final class Fighter {
                 case Weapons.TONFA: {
                     // True dual-wielding: off-hand saber/tonfa slashes in a twin/crossing arc.
                     float offSwing = attacking
-                            ? sign * (0.75f * windupAmt - 1.95f * strikeAmt)
+                            ? sign * (0.68f * windupAmt - 1.42f * strikeAmt)
                             : (-sign * 0.52f - whipOffset * 0.85f);
                     offHandWeaponAngle = baseAngle + offSwing;
-                    float lReach = attacking ? 20f : 16.5f;
+                    float lReach = attacking ? 21f : 16.5f;
                     handXl = shoulderX + (float) Math.cos(offHandWeaponAngle) * lReach;
                     handYl = shoulderY + 5f + (float) Math.sin(offHandWeaponAngle) * lReach;
                     break;
@@ -1455,7 +1467,8 @@ public final class Fighter {
                 case Weapons.TITAN_GAUNTLET:
                     // Martial-arts guard + alternating left jab / right cross.
                     if (attacking && punchHand == 1) {
-                        float jabLen = 19f - 4f * windupAmt + 12f * strikeAmt;
+                        float jabLen = 19f - 5f * windupAmt + 13f * strikeAmt;
+                        offHandWeaponAngle = weaponAngle;
                         handXl = shoulderX + wx * jabLen;
                         handYl = shoulderY + wy * jabLen;
                     } else {
@@ -1475,12 +1488,13 @@ public final class Fighter {
                     break;
             }
         }
-        // Keep HAND_L within natural anatomical shoulder reach so Ragdoll bones stay composed.
+        // Keep HAND_L within natural anatomical shoulder reach (allowing full jab extension).
+        float maxLDist = (attacking && punchHand == 1 && isFistStyle()) ? 32f : 23f;
         float ldx = handXl - shoulderX;
         float ldy = handYl - shoulderY;
         float lDist = (float) Math.sqrt(ldx * ldx + ldy * ldy);
-        if (lDist > 23f) {
-            float k = 23f / lDist;
+        if (lDist > maxLDist) {
+            float k = maxLDist / lDist;
             handXl = shoulderX + ldx * k;
             handYl = shoulderY + ldy * k;
         }

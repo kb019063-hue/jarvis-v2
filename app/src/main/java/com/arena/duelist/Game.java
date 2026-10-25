@@ -2222,6 +2222,13 @@ public final class Game {
         }
         Weapons.Def d = Weapons.DEFS[f.weapon];
         if (d.type == Weapons.MELEE) {
+            if (f.weapon == Weapons.PAINT_BRUSH && f.swingBoost <= 0f) {
+                f.firedThisSwing = true;
+                spawnShot(f, Weapons.PAINT_BRUSH, f.aimX, f.aimY, 0.42f, 0.90f);
+                Projectile drop = shots.get(shots.size() - 1);
+                drop.life = 0.36f;
+                drop.r = 7.5f;
+            }
             return;
         }
         f.firedThisSwing = true;
@@ -2267,7 +2274,9 @@ public final class Game {
             // Subtle sight-loft compensates for gravitational drop at mid range.
             vy -= 36f * Math.abs(dirX);
         } else if (weapon == Weapons.POTION) {
-            vy -= 92f * Math.abs(dirX);
+            vy -= 96f * Math.abs(dirX);
+        } else if (weapon == Weapons.BOMB) {
+            vy -= 175f * Math.abs(dirX);
         }
         Projectile p = new Projectile(weapon, f.id, ox, oy, vx, vy);
         p.damage = d.damage * damageScale;
@@ -2382,35 +2391,34 @@ public final class Game {
             case Weapons.BLINK_DAGGER: { // Blink Dagger: safe phase-step + empowered backstab
                 float ox = f.x;
                 float oy = f.y;
-                float step = 168f;
-                float tx = Math.max(arena.bounds.left + Fighter.HALF_W + 8f,
-                        Math.min(arena.bounds.right - Fighter.HALF_W - 8f, f.x + dirX * step));
-                float ty = Math.max(arena.bounds.top + Fighter.HEAD + 8f,
-                        Math.min(arena.bounds.bottom - Fighter.FEET - 24f, f.y + dirY * step * 0.55f));
-                // Avoid blinking straight into lava/water/spikes.
-                boolean unsafe = false;
-                for (int hi = 0; hi < arena.hazards.size(); hi++) {
-                    RectF hr = arena.hazards.get(hi).r;
-                    if (tx > hr.left - 24f && tx < hr.right + 24f && ty + Fighter.FEET > hr.top - 24f) {
-                        unsafe = true;
-                        break;
+                Fighter foe = nearestEnemy(f);
+                float desiredStep = 168f;
+                if (!foe.dead && Math.abs(foe.y - f.y) < 72f) {
+                    float gap = (foe.x - f.x) * (dirX >= 0f ? 1f : -1f);
+                    if (gap > 20f && gap < 190f) {
+                        desiredStep = Math.min(185f, gap + 34f);
                     }
                 }
-                if (!unsafe) {
+                float[] blink = new float[2];
+                if (findSafeBlinkPoint(f, dirX, dirY, desiredStep, 0.45f, blink)) {
                     fx.ring(ox, oy - 6f, 0xFF64DFDF, 26f, 0.28f);
                     fx.sparks(ox, oy - 6f, 0xFF9EEAF9, 14, 240f);
-                    f.x = tx;
-                    f.y = ty;
-                    f.vx = dirX * 260f;
-                    f.vy = Math.min(0f, dirY * 180f);
+                    f.x = blink[0];
+                    f.y = blink[1];
+                    if (!foe.dead) {
+                        f.faceDirection(foe.x >= f.x ? 1 : -1);
+                    }
+                    f.vx = f.facing * 155f;
+                    f.vy = Math.min(0f, dirY * 140f);
+                    f.aimX = f.facing;
+                    f.aimY = 0f;
                 } else {
                     abilityDash(f, dirX, dirY, 720f, 1.35f);
                 }
-                Fighter foe = nearestEnemy(f);
                 if (!foe.dead) {
                     f.faceDirection(foe.x >= f.x ? 1 : -1);
                 }
-                f.iframes = Math.max(f.iframes, 0.12f);
+                f.iframes = Math.max(f.iframes, 0.14f);
                 f.swingBoost = 1.48f;
                 f.startAttack();
                 break;
@@ -2470,32 +2478,44 @@ public final class Game {
             case Weapons.PORTAL_GUN: { // Portal Gun: dimensional rift blink + warp orb
                 float ox = f.x;
                 float oy = f.y;
-                float tx = Math.max(arena.bounds.left + Fighter.HALF_W + 10f,
-                        Math.min(arena.bounds.right - Fighter.HALF_W - 10f, f.x + dirX * 195f));
-                float ty = Math.max(arena.bounds.top + Fighter.HEAD + 10f,
-                        Math.min(arena.bounds.bottom - Fighter.FEET - 26f, f.y + dirY * 120f));
-                boolean unsafe = false;
-                for (int hi = 0; hi < arena.hazards.size(); hi++) {
-                    RectF hr = arena.hazards.get(hi).r;
-                    if (tx > hr.left - 24f && tx < hr.right + 24f && ty + Fighter.FEET > hr.top - 24f) {
-                        unsafe = true;
-                        break;
+                Fighter foe = nearestEnemy(f);
+                float blinkDirX = dirX;
+                float blinkDist = 195f;
+                if (!foe.dead && Math.abs(foe.y - f.y) < 85f) {
+                    float gap = Math.abs(foe.x - f.x);
+                    if (gap < 115f) {
+                        blinkDirX = f.x <= foe.x ? -1f : 1f;
+                        blinkDist = 135f;
+                    } else if (gap < 290f) {
+                        blinkDist = Math.max(95f, gap - 105f);
                     }
                 }
-                if (!unsafe) {
+                float[] blink = new float[2];
+                if (findSafeBlinkPoint(f, blinkDirX, dirY, blinkDist, 0.60f, blink)) {
                     fx.ring(ox, oy - 6f, 0xFF38BDF8, 28f, 0.32f);
                     fx.sparks(ox, oy - 6f, 0xFF7DD3FC, 14, 240f);
-                    f.x = tx;
-                    f.y = ty;
-                    f.vx = dirX * 220f;
-                    f.vy = Math.min(-80f, dirY * 180f);
-                    fx.ring(tx, ty - 6f, 0xFFFF8C42, 30f, 0.34f);
+                    f.x = blink[0];
+                    f.y = blink[1];
+                    f.vx = blinkDirX * 120f;
+                    f.vy = Math.min(-60f, dirY * 140f);
+                    fx.ring(f.x, f.y - 6f, 0xFFFF8C42, 30f, 0.34f);
                 }
-                Fighter foe = nearestEnemy(f);
+                abilityShockwave(f, 13f, 360f, 112f);
+                float sdx = f.facing;
+                float sdy = 0.04f;
                 if (!foe.dead) {
                     f.faceDirection(foe.x >= f.x ? 1 : -1);
+                    float rawDx = foe.x - f.x;
+                    float rawDy = (foe.y - 6f) - f.y;
+                    float rl = (float) Math.hypot(rawDx, rawDy);
+                    if (rl > 8f) {
+                        sdx = rawDx / rl;
+                        sdy = rawDy / rl;
+                    } else {
+                        sdx = f.facing;
+                    }
                 }
-                spawnShot(f, w, f.facing, 0.06f, 1.05f, 1.12f);
+                spawnShot(f, w, sdx, sdy, 1.42f, 1.18f, true);
                 break;
             }
             case Weapons.LASER_GUN: // Laser Gun: 3-beam piercing plasma lance burst + recoil hop
@@ -2599,13 +2619,29 @@ public final class Game {
             case Weapons.WRENCH: { // Engi Wrench: deploy hovering Auto-Turret Sentry Drone + wrench bash
                 f.swingBoost = 1.25f;
                 f.startAttack();
+                int ownedTurrets = 0;
+                int oldestIdx = -1;
+                float minLife = Float.MAX_VALUE;
+                for (int si = 0; si < shots.size(); si++) {
+                    Projectile sp = shots.get(si);
+                    if (sp.special == 13 && sp.owner == f.id && !sp.dead) {
+                        ownedTurrets++;
+                        if (sp.life < minLife) {
+                            minLife = sp.life;
+                            oldestIdx = si;
+                        }
+                    }
+                }
+                if (ownedTurrets >= 2 && oldestIdx >= 0) {
+                    shots.remove(oldestIdx);
+                }
                 Projectile turret = new Projectile(Weapons.WRENCH, f.id,
                         f.x + dirX * 42f, f.y - 26f, 0f, 0f);
                 turret.special = 13;
                 turret.damage = 0f;
                 turret.r = 14f;
-                turret.life = 3.8f;
-                turret.turretFireCd = 0.35f;
+                turret.life = 4.4f;
+                turret.turretFireCd = 0.26f;
                 shots.add(turret);
                 fx.sparks(turret.x, turret.y, 0xFF38BDF8, 14, 210f);
                 break;
@@ -2619,26 +2655,35 @@ public final class Game {
             case Weapons.LIGHT_WHEELS: // Chakram Rings: Prism Volley 3 ricocheting energy discs
                 spreadShots(f, w, angle, 3, 0.20f, 0.80f, 1.08f);
                 break;
-            case Weapons.SCROLL: { // Ninja Scroll: Substitution Jutsu smoke-log blink + 4 talisman seals
+            case Weapons.SCROLL: { // Ninja Scroll: Substitution Jutsu smoke-log blink + 3 talisman seals
                 float ox = f.x;
                 float oy = f.y;
-                float tx = Math.max(arena.bounds.left + Fighter.HALF_W + 24f,
-                        Math.min(arena.bounds.right - Fighter.HALF_W - 24f, f.x + dirX * 145f));
-                boolean unsafe = false;
-                for (int hi = 0; hi < arena.hazards.size(); hi++) {
-                    RectF hr = arena.hazards.get(hi).r;
-                    if (tx > hr.left - 24f && tx < hr.right + 24f && f.y + Fighter.FEET > hr.top - 24f) {
-                        unsafe = true;
-                        break;
+                Fighter foe = nearestEnemy(f);
+                float blinkDirX = dirX;
+                float blinkDist = 145f;
+                if (!foe.dead && Math.abs(foe.y - f.y) < 85f) {
+                    float gap = Math.abs(foe.x - f.x);
+                    if (gap < 115f) {
+                        blinkDirX = f.x <= foe.x ? -1f : 1f;
+                        blinkDist = 125f;
+                    } else if (gap < 250f) {
+                        blinkDist = Math.max(92f, gap - 95f);
                     }
                 }
+                float[] blink = new float[2];
                 fx.dust(ox, oy, 0xCC94A3B8, 12, 95f);
                 fx.sparks(ox, oy - 6f, 0xFFFDE047, 14, 220f);
-                if (!unsafe) {
-                    f.x = tx;
+                if (findSafeBlinkPoint(f, blinkDirX, 0f, blinkDist, 0f, blink)) {
+                    f.x = blink[0];
+                    f.y = blink[1];
                     f.iframes = Math.max(f.iframes, 0.16f);
                 }
-                spreadShots(f, w, angle, 3, 0.22f, 0.78f, 1.06f);
+                float sealAngle = angle;
+                if (!foe.dead && Math.hypot(foe.x - f.x, foe.y - f.y) < 340f) {
+                    f.faceDirection(foe.x >= f.x ? 1 : -1);
+                    sealAngle = (float) Math.atan2((foe.y - 6f) - f.y, foe.x - f.x);
+                }
+                spreadShots(f, w, sealAngle, 3, 0.18f, 0.90f, 1.12f);
                 break;
             }
             case Weapons.GRIMOIRE: // Spell Grimoire: Tri-Cast simultaneous Fire + Frost + Volt volley
@@ -2741,6 +2786,58 @@ public final class Game {
         sfx(SoundFx.THROW);
         host.vibrate(18);
         return true;
+    }
+
+    private boolean findSafeBlinkPoint(Fighter f, float dirX, float dirY,
+                                       float maxDist, float yScale, float[] out) {
+        float margin = f.kooutMode ? 48f : 16f;
+        float minX = arena.bounds.left + Fighter.HALF_W + margin;
+        float maxX = arena.bounds.right - Fighter.HALF_W - margin;
+        float minY = arena.bounds.top + Fighter.HEAD + 10f;
+        float maxY = arena.bounds.bottom - Fighter.FEET - 26f;
+        for (int s = 4; s >= 1; s--) {
+            float dist = maxDist * (s * 0.25f);
+            float tx = Math.max(minX, Math.min(maxX, f.x + dirX * dist));
+            float ty = Math.max(minY, Math.min(maxY, f.y + dirY * dist * yScale));
+            boolean blocked = false;
+            for (int pi = 0; pi < arena.platforms.size(); pi++) {
+                RectF pr = arena.platforms.get(pi).r;
+                if (pr.height() >= 38f && tx + Fighter.HALF_W > pr.left + 2f
+                        && tx - Fighter.HALF_W < pr.right - 2f
+                        && ty + Fighter.FEET > pr.top + 6f
+                        && ty - Fighter.HEAD < pr.bottom - 4f) {
+                    blocked = true;
+                    break;
+                }
+            }
+            if (blocked) continue;
+            // Find the highest platform surface below tx; reject if a hazard sits above it or no floor exists.
+            float nearestFloorTop = Float.MAX_VALUE;
+            for (int pi = 0; pi < arena.platforms.size(); pi++) {
+                RectF pr = arena.platforms.get(pi).r;
+                if (tx >= pr.left + 10f && tx <= pr.right - 10f
+                        && pr.top >= ty + Fighter.FEET - 22f
+                        && pr.top < nearestFloorTop) {
+                    nearestFloorTop = pr.top;
+                }
+            }
+            boolean overHazard = false;
+            for (int hi = 0; hi < arena.hazards.size(); hi++) {
+                RectF hr = arena.hazards.get(hi).r;
+                if (tx > hr.left - 22f && tx < hr.right + 22f
+                        && hr.top >= ty - Fighter.HEAD - 12f
+                        && hr.top <= nearestFloorTop + 8f) {
+                    overHazard = true;
+                    break;
+                }
+            }
+            if (!overHazard && (nearestFloorTop < Float.MAX_VALUE || arena.hazards.isEmpty())) {
+                out[0] = tx;
+                out[1] = ty;
+                return true;
+            }
+        }
+        return false;
     }
 
     private void abilityDash(Fighter f, float dx, float dy, float speed, float boost) {
@@ -2929,9 +3026,7 @@ public final class Game {
                 || Weapons.DEFS[b.weapon].type != Weapons.MELEE) {
             return;
         }
-        float d = segmentSegmentDistance(
-                a.handX(), a.handY(), a.tipX(), a.tipY(),
-                b.handX(), b.handY(), b.tipX(), b.tipY());
+        float d = minBladePairDistance(a, b);
         if (a.prevWeaponPoseValid && b.prevWeaponPoseValid) {
             float midD = segmentSegmentDistance(
                     (a.prevWeaponHandX + a.handX()) * 0.5f, (a.prevWeaponHandY + a.handY()) * 0.5f,
@@ -3018,12 +3113,19 @@ public final class Game {
         float tx = a.tipX();
         float ty = a.tipY();
         float contact = sweptWeaponContactDistance(a, b, hx, hy, tx, ty);
-        if (a.weapon == Weapons.DUAL_SABERS || a.weapon == Weapons.TONFA) {
+        if (a.weapon == Weapons.DUAL_SABERS || a.weapon == Weapons.TONFA
+                || (a.isFistStyle() && normalSwing)) {
             contact = Math.min(contact, weaponContactDistance(
                     b, a.offHandX(), a.offHandY(), a.offTipX(), a.offTipY()));
         } else if (a.hasRearBlade()) {
             contact = Math.min(contact, weaponContactDistance(
                     b, hx, hy, a.rearTipX(), a.rearTipY()));
+        }
+        if (a.weapon == Weapons.HOVER_BOOTS && normalSwing) {
+            float fx = a.footX();
+            float fy = a.footY();
+            contact = Math.min(contact, weaponContactDistance(
+                    b, fx, fy, fx + a.facing * 20f, fy - 4f));
         }
         float hitRadius = (normalSwing && a.skillDashT > 0f) ? 28f : 23f;
         if (contact > hitRadius) {
@@ -3054,7 +3156,10 @@ public final class Game {
             b.shield = Math.max(0.5f, b.shield - (a.weapon == Weapons.CHAINSAW ? 14f : 12f));
         }
         float attackAngle = a.currentWeaponAngle();
-        float kx = (float) Math.cos(attackAngle) * d.knock * boost;
+        float knockDir = Math.abs(b.x - a.x) > 8f ? (b.x >= a.x ? 1f : -1f)
+                : (a.facing >= 0 ? 1f : -1f);
+        float forwardCos = Math.max(0.36f, Math.abs((float) Math.cos(attackAngle)));
+        float kx = knockDir * forwardCos * d.knock * boost;
         float ky = (float) Math.sin(attackAngle) * d.knock * 0.45f
                 - 90f - d.knock * 0.12f;
         b.facing = a.x >= b.x ? 1 : -1;
@@ -3221,13 +3326,39 @@ public final class Game {
         return ux * vy - uy * vx;
     }
 
+    private float minBladePairDistance(Fighter a, Fighter b) {
+        float best = minSingleToFighterBlade(a.handX(), a.handY(), a.tipX(), a.tipY(), b);
+        if (a.weapon == Weapons.DUAL_SABERS || a.weapon == Weapons.TONFA) {
+            best = Math.min(best, minSingleToFighterBlade(
+                    a.offHandX(), a.offHandY(), a.offTipX(), a.offTipY(), b));
+        } else if (a.hasRearBlade()) {
+            best = Math.min(best, minSingleToFighterBlade(
+                    a.handX(), a.handY(), a.rearTipX(), a.rearTipY(), b));
+        }
+        return best;
+    }
+
+    private float minSingleToFighterBlade(float ax0, float ay0, float ax1, float ay1,
+                                          Fighter b) {
+        float best = segmentSegmentDistance(ax0, ay0, ax1, ay1,
+                b.handX(), b.handY(), b.tipX(), b.tipY());
+        if (b.weapon == Weapons.DUAL_SABERS || b.weapon == Weapons.TONFA) {
+            best = Math.min(best, segmentSegmentDistance(ax0, ay0, ax1, ay1,
+                    b.offHandX(), b.offHandY(), b.offTipX(), b.offTipY()));
+        } else if (b.hasRearBlade()) {
+            best = Math.min(best, segmentSegmentDistance(ax0, ay0, ax1, ay1,
+                    b.handX(), b.handY(), b.rearTipX(), b.rearTipY()));
+        }
+        return best;
+    }
+
     private float sweptBladeShotDistance(Fighter defender, Projectile p) {
         float hx = defender.handX();
         float hy = defender.handY();
         float tx = defender.tipX();
         float ty = defender.tipY();
         float best = segmentSegmentDistance(p.prevX, p.prevY, p.x, p.y, hx, hy, tx, ty);
-        if (defender.weapon == Weapons.DUAL_SABERS) {
+        if (defender.weapon == Weapons.DUAL_SABERS || defender.weapon == Weapons.TONFA) {
             best = Math.min(best, segmentSegmentDistance(
                     p.prevX, p.prevY, p.x, p.y,
                     defender.offHandX(), defender.offHandY(),
@@ -3272,6 +3403,10 @@ public final class Game {
         if (p.dead || p.damage <= 0f || foe.dead || foe.down || p.owner == foe.id) {
             return false;
         }
+        // Flame streams wrap around thin melee blades — require energy shield or spacing.
+        if (p.special == 14) {
+            return false;
+        }
         if (foe.isFistStyle() || Weapons.DEFS[foe.weapon].type != Weapons.MELEE) {
             return false;
         }
@@ -3280,7 +3415,48 @@ public final class Game {
         float bx = (foe.handX() + foe.tipX()) * 0.5f;
         float by = (foe.handY() + foe.tipY()) * 0.5f;
 
-        if (activeSwing && dist <= p.r + 25f) {
+        if (activeSwing && dist <= p.r + 22f) {
+            // Gravitational singularities collapse immediately when struck by a blade.
+            if (p.special == 9) {
+                p.x = bx;
+                p.y = by;
+                implodeSingularity(p, null);
+                p.dead = true;
+                return true;
+            }
+            // Glass alchemist flasks shatter on blade contact rather than bouncing back intact.
+            if (p.special == 18) {
+                p.x = bx;
+                p.y = by;
+                shatterPotion(p, true);
+                p.dead = true;
+                fx.floatText(bx, by - 26f, "SHATTER!", 0xFF4ADE80);
+                return true;
+            }
+            // Tethered Yo-Yos & Boomerangs get knocked back onto their return arc without stealing string ownership!
+            if (p.special == 3 || p.special == 10) {
+                sfx(SoundFx.SHIELD);
+                fx.sparks(bx, by, 0xFFFFE38A, 14, 260f);
+                fx.floatText(bx, by - 26f, "PARRY!", 0xFFFFE38A);
+                p.returning = true;
+                p.hitThisPass = true;
+                p.vx = -p.vx * 0.55f;
+                p.vy = -120f;
+                return true;
+            }
+            // Heavy tethered Chain Hooks get batted off course harmlessly rather than hijacked.
+            if (p.special == 4) {
+                sfx(SoundFx.SHIELD);
+                fx.sparks(bx, by, 0xFFFFE38A, 14, 260f);
+                fx.floatText(bx, by - 26f, "PARRY!", 0xFFFFE38A);
+                p.damage = 0f;
+                p.vx = -p.vx * 0.35f;
+                p.vy = -240f;
+                p.life = 0.14f;
+                p.deflected = true;
+                return true;
+            }
+
             Fighter shooter = fighters[Math.max(0, Math.min(3, p.owner))];
             // Keep impact near the bullet's height clamped onto the blade span
             // so overhead/downward arcs reflect cleanly from chest height.
@@ -3337,9 +3513,7 @@ public final class Game {
             } else if (foe.weapon == Weapons.SWORD
                     || foe.weapon == Weapons.KATANA
                     || foe.weapon == Weapons.UMBRELLA
-                    || foe.weapon == Weapons.NUNCHUCKS
                     || foe.weapon == Weapons.DUAL_SABERS
-                    || foe.weapon == Weapons.TONFA
                     || foe.weapon == Weapons.WHIP
                     || foe.weapon == Weapons.TWINBLADE
                     || foe.weapon == Weapons.ENERGY_BLADE) {
@@ -3369,12 +3543,14 @@ public final class Game {
             return true;
         }
 
-        // Held-blade steel guard: carrying a blade toward incoming gunfire can
-        // catch and ricochet a direct shot off the steel weapon.
-        if (!activeSwing && !foe.shieldOn && p.special != 1
+        // Held-blade steel guard: carrying a blade toward incoming small-arms fire can
+        // occasionally catch a direct hit right on the steel blade (2.15s cooldown).
+        boolean canPassiveClang = p.special == 0 || p.special == 7 || p.special == 8
+                || p.special == 12 || p.special == 15;
+        if (!activeSwing && !foe.shieldOn && canPassiveClang
                 && foe.passiveBlockCd <= 0f && (p.vx * foe.facing) < 0f
-                && dist <= p.r + 11f) {
-            foe.passiveBlockCd = 0.36f;
+                && dist <= p.r + 6.5f) {
+            foe.passiveBlockCd = 2.15f;
             float pushSign = p.vx >= 0f ? 1f : -1f;
             foe.vx += pushSign * 30f;
             foe.wobX -= pushSign * 0.85f;
@@ -3408,13 +3584,13 @@ public final class Game {
             if (p.special == 13) {
                 p.turretFireCd -= dt;
                 if (p.turretFireCd <= 0f && !seekTarget.dead) {
-                    p.turretFireCd = 0.95f;
+                    p.turretFireCd = 0.72f;
                     float dx = seekTarget.x - p.x;
                     float dy = (seekTarget.y - 8f) - p.y;
                     float len = (float) Math.sqrt(dx * dx + dy * dy) + 0.01f;
                     Projectile bolt = new Projectile(Weapons.PISTOL, p.owner, p.x, p.y,
-                            (dx / len) * 900f, (dy / len) * 900f);
-                    bolt.damage = 9f;
+                            (dx / len) * 980f, (dy / len) * 980f);
+                    bolt.damage = 9.5f;
                     bolt.knock = 175f;
                     bolt.color = 0xFF38BDF8;
                     shots.add(bolt);
@@ -3451,14 +3627,28 @@ public final class Game {
                 float dx = seekTarget.x - p.x;
                 float dy = seekTarget.y - 6f - p.y;
                 float len = (float) Math.sqrt(dx * dx + dy * dy) + 0.001f;
-                float sp = p.skillShot ? 660f : 560f;
-                float steer = p.skillShot ? 1350f : 900f;
+                float sp = p.skillShot ? 740f : 650f;
+                float steer = p.skillShot ? 1480f : 1080f;
                 p.vx += (dx / len) * steer * dt;
                 p.vy += (dy / len) * steer * dt;
                 float cur = (float) Math.sqrt(p.vx * p.vx + p.vy * p.vy);
                 p.vx = p.vx / cur * sp;
                 p.vy = p.vy / cur * sp;
                 p.angle = (float) Math.atan2(p.vy, p.vx);
+            }
+            if (p.special == 17 && p.damage > 0f && !seekTarget.dead) {
+                float dx = seekTarget.x - p.x;
+                float dy = (seekTarget.y - 6f) - p.y;
+                float len = (float) Math.sqrt(dx * dx + dy * dy) + 0.001f;
+                if (len < 360f && (dx * p.vx + dy * p.vy) > 0f) {
+                    float sp = (float) Math.hypot(p.vx, p.vy);
+                    p.vx += (dx / len) * 260f * dt;
+                    p.vy += (dy / len) * 260f * dt;
+                    float cur = (float) Math.hypot(p.vx, p.vy) + 0.001f;
+                    p.vx = p.vx / cur * sp;
+                    p.vy = p.vy / cur * sp;
+                    p.angle = (float) Math.atan2(p.vy, p.vx);
+                }
             }
             if (p.special == 3 && p.damage > 0f) {
                 if (!p.returning && p.timer > 0.45f) {
@@ -3526,8 +3716,8 @@ public final class Game {
                     float dx = p.x - cand.x;
                     float dy = p.y - (cand.y - 6f);
                     float d = (float) Math.sqrt(dx * dx + dy * dy);
-                    if (d > 8f && d < 145f) {
-                        float pull = (1f - d / 145f) * 320f * dt;
+                    if (d > 8f && d < 160f) {
+                        float pull = (1f - d / 160f) * 390f * dt;
                         cand.vx += (dx / d) * pull;
                         cand.vy += (dy / d) * pull * 0.45f;
                     }
@@ -3536,15 +3726,18 @@ public final class Game {
 
             // Sweep the projectile path for this frame; point-only checks let
             // fast shots tunnel through thin platforms at low frame rates.
+            // Returning Boomerangs & Yo-Yos home cleanly back to the owner's hand.
             float wallT = Float.MAX_VALUE;
             RectF wallRect = null;
-            for (int k = 0; k < arena.platforms.size(); k++) {
-                RectF candR = arena.platforms.get(k).r;
-                float impactT = Projectile.segmentRectEntry(candR,
-                        p.prevX, p.prevY, p.x, p.y, p.r);
-                if (impactT >= 0f && impactT < wallT) {
-                    wallT = impactT;
-                    wallRect = candR;
+            if (!((p.special == 3 || p.special == 10) && p.returning)) {
+                for (int k = 0; k < arena.platforms.size(); k++) {
+                    RectF candR = arena.platforms.get(k).r;
+                    float impactT = Projectile.segmentRectEntry(candR,
+                            p.prevX, p.prevY, p.x, p.y, p.r);
+                    if (impactT >= 0f && impactT < wallT) {
+                        wallT = impactT;
+                        wallRect = candR;
+                    }
                 }
             }
 
@@ -3590,11 +3783,33 @@ public final class Game {
                 p.x = p.prevX + (p.x - p.prevX) * wallT;
                 p.y = p.prevY + (p.y - p.prevY) * wallT;
             }
-            if (hitWall && p.special == 15 && p.bounceCount < 3 && wallRect != null) {
-                if (p.prevY <= wallRect.top + 4f || p.prevY >= wallRect.bottom - 4f) {
+            if (hitWall && (p.special == 3 || p.special == 10) && !p.returning) {
+                p.returning = true;
+                p.hitThisPass = false;
+                fx.sparks(p.x, p.y, p.color, 6, 140f);
+                sfx(SoundFx.SHIELD);
+            } else if (hitWall && p.special == 15 && p.bounceCount < 3 && wallRect != null) {
+                boolean topOrBottom = p.prevY <= wallRect.top + 4f || p.prevY >= wallRect.bottom - 4f;
+                if (topOrBottom) {
                     p.vy = -p.vy;
                 } else {
                     p.vx = -p.vx;
+                }
+                if (!seekTarget.dead && Math.hypot(seekTarget.x - p.x, seekTarget.y - p.y) < 380f) {
+                    float spd = (float) Math.hypot(p.vx, p.vy) + 0.01f;
+                    float tx = seekTarget.x - p.x;
+                    float ty = (seekTarget.y - 6f) - p.y;
+                    float tl = (float) Math.hypot(tx, ty) + 0.01f;
+                    p.vx = p.vx * 0.72f + (tx / tl) * spd * 0.28f;
+                    float blendedVy = p.vy * 0.72f + (ty / tl) * spd * 0.28f;
+                    if (topOrBottom && p.prevY <= wallRect.top + 4f) {
+                        p.vy = Math.min(-60f, blendedVy);
+                    } else {
+                        p.vy = blendedVy;
+                    }
+                    float nSpd = (float) Math.hypot(p.vx, p.vy) + 0.01f;
+                    p.vx = (p.vx / nSpd) * spd;
+                    p.vy = (p.vy / nSpd) * spd;
                 }
                 p.bounceCount++;
                 p.x += (p.vx >= 0f ? 2.5f : -2.5f);
@@ -3610,7 +3825,9 @@ public final class Game {
                 } else if (p.special == 18) {
                     shatterPotion(p, false);
                 } else if (p.special == 9) {
-                    implodeSingularity(p);
+                    implodeSingularity(p, null);
+                } else if (hitWall && (p.special == 5 || p.special == 16 || p.special == 20)) {
+                    burstSpellImpact(p);
                 } else {
                     int sparkCol = p.weapon == Weapons.PISTOL ? 0xFFFFE38A : p.color;
                     fx.sparks(p.x, p.y, sparkCol, p.weapon == Weapons.PISTOL ? 11 : 8, 190f);
@@ -3688,13 +3905,16 @@ public final class Game {
                         float poiseScale = zone == 1 ? 1.30f : 1f;
                         foe.facing = p.vx >= 0 ? -1 : 1;
                         boolean isHook = (p.special == 4) || (p.special == 10 && p.returning);
-                        float hookYank = p.special == 4 ? (p.skillShot ? 680f : 560f) : 310f;
-                        float knockX = isHook
-                                ? ((self.x >= foe.x ? 1f : -1f) * hookYank)
-                                : ((p.vx > 0 ? 1 : -1) * p.knock);
-                        float knockY = isHook
-                                ? Math.max(-360f, Math.min(-150f, (self.y - foe.y) * 1.4f - 140f))
-                                : -120f;
+                        float hookDist = Math.abs(self.x - foe.x);
+                        boolean closeHookSlam = p.special == 4 && hookDist < 155f;
+                        float hookYank = p.special == 4 ? (p.skillShot ? 560f : 440f) : 310f;
+                        float knockX = closeHookSlam
+                                ? ((foe.x >= self.x ? 1f : -1f) * 340f)
+                                : (isHook ? ((self.x >= foe.x ? 1f : -1f) * hookYank)
+                                : ((p.vx > 0 ? 1 : -1) * p.knock));
+                        float knockY = closeHookSlam ? -320f
+                                : (isHook ? Math.max(-360f, Math.min(-150f, (self.y - foe.y) * 1.4f - 140f))
+                                : -120f);
                         float dealt = foe.damage(p.damage * n, knockX, knockY, false, poiseScale);
                         recordCombatHit(self, foe, dealt, shielded);
                         if (mode == M_CROWN && !shielded && dealt >= 9f && crownCarrier == foe.id) {
@@ -3723,8 +3943,11 @@ public final class Game {
                                     zone == 2 ? 18 : 12, 260f);
                             if (isHook) {
                                 foe.impulseT = Math.max(foe.impulseT, 0.28f);
-                                if (p.special == 4 && p.skillShot) {
-                                    foe.stun(0.20f);
+                                if (p.special == 4) {
+                                    foe.stun(p.skillShot ? 0.36f : 0.24f);
+                                    if (!self.dead && self.abilityT > 0f) {
+                                        self.abilityT = Math.max(0f, self.abilityT - 0.65f);
+                                    }
                                 }
                                 fx.floatText(foe.x, foe.y - 48f, "HOOKED!", 0xFF7AE582);
                             } else if (p.special == 5) {
@@ -3734,18 +3957,22 @@ public final class Game {
                             } else if (p.special == 6) {
                                 fx.ring(foe.x, foe.y - 6f, 0xFF38BDF8, 24f, 0.28f);
                                 float pushDir = p.vx >= 0f ? 1f : -1f;
+                                float dispX = p.skillShot ? 38f : 22f;
+                                float dispY = p.skillShot ? 28f : 12f;
+                                float liftVy = p.skillShot ? -230f : -125f;
                                 float nx = Math.max(arena.bounds.left + Fighter.HALF_W + 20f,
                                         Math.min(arena.bounds.right - Fighter.HALF_W - 20f,
-                                                foe.x + pushDir * 42f));
-                                float ny = Math.max(arena.bounds.top + Fighter.HEAD + 20f, foe.y - 48f);
+                                                foe.x + pushDir * dispX));
+                                float ny = Math.max(arena.bounds.top + Fighter.HEAD + 20f, foe.y - dispY);
                                 foe.x = nx;
                                 foe.y = ny;
-                                foe.vy = Math.min(foe.vy, -320f);
+                                foe.vy = Math.min(foe.vy, liftVy);
+                                foe.chillT = Math.max(foe.chillT, 0.65f);
                                 foe.onGround = false;
                                 fx.ring(foe.x, foe.y - 6f, 0xFFFF8C42, 26f, 0.30f);
                                 fx.floatText(foe.x, foe.y - 48f, "WARPED!", 0xFFFF8C42);
                             } else if (p.special == 9) {
-                                implodeSingularity(p);
+                                implodeSingularity(p, foe);
                             } else if (p.special == 11) {
                                 foe.chillT = Math.max(foe.chillT, 1.45f);
                                 fx.sparks(foe.x, foe.y - 6f, 0xFFFF2E63, 10, 220f);
@@ -3811,7 +4038,34 @@ public final class Game {
         }
     }
 
-    private void implodeSingularity(Projectile p) {
+    private void burstSpellImpact(Projectile p) {
+        int col = p.special == 5 ? 0xFF8BE9FD : (p.special == 16 ? 0xFFFDE047 : 0xFFFB923C);
+        float radius = p.special == 20 ? 68f : 58f;
+        float maxSplash = p.special == 20 ? 9f : (p.special == 16 ? 7.5f : 5.5f);
+        fx.ring(p.x, p.y, col, 24f, 0.26f);
+        fx.sparks(p.x, p.y, col, 12, 210f);
+        Fighter owner = fighters[Math.max(0, Math.min(3, p.owner))];
+        for (int i = 0; i < activeFighterCount; i++) {
+            Fighter f = fighters[i];
+            if (f.dead || f.iframes > 0f || f == owner || f.team == owner.team) continue;
+            float d = (float) Math.hypot(f.x - p.x, (f.y - 6f) - p.y);
+            if (d < radius) {
+                float t = 1f - d / radius;
+                boolean shielded = f.shieldOn && f.shield > 0f;
+                float dealt = f.damage(maxSplash * t, (f.x >= p.x ? 1f : -1f) * 160f, -110f, false);
+                recordCombatHit(owner, f, dealt, shielded);
+                if (!shielded) {
+                    if (p.special == 5) {
+                        f.chillT = Math.max(f.chillT, 1.3f);
+                    } else if (p.special == 20) {
+                        f.burnT = Math.max(f.burnT, 1.3f);
+                    }
+                }
+            }
+        }
+    }
+
+    private void implodeSingularity(Projectile p, Fighter directHitFoe) {
         fx.ring(p.x, p.y, 0xFFB5179E, 36f, 0.36f);
         fx.ring(p.x, p.y, 0xFF48CAE4, 18f, 0.28f);
         fx.sparks(p.x, p.y, 0xFF48CAE4, 18, 280f);
@@ -3823,11 +4077,18 @@ public final class Game {
             float dx = p.x - f.x;
             float dy = p.y - (f.y - 6f);
             float d = (float) Math.sqrt(dx * dx + dy * dy);
-            if (d > 4f && d < 140f) {
+            if (d < 140f) {
                 float t = 1f - d / 140f;
-                f.vx += (dx / d) * (360f * t + 110f);
-                f.vy = Math.min(f.vy, -140f - 120f * t);
-                f.impulseT = Math.max(f.impulseT, 0.24f);
+                if (f != directHitFoe && f.iframes <= 0f) {
+                    boolean shielded = f.shieldOn && f.shield > 0f;
+                    float dealt = f.damage(10f * t, 0f, -80f, false);
+                    recordCombatHit(owner, f, dealt, shielded);
+                }
+                if (d > 4f) {
+                    f.vx += (dx / d) * (360f * t + 110f);
+                    f.vy = Math.min(f.vy, -140f - 120f * t);
+                    f.impulseT = Math.max(f.impulseT, 0.24f);
+                }
                 fx.floatText(f.x, f.y - 52f, "VORTEX!", 0xFF48CAE4);
             }
         }
@@ -3844,17 +4105,17 @@ public final class Game {
             Fighter f = fighters[i];
             if (f.dead || f == owner || f.team == owner.team) continue;
             float d = (float) Math.hypot(f.x - p.x, (f.y - 6f) - p.y);
-            if (d < 74f) {
+            if (d < 86f) {
                 boolean shielded = f.shieldOn && f.shield > 0f;
                 if (!directHit && f.iframes <= 0f) {
-                    float dealt = f.damage(8f * (1f - d / 90f), (f.x >= p.x ? 1f : -1f) * 190f, -130f, false);
+                    float dealt = f.damage(10.5f * (1f - d / 96f), (f.x >= p.x ? 1f : -1f) * 205f, -135f, false);
                     recordCombatHit(owner, f, dealt, shielded);
                 }
                 if (!shielded) {
                     if (p.elemKind == 0) {
-                        f.burnT = Math.max(f.burnT, 2.0f);
+                        f.burnT = Math.max(f.burnT, 2.1f);
                     } else {
-                        f.chillT = Math.max(f.chillT, 1.8f);
+                        f.chillT = Math.max(f.chillT, 1.9f);
                     }
                 }
             }
@@ -3878,10 +4139,11 @@ public final class Game {
             float dx = f.x - p.x;
             float dy = (f.y - 6f) - p.y;
             float d = (float) Math.sqrt(dx * dx + dy * dy);
-            if (d < 106f) {
-                float t = 1f - d / 106f;
+            if (d < 116f) {
+                float t = 1f - d / 116f;
+                float dmgScale = d < 36f ? 1.0f : (0.50f + 0.50f * t);
                 boolean shielded = f.shieldOn && f.shield > 0f;
-                float dealt = f.damage(p.damage * (0.45f + 0.55f * t),
+                float dealt = f.damage(p.damage * dmgScale,
                         (dx >= 0f ? 1f : -1f) * (540f * t + 140f),
                         -280f * t - 80f, false);
                 recordCombatHit(owner, f, dealt, shielded);
@@ -3907,13 +4169,10 @@ public final class Game {
         fx.sparks(p.x, p.y, 0xFF8A5A2A, 18, 260f);
         shake = Math.max(shake, 14f);
         host.vibrate(30);
+        Fighter owner = fighters[Math.max(0, Math.min(3, p.owner))];
         for (int i = 0; i < activeFighterCount; i++) {
             Fighter f = fighters[i];
-            if (f.dead || f.iframes > 0f) {
-                continue;
-            }
-            Fighter owner = fighters[Math.max(0, Math.min(3, p.owner))];
-            if (mode == M_PARTY && partyRule == 1 && f != owner && f.team == owner.team) {
+            if (f.dead || f.iframes > 0f || f == owner || f.team == owner.team) {
                 continue;
             }
             float dx = f.x - p.x;
@@ -3921,11 +4180,10 @@ public final class Game {
             float d = (float) Math.sqrt(dx * dx + dy * dy);
             if (d < 130f) {
                 float t = 1f - d / 130f;
+                float dmg = d < 36f ? p.damage : (26f * t + 8f);
                 boolean shielded = f.shieldOn && f.shield > 0f;
-                float dealt = f.damage(30f * t + 8f, (dx >= 0 ? 1 : -1) * (420f * t + 120f), -300f * t - 60f, false);
-                if (owner != f) {
-                    recordCombatHit(owner, f, dealt, shielded);
-                }
+                float dealt = f.damage(dmg, (dx >= 0 ? 1 : -1) * (420f * t + 120f), -300f * t - 60f, false);
+                recordCombatHit(owner, f, dealt, shielded);
                 if (dealt > 0f) {
                     fx.floatText(f.x, f.y - 50f, "-" + Math.max(1, Math.round(dealt)),
                             shielded ? 0xFF8FF0FF : 0xFFFF8FA0);
@@ -8460,7 +8718,7 @@ public final class Game {
                 + "  \u00b7  Best streak " + profile.bestStreak
                 + "  \u00b7  Best wave " + profile.bestWave
                 + "  \u00b7  Boss clears " + profile.bossClears, x, viewH - 30, 0x88FFFFFF);
-        g.text("Stick Duelist v0.3.23 \u00b7 built in Arena Agent Mode", x, viewH - 13, 0x66FFFFFF);
+        g.text("Stick Duelist v0.3.24 \u00b7 built in Arena Agent Mode", x, viewH - 13, 0x66FFFFFF);
         c.restore();
     }
 

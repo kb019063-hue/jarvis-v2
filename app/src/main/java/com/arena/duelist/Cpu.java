@@ -109,27 +109,25 @@ public final class Cpu {
         float aimDx = dx;
         float aimDy = dy;
         if (ranged && tier >= 1) {
-            float leadScale = tier == 1 ? 0.35f : (tier == 2 ? 0.72f : 1.0f);
-            float projSpeed = me.weapon == Weapons.BOMB ? 560f
-                    : (me.weapon == Weapons.FLAMETHROWER ? 650f
-                    : (me.weapon == Weapons.SCEPTER ? 680f
-                    : (me.weapon == Weapons.BOW ? 760f
-                    : (me.weapon == Weapons.CHAIN_HOOK ? 740f
-                    : (me.weapon == Weapons.SNIPER ? 1520f
-                    : (me.weapon == Weapons.LASER_GUN ? 1650f : 820f))))));
-            float tFlight = Math.min(0.45f, dist / projSpeed) * leadScale;
+            float leadScale = tier == 1 ? 0.28f : (tier == 2 ? 0.50f : 0.66f);
+            float defSpd = Weapons.DEFS[me.weapon].speed;
+            float projSpeed = defSpd > 100f ? defSpd : 900f;
+            float tFlight = Math.min(0.34f, dist / projSpeed) * leadScale;
             aimDx += foe.vx * tFlight;
-            aimDy += foe.vy * tFlight * 0.35f;
+            aimDy += Math.max(-24f, Math.min(24f, foe.vy * tFlight * 0.16f));
+            // spawnShot already adds baseline sight-loft for BOW/KUNAI/POTION/BOMB;
+            // add only residual long-arc gravity compensation beyond 240px.
+            float farT = Math.max(0f, (dist - 240f) / projSpeed) * leadScale;
             if (me.weapon == Weapons.BOMB) {
-                aimDy -= 0.5f * 680f * tFlight * tFlight;
+                aimDy -= 0.5f * 620f * farT * farT;
             } else if (me.weapon == Weapons.POTION) {
-                aimDy -= 0.5f * 420f * tFlight * tFlight;
-            } else if (me.weapon == Weapons.BOW) {
-                aimDy -= 0.5f * 140f * tFlight * tFlight;
+                aimDy -= 0.5f * 320f * farT * farT;
+            } else if (me.weapon == Weapons.BOW || me.weapon == Weapons.KUNAI) {
+                aimDy -= 0.5f * 130f * farT * farT;
             } else if (me.weapon == Weapons.CHAIN_HOOK) {
-                aimDy -= 0.5f * 95f * tFlight * tFlight;
+                aimDy -= 0.5f * 85f * tFlight * tFlight;
             } else if (me.weapon == Weapons.FLAMETHROWER) {
-                aimDy += 0.5f * 110f * tFlight * tFlight;
+                aimDy += 0.5f * 38f * tFlight * tFlight;
             }
         }
         float aimLength = (float) Math.sqrt(aimDx * aimDx + aimDy * aimDy);
@@ -170,7 +168,7 @@ public final class Cpu {
         // length alone. Fists used to stop attacking at 30.6px while body push
         // kept fighters >=32px apart: an unreachable attack condition.
         float strikeRange = me.weaponReach() + 44f;
-        boolean sameHeight = Math.abs(dy) < (ranged ? 115f : 65f);
+        boolean sameHeight = Math.abs(dy) < (ranged ? 225f : 65f);
         boolean close = sameHeight && dist <= strikeRange;
         boolean ready = !me.attacking && me.cooldown <= 0f
                 && me.hurtT <= 0f && me.spawnT <= 0f;
@@ -278,10 +276,10 @@ public final class Cpu {
         if (ranged) {
             boolean reloading = me.reloadT > 0.05f;
             boolean shortTether = me.weapon == Weapons.YOYO || me.weapon == Weapons.BOOMERANG
-                    || me.weapon == Weapons.FLAMETHROWER;
-            // Fire at close range AND while changing distance, not just in a
-            // narrow 260–360px band. Reaction delay governs travel, not cooldown.
-            float maxShotDist = shortTether ? 330f : (me.weapon == Weapons.CHAIN_HOOK ? 430f : 700f);
+                    || me.weapon == Weapons.FLAMETHROWER || me.weapon == Weapons.CHAIN_HOOK;
+            float maxShotDist = me.weapon == Weapons.FLAMETHROWER ? 380f
+                    : (me.weapon == Weapons.YOYO || me.weapon == Weapons.BOOMERANG ? 360f
+                    : (me.weapon == Weapons.CHAIN_HOOK ? 460f : 720f));
             attack = requestAttack(!reloading && sameHeight && dist < maxShotDist
                     && ready && clearShot(me, foe, arena), tier, punishWindow);
             if (thinkTimer <= 0f) {
@@ -289,12 +287,27 @@ public final class Cpu {
                 if (me.bombTagHaste) {
                     // Carrying the Bomb Tag fuse: close in aggressively to tag or hit!
                     move = dir;
+                    if (!safeStep(me, arena, move)) move = 0f;
                 } else {
-                    float keepAway = shortTether ? 140f : (reloading && tier >= 2 ? 290f : 200f);
-                    float closeIn = shortTether ? 235f : (me.weapon == Weapons.CHAIN_HOOK ? 280f : 360f);
-                    move = dist > closeIn ? dir : (dist < keepAway ? -dir * 0.72f : 0f);
+                    float keepAway = me.weapon == Weapons.CHAIN_HOOK ? 115f
+                            : (shortTether ? 140f : (reloading && tier >= 2 ? 245f : 185f));
+                    float closeIn = me.weapon == Weapons.FLAMETHROWER ? 250f
+                            : (shortTether ? 265f : 355f);
+                    move = dist > closeIn ? dir : (dist < keepAway ? -dir * 0.92f : 0f);
+                    if (!safeStep(me, arena, move)) {
+                        boolean meleeRush = Weapons.DEFS[foe.weapon].type == Weapons.MELEE
+                                && (foe.attacking || dist < 105f);
+                        if (meleeRush && move * dir < 0f && dist < 120f
+                                && me.onGround && jumpCooldown <= 0f && tier >= 2
+                                && !hasOverheadLedge(me, arena, dir)
+                                && !hazardDanger(me, arena, me.x + dir * 75f, 36f)) {
+                            move = dir;
+                            requestJump(me);
+                        } else {
+                            move = 0f;
+                        }
+                    }
                 }
-                if (!safeStep(me, arena, move)) move = 0f;
             }
             return;
         }
@@ -364,6 +377,19 @@ public final class Cpu {
                     foe.x, foe.y - 8f, 3f) >= 0f) return false;
         }
         return true;
+    }
+
+    private boolean hasOverheadLedge(Fighter me, Maps.Arena arena, float dir) {
+        float x0 = Math.min(me.x, me.x + dir * 85f);
+        float x1 = Math.max(me.x, me.x + dir * 85f);
+        float footY = me.y + Fighter.FEET;
+        for (int i = 0; i < arena.platforms.size(); i++) {
+            RectF r = arena.platforms.get(i).r;
+            if (r.right > x0 && r.left < x1 && r.top < footY - 30f && r.top > footY - 210f) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** No blind retreat/dash off a ledge. A supported floor must be ahead. */

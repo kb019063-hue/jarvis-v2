@@ -3740,4 +3740,182 @@ public class SmokeTest {
         game.draw(canvas);
     }
 
+    @Test
+    public void alternatingFistJabsDualArcKnockbackAndPaintSplatterWorkReliably() {
+        boot();
+        game.debugStartMatch(1, 0);
+        game.debugStartFight();
+        game.debugSuppressPickups();
+        Fighter p1 = game.debugFighter(0);
+        Fighter p2 = game.debugFighter(1);
+        float floorY = Maps.ALL[0].platforms.get(0).r.top - Fighter.FEET;
+
+        // 1. Both alternating left-jab (punchHand=1) and right-cross (punchHand=0) connect at 72px!
+        for (int w : new int[]{Weapons.FIST, Weapons.GAUNTLETS, Weapons.HOVER_BOOTS}) {
+            p1.reset(700f, floorY);
+            p2.reset(772f, floorY);
+            p1.spawnT = p2.spawnT = 0f;
+            p2.maxHealth = p2.health = 200f;
+            p1.giveWeapon(w);
+            p2.giveWeapon(Weapons.FIST);
+            p1.faceDirection(1);
+            p1.aimX = 1f;
+            p1.aimY = 0f;
+            p1.cooldown = 0f;
+            p1.startAttack();
+            for (int t = 0; t < 40; t++) {
+                p1.vx = 0f;
+                game.tick(1f / 60f);
+            }
+            assertTrue(Weapons.name(w) + " first punch (left jab) must hit at 72px", p2.health < 200f);
+
+            p1.x = 700f;
+            p1.y = floorY;
+            p1.vx = p1.vy = 0f;
+            p2.x = 772f;
+            p2.y = floorY;
+            p2.vx = p2.vy = 0f;
+            p2.iframes = 0f;
+            p2.hurtT = 0f;
+            p2.down = false;
+            float hpBeforeSecond = p2.health;
+            p1.cooldown = 0f;
+            p1.attacking = false;
+            p1.startAttack();
+            for (int t = 0; t < 40; t++) {
+                p1.vx = 0f;
+                game.tick(1f / 60f);
+            }
+            assertTrue(Weapons.name(w) + " second punch (right cross) must hit at 72px",
+                    p2.health < hpBeforeSecond);
+        }
+
+        // 2. Dual Sabers, Nunchucks, and Cyber Tonfa knock foes forward (+vx), never backward!
+        for (int w : new int[]{Weapons.DUAL_SABERS, Weapons.NUNCHUCKS, Weapons.TONFA}) {
+            p1.reset(700f, floorY);
+            p2.reset(752f, floorY);
+            p1.spawnT = p2.spawnT = 0f;
+            p1.giveWeapon(w);
+            p2.giveWeapon(Weapons.FIST);
+            p1.faceDirection(1);
+            p1.aimX = 1f;
+            p1.aimY = 0.25f;
+            p1.cooldown = 0f;
+            p1.startAttack();
+            float minFoeVx = 0f;
+            float maxFoeVx = 0f;
+            for (int t = 0; t < 25; t++) {
+                game.tick(1f / 60f);
+                minFoeVx = Math.min(minFoeVx, p2.vx);
+                maxFoeVx = Math.max(maxFoeVx, p2.vx);
+            }
+            assertTrue(Weapons.name(w) + " must push foe forward (+vx), not backward (" + minFoeVx + ")",
+                    maxFoeVx > 40f && minFoeVx >= -5f);
+        }
+
+        // 3. Paint Brush basic swing flings a short-range chromatic ink splatter droplet!
+        game.debugStartMatch(1, 0);
+        game.debugStartFight();
+        game.debugSuppressPickups();
+        p1 = game.debugFighter(0);
+        p1.reset(600f, floorY);
+        p1.spawnT = 0f;
+        p1.giveWeapon(Weapons.PAINT_BRUSH);
+        p1.faceDirection(1);
+        p1.aimX = 1f;
+        p1.aimY = 0f;
+        p1.cooldown = 0f;
+        p1.startAttack();
+        boolean spawnedInk = false;
+        for (int t = 0; t < 16; t++) {
+            game.tick(1f / 60f);
+            if (game.debugShotCount() > 0) {
+                spawnedInk = true;
+                break;
+            }
+        }
+        assertTrue("Paint Brush basic sweep flings an ink splatter droplet", spawnedInk);
+    }
+
+    @Test
+    public void bombSelfSafetyTetherReturnAndProjectileDeflectionRulesHold() {
+        boot();
+        game.debugStartMatch(1, 0);
+        game.debugStartFight();
+        game.debugSuppressPickups();
+        Fighter p1 = game.debugFighter(0);
+        Fighter p2 = game.debugFighter(1);
+        float floorY = Maps.ALL[0].platforms.get(0).r.top - Fighter.FEET;
+
+        // 1. Bomb & Cluster Bomb skill at close range deal zero self-damage to owner!
+        p1.reset(700f, floorY);
+        p2.reset(758f, floorY);
+        p1.spawnT = p2.spawnT = 0f;
+        p1.health = 100f;
+        p2.maxHealth = p2.health = 200f;
+        p1.giveWeapon(Weapons.BOMB);
+        p2.giveWeapon(Weapons.FIST);
+        p1.abilityT = 0f;
+        assertTrue(game.debugUseAbility(0, 1f, 0f));
+        step(45);
+        assertEquals("Bomb cluster skill must not self-damage thrower", 100f, p1.health, 0.01f);
+        assertTrue("Bomb cluster skill heavily damages close foe", p2.health < 150f);
+
+        // 2. Yo-Yo grazing floor reverses into returning=true instead of vanishing, and blade parry preserves owner!
+        game.debugStartMatch(1, 0);
+        game.debugStartFight();
+        game.debugSuppressPickups();
+        p1 = game.debugFighter(0);
+        p2 = game.debugFighter(1);
+        p1.reset(620f, floorY);
+        p2.reset(960f, floorY);
+        p1.spawnT = p2.spawnT = 0f;
+        Projectile yoyo = new Projectile(Weapons.YOYO, 0, 700f, floorY - 6f, 620f, 380f);
+        game.debugAddShot(yoyo);
+        step(4);
+        assertTrue("Yo-Yo grazing floor bounces onto return tether instead of dying",
+                !yoyo.dead && yoyo.returning && yoyo.owner == 0);
+
+        p2.reset(760f, floorY);
+        p2.giveWeapon(Weapons.SWORD);
+        p2.faceDirection(-1);
+        p2.triggerDownwardSlash();
+        game.tick(1f / 60f);
+        Projectile thrownBoom = new Projectile(Weapons.BOOMERANG, 0, p2.x - 32f, p2.y - 6f, 820f, 0f);
+        game.debugAddShot(thrownBoom);
+        game.tick(1f / 60f);
+        assertEquals("Parried Boomerang keeps original owner instead of hijacking tether",
+                0, thrownBoom.owner);
+        assertTrue("Parried Boomerang enters returning state", thrownBoom.returning);
+
+        // 3. Pyro Torch flames bypass sword deflection, and Ninja Scroll blink turns to hit close foe!
+        p2.reset(760f, floorY);
+        p2.health = 100f;
+        p2.iframes = 0f;
+        p2.giveWeapon(Weapons.SWORD);
+        p2.faceDirection(-1);
+        p2.triggerDownwardSlash();
+        Projectile flame = new Projectile(Weapons.FLAMETHROWER, 0, p2.x - 24f, p2.y - 6f, 700f, 0f);
+        game.debugAddShot(flame);
+        step(3);
+        assertFalse("Flame stream must not be reflected like a solid bullet", flame.deflected);
+        assertTrue("Flame stream ignites unshielded sword wielder", p2.health < 100f && p2.burnT > 0f);
+
+        game.debugStartMatch(1, 0);
+        game.debugStartFight();
+        game.debugSuppressPickups();
+        p1 = game.debugFighter(0);
+        p2 = game.debugFighter(1);
+        p1.reset(640f, floorY);
+        p2.reset(720f, floorY); // close rival within 80px!
+        p1.spawnT = p2.spawnT = 0f;
+        p2.health = 100f;
+        p1.giveWeapon(Weapons.SCROLL);
+        p1.abilityT = 0f;
+        assertTrue(game.debugUseAbility(0, 1f, 0f));
+        step(24);
+        assertTrue("Ninja Scroll Substitution Jutsu turns and hits close foe after blink",
+                p2.health < 100f);
+    }
+
 }

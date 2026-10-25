@@ -97,102 +97,102 @@ public final class Weapons {
      * readable wind-up. Balance of damage/reach is unchanged.
      */
     public static final Def[] DEFS = {
-            new Def("Fists", MELEE, 8f, 36f, 0.45f, 250f, 0xFFE8E8E8, 0, 0, -1, 0,
+            new Def("Fists", MELEE, 9.5f, 38f, 0.40f, 250f, 0xFFE8E8E8, 0, 0, -1, 0,
                     "Release: rushing power jab."),
             new Def("Sword", MELEE, 17f, 56f, 0.58f, 360f, 0xFFD8E4FF, 120, 0, -1, 0,
                     "Release: directional dash slash."),
-            new Def("Spear", MELEE, 14f, 88f, 0.70f, 320f, 0xFFC0E0D0, 320, 0, -1, 0,
+            new Def("Spear", MELEE, 15f, 88f, 0.66f, 320f, 0xFFC0E0D0, 320, 0, -1, 0,
                     "Release: long spear lunge."),
-            new Def("Dual Sabers", MELEE, 11f, 50f, 0.40f, 200f, 0xFFFFD9A0, 520, 0, -1, 0,
+            new Def("Dual Sabers", MELEE, 11.5f, 48f, 0.42f, 210f, 0xFFFFD9A0, 520, 0, -1, 0,
                     "Release: all-around saber spin."),
-            new Def("Kunai", THROW, 15f, 0f, 0.54f, 280f, 0xFFBFD8FF, 260, 900f, 3, 0,
-                    "Release: three-blade fan. 3 ammo."),
-            new Def("Hammer", MELEE, 27f, 50f, 1.05f, 760f, 0xFFE0B080, 700, 0, -1, 0,
+            new Def("Kunai", THROW, 17f, 0f, 0.44f, 280f, 0xFFBFD8FF, 260, 1220f, 6, 0,
+                    "Release: three-blade fan. 6 ammo."),
+            new Def("Hammer", MELEE, 27f, 52f, 1.00f, 760f, 0xFFE0B080, 700, 0, -1, 0,
                     "Release: heavy shockwave."),
-            new Def("Bow", RANGED, 19f, 0f, 0.78f, 300f, 0xFFB8E0A0, 460, 1250f, 4, 0,
-                    "Release: triple-arrow volley. 4 ammo."),
-            new Def("Wand", RANGED, 10f, 0f, 0.50f, 180f, 0xFFD9A0FF, 760, 560f, 6, 2,
-                    "Release: five seeking bolts. 6 ammo."),
-            new Def("Bomb", THROW, 34f, 0f, 1.25f, 820f, 0xFFE86B6B, 880, 720f, 2, 1,
+            new Def("Bow", RANGED, 20f, 0f, 0.62f, 300f, 0xFFB8E0A0, 460, 1300f, 6, 0,
+                    "Release: triple-arrow volley. 6 ammo."),
+            new Def("Wand", RANGED, 12.5f, 0f, 0.44f, 190f, 0xFFD9A0FF, 760, 640f, 7, 2,
+                    "Release: five seeking bolts. 7 ammo."),
+            new Def("Bomb", THROW, 33f, 0f, 1.12f, 760f, 0xFFE86B6B, 880, 820f, 2, 1,
                     "Release: bomb cluster. 2 ammo."),
-            new Def("Boomerang", THROW, 13f, 0f, 1.15f, 240f, 0xFFFFC46B, 960, 820f, 1, 3,
-                    "Release: twin returning blades."),
-            new Def("Pistol", RANGED, 9f, 0f, 0.36f, 150f, 0xFFCFCFCF, 1100, 1650f, 8, 0,
-                    "Release: three-bullet spread. 8 ammo."),
-            new Def("Energy Blade", MELEE, 18f, 66f, 0.60f, 440f, 0xFF7DF9FF, 1500, 0, -1, 0,
+            new Def("Boomerang", THROW, 16f, 0f, 0.78f, 260f, 0xFFFFC46B, 960, 920f, 3, 3,
+                    "Release: twin returning blades. 3 ammo."),
+            new Def("Pistol", RANGED, 10.5f, 0f, 0.35f, 150f, 0xFFCFCFCF, 1100, 1680f, 9, 0,
+                    "Release: three-bullet spread. 9 ammo."),
+            new Def("Energy Blade", MELEE, 18.5f, 68f, 0.60f, 440f, 0xFF7DF9FF, 1500, 0, -1, 0,
                     "Release: dash plus plasma wave."),
-            new Def("Katana", MELEE, 15f, 62f, 0.51f, 310f, 0xFFFF7A90, 220, 0, -1, 0,
+            new Def("Katana", MELEE, 15.5f, 62f, 0.52f, 310f, 0xFFFF7A90, 220, 0, -1, 0,
                     "Release: lightning iaido flash cut."),
-            new Def("Gauntlets", MELEE, 13f, 42f, 0.45f, 420f, 0xFFFFB347, 380, 0, -1, 0,
+            new Def("Gauntlets", MELEE, 13f, 42f, 0.43f, 420f, 0xFFFFB347, 380, 0, -1, 0,
                     "Release: leaping meteor slam."),
-            new Def("Blink Dagger", MELEE, 14f, 46f, 0.48f, 260f, 0xFF64DFDF, 620, 0, -1, 0,
+            new Def("Blink Dagger", MELEE, 14.5f, 48f, 0.48f, 270f, 0xFF64DFDF, 620, 0, -1, 0,
                     "Release: phase blink behind foe."),
-            new Def("Chain Hook", RANGED, 16f, 0f, 0.86f, 520f, 0xFF7AE582, 820, 1120f, 4, 4,
-                    "Release: harpoon yank pull. 4 ammo."),
-            new Def("Ice Staff", RANGED, 13f, 0f, 0.62f, 210f, 0xFF72EFDD, 1040, 920f, 5, 5,
-                    "Release: frost fan & chill nova. 5 ammo."),
-            new Def("Reaper Scythe", MELEE, 22f, 76f, 0.78f, 500f, 0xFFC77DFF, 1350, 0, -1, 0,
+            new Def("Chain Hook", RANGED, 20.5f, 0f, 0.56f, 520f, 0xFF7AE582, 820, 1260f, 5, 4,
+                    "Release: harpoon yank pull. 5 ammo."),
+            new Def("Ice Staff", RANGED, 17.5f, 0f, 0.46f, 220f, 0xFF72EFDD, 1040, 1160f, 6, 5,
+                    "Release: frost fan & chill nova. 6 ammo."),
+            new Def("Reaper Scythe", MELEE, 21f, 74f, 0.78f, 500f, 0xFFC77DFF, 1350, 0, -1, 0,
                     "Hits heal +3 HP. Release: soul reap."),
-            new Def("Hover Boots", MELEE, 13f, 48f, 0.48f, 380f, 0xFF4AD8FF, 420, 0, -1, 0,
+            new Def("Hover Boots", MELEE, 13.5f, 48f, 0.44f, 380f, 0xFF4AD8FF, 420, 0, -1, 0,
                     "Release: jet uppercut boost."),
-            new Def("Giant Shuriken", THROW, 17f, 0f, 0.68f, 310f, 0xFFA5F3FC, 580, 980f, 2, 7,
-                    "Release: twin cyclone stars. 2 ammo."),
-            new Def("Crossbow", RANGED, 21f, 0f, 0.86f, 410f, 0xFFFFB703, 740, 1700f, 3, 0,
-                    "Release: recoil twin piercer. 3 ammo."),
-            new Def("Battle Guitar", MELEE, 19f, 58f, 0.68f, 460f, 0xFFFF4DA6, 860, 0, -1, 0,
+            new Def("Giant Shuriken", THROW, 19.5f, 0f, 0.50f, 320f, 0xFFA5F3FC, 580, 1180f, 5, 7,
+                    "Release: twin cyclone stars. 5 ammo."),
+            new Def("Crossbow", RANGED, 22f, 0f, 0.68f, 410f, 0xFFFFB703, 740, 1700f, 4, 0,
+                    "Release: recoil twin piercer. 4 ammo."),
+            new Def("Battle Guitar", MELEE, 19f, 58f, 0.66f, 460f, 0xFFFF4DA6, 860, 0, -1, 0,
                     "Release: power-chord shockwave."),
-            new Def("Trident", MELEE, 16f, 84f, 0.64f, 390f, 0xFF38BDF8, 1080, 0, -1, 0,
+            new Def("Trident", MELEE, 17f, 84f, 0.62f, 390f, 0xFF38BDF8, 1080, 0, -1, 0,
                     "Release: tidal lunge & hydro fan."),
-            new Def("Portal Gun", RANGED, 12f, 0f, 0.52f, 260f, 0xFFFF8C42, 1420, 920f, 5, 6,
-                    "Warps foes. Release: rift blink. 5 ammo."),
-            new Def("Laser Gun", RANGED, 14f, 0f, 0.50f, 220f, 0xFFFF3864, 1280, 1950f, 6, 8,
-                    "Piercing beam. Release: tri-beam. 6 ammo."),
+            new Def("Portal Gun", RANGED, 18f, 0f, 0.44f, 260f, 0xFFFF8C42, 1420, 1200f, 7, 6,
+                    "Warps foes. Release: rift blink. 7 ammo."),
+            new Def("Laser Gun", RANGED, 16.5f, 0f, 0.46f, 230f, 0xFFFF3864, 1280, 1950f, 7, 8,
+                    "Piercing beam. Release: tri-beam. 7 ammo."),
             new Def("Flail", MELEE, 21f, 68f, 0.76f, 560f, 0xFFFF9F1C, 660, 0, -1, 0,
                     "Spiked chain. Release: 360 maul."),
-            new Def("Razor Cards", THROW, 12f, 0f, 0.42f, 210f, 0xFFF72585, 500, 1320f, 5, 0,
-                    "Spinning deck. Release: 5-card fan. 5 ammo."),
+            new Def("Razor Cards", THROW, 14.5f, 0f, 0.38f, 215f, 0xFFF72585, 500, 1400f, 7, 0,
+                    "Spinning deck. Release: 5-card fan. 7 ammo."),
             new Def("War Pickaxe", MELEE, 20f, 60f, 0.72f, 520f, 0xFF4CC9F0, 560, 0, -1, 0,
                     "Guard-breaker. Release: quake slam."),
-            new Def("Battle Parasol", MELEE, 14f, 58f, 0.52f, 350f, 0xFFFF70A6, 780, 0, -1, 0,
+            new Def("Battle Parasol", MELEE, 14.5f, 58f, 0.52f, 350f, 0xFFFF70A6, 780, 0, -1, 0,
                     "Air-glide canopy. Release: gust vault."),
-            new Def("Void Scepter", RANGED, 15f, 0f, 0.68f, 340f, 0xFFB5179E, 1460, 760f, 4, 9,
-                    "Gravity orb. Release: singularity. 4 ammo."),
-            new Def("Nunchucks", MELEE, 11f, 46f, 0.38f, 220f, 0xFFFFB703, 440, 0f, -1, 0,
+            new Def("Void Scepter", RANGED, 19.5f, 0f, 0.50f, 340f, 0xFFB5179E, 1460, 920f, 6, 9,
+                    "Gravity orb. Release: singularity. 6 ammo."),
+            new Def("Nunchucks", MELEE, 11f, 44f, 0.40f, 220f, 0xFFFFB703, 440, 0f, -1, 0,
                     "Rapid twin batons. Release: dragon flurry."),
-            new Def("Yo-Yo", THROW, 14f, 0f, 0.56f, 240f, 0xFFFF2E63, 540, 860f, 3, 10,
-                    "Tethered trick blade. Release: twin orbit. 3 ammo."),
-            new Def("Paint Brush", MELEE, 15f, 58f, 0.54f, 310f, 0xFF00F5D4, 680, 780f, -1, 11,
+            new Def("Yo-Yo", THROW, 13.5f, 0f, 0.62f, 240f, 0xFFFF2E63, 540, 920f, 4, 10,
+                    "Tethered trick blade. Release: twin orbit. 4 ammo."),
+            new Def("Paint Brush", MELEE, 14.5f, 58f, 0.54f, 310f, 0xFF00F5D4, 680, 840f, -1, 11,
                     "Ink splatter sweeps. Release: chromatic wave."),
             new Def("Chainsaw", MELEE, 12f, 52f, 0.42f, 270f, 0xFFFF6B35, 840, 0f, -1, 0,
                     "Shield-shred teeth. Release: rev-dash."),
-            new Def("Sniper Rifle", RANGED, 22f, 0f, 0.88f, 460f, 0xFF38BDF8, 1160, 1520f, 3, 12,
-                    "Laser-sight rail shot. Release: recoil vault. 3 ammo."),
-            new Def("Titan Gauntlet", MELEE, 19f, 46f, 0.64f, 480f, 0xFFFFD166, 1480, 0f, -1, 0,
+            new Def("Sniper Rifle", RANGED, 25f, 0f, 0.74f, 460f, 0xFF38BDF8, 1160, 1780f, 4, 12,
+                    "Laser-sight rail shot. Release: recoil vault. 4 ammo."),
+            new Def("Titan Gauntlet", MELEE, 19.5f, 56f, 0.63f, 540f, 0xFFFFD166, 1480, 0f, -1, 0,
                     "Six-gem cosmic fist. Release: infinity nova."),
-            new Def("Engi Wrench", MELEE, 14f, 50f, 0.52f, 320f, 0xFF94A3B8, 480, 920f, -1, 0,
+            new Def("Engi Wrench", MELEE, 14.5f, 50f, 0.52f, 320f, 0xFF94A3B8, 480, 920f, -1, 0,
                     "Heavy pipe wrench. Release: deploy auto-turret."),
-            new Def("Pyro Torch", RANGED, 8f, 0f, 0.36f, 155f, 0xFFFF6B35, 720, 650f, 6, 14,
-                    "Ignites targets. Release: dragon breath. 6 ammo."),
-            new Def("Chakram Rings", THROW, 13f, 0f, 0.56f, 230f, 0xFF00F5D4, 920, 880f, 3, 15,
-                    "3-bounce ricochet disc. Release: prism fan. 3 ammo."),
-            new Def("Ninja Scroll", RANGED, 16f, 0f, 0.70f, 320f, 0xFFFDE047, 1060, 840f, 3, 16,
-                    "Talisman seals. Release: substitution blink. 3 ammo."),
-            new Def("Spell Grimoire", RANGED, 15f, 0f, 0.66f, 300f, 0xFFA855F7, 1320, 780f, 4, 17,
-                    "Fire/Frost/Volt cycle. Release: tri-cast. 4 ammo."),
-            new Def("Plasma Glaive", MELEE, 17f, 64f, 0.58f, 410f, 0xFFFF2E93, 1490, 0f, -1, 0,
+            new Def("Pyro Torch", RANGED, 9.5f, 0f, 0.34f, 165f, 0xFFFF6B35, 720, 760f, 10, 14,
+                    "Ignites targets. Release: dragon breath. 10 ammo."),
+            new Def("Chakram Rings", THROW, 16.5f, 0f, 0.46f, 240f, 0xFF00F5D4, 920, 1080f, 5, 15,
+                    "3-bounce ricochet disc. Release: prism fan. 5 ammo."),
+            new Def("Ninja Scroll", RANGED, 18.5f, 0f, 0.46f, 320f, 0xFFFDE047, 1060, 1160f, 6, 16,
+                    "Talisman seals. Release: substitution blink. 6 ammo."),
+            new Def("Spell Grimoire", RANGED, 17.5f, 0f, 0.50f, 310f, 0xFFA855F7, 1320, 980f, 6, 17,
+                    "Fire/Frost/Volt cycle. Release: tri-cast. 6 ammo."),
+            new Def("Plasma Glaive", MELEE, 18f, 66f, 0.59f, 420f, 0xFFFF2E93, 1490, 0f, -1, 0,
                     "Twin-emitter plasma staff. Release: vortex dash."),
-            new Def("Cyber Tonfa", MELEE, 12f, 46f, 0.42f, 280f, 0xFF38BDF8, 400, 0f, -1, 0,
+            new Def("Cyber Tonfa", MELEE, 11f, 42f, 0.42f, 260f, 0xFF38BDF8, 400, 0f, -1, 0,
                     "Dual guard batons. Release: counter blitz."),
-            new Def("Alchemist Flask", THROW, 15f, 0f, 0.66f, 280f, 0xFF4ADE80, 640, 780f, 3, 18,
-                    "Splash brew flask. Release: elixir + 3 flasks. 3 ammo."),
-            new Def("Thunder Bell", MELEE, 18f, 56f, 0.68f, 450f, 0xFFFBBF24, 800, 0f, -1, 0,
+            new Def("Alchemist Flask", THROW, 17.5f, 0f, 0.52f, 290f, 0xFF4ADE80, 640, 960f, 5, 18,
+                    "Splash brew flask. Release: elixir + 3 flasks. 5 ammo."),
+            new Def("Thunder Bell", MELEE, 18.5f, 56f, 0.66f, 450f, 0xFFFBBF24, 800, 0f, -1, 0,
                     "Resonance temple bell. Release: sonic gong."),
-            new Def("Rocket Launcher", RANGED, 26f, 0f, 1.05f, 680f, 0xFFFB7185, 1220, 860f, 2, 19,
-                    "HE warhead tube. Release: salvo rocket-jump. 2 ammo."),
-            new Def("Plasma Whip", MELEE, 16f, 90f, 0.62f, 340f, 0xFFF472B6, 1380, 0f, -1, 0,
+            new Def("Rocket Launcher", RANGED, 28f, 0f, 0.76f, 680f, 0xFFFB7185, 1220, 1060f, 3, 19,
+                    "HE warhead tube. Release: salvo rocket-jump. 3 ammo."),
+            new Def("Plasma Whip", MELEE, 17f, 90f, 0.60f, 350f, 0xFFF472B6, 1380, 0f, -1, 0,
                     "Long-reach energy lash. Release: snare crack."),
-            new Def("Astral Staff", RANGED, 16f, 0f, 0.68f, 350f, 0xFFFB923C, 1470, 840f, 4, 20,
-                    "Solar meteor staff. Release: starfall barrage. 4 ammo."),
+            new Def("Astral Staff", RANGED, 19.5f, 0f, 0.56f, 360f, 0xFFFB923C, 1470, 980f, 5, 20,
+                    "Solar meteor staff. Release: starfall barrage. 5 ammo."),
     };
 
     public static final int COUNT = DEFS.length;
@@ -209,29 +209,29 @@ public final class Weapons {
      */
     public static float reloadTime(int weapon) {
         switch (weapon) {
-            case KUNAI: return 2.0f;
-            case BOW: return 2.4f;
-            case WAND: return 2.6f;
-            case BOMB: return 3.0f;
-            case BOOMERANG: return 1.6f;
-            case PISTOL: return 2.2f;
-            case CHAIN_HOOK: return 2.1f;
-            case ICE_STAFF: return 2.3f;
-            case SHURIKEN: return 1.9f;
-            case CROSSBOW: return 2.4f;
-            case PORTAL_GUN: return 2.1f;
-            case LASER_GUN: return 2.0f;
-            case CARDS: return 1.7f;
-            case SCEPTER: return 2.3f;
-            case YOYO: return 1.5f;
-            case SNIPER: return 2.2f;
-            case FLAMETHROWER: return 1.6f;
-            case LIGHT_WHEELS: return 1.5f;
-            case SCROLL: return 1.75f;
-            case GRIMOIRE: return 1.85f;
-            case POTION: return 1.80f;
-            case ROCKET: return 2.50f;
-            case METEOR_STAFF: return 2.00f;
+            case KUNAI: return 1.45f;
+            case BOW: return 1.55f;
+            case WAND: return 1.50f;
+            case BOMB: return 1.95f;
+            case BOOMERANG: return 1.40f;
+            case PISTOL: return 1.45f;
+            case CHAIN_HOOK: return 1.45f;
+            case ICE_STAFF: return 1.55f;
+            case SHURIKEN: return 1.45f;
+            case CROSSBOW: return 1.60f;
+            case PORTAL_GUN: return 1.45f;
+            case LASER_GUN: return 1.50f;
+            case CARDS: return 1.35f;
+            case SCEPTER: return 1.55f;
+            case YOYO: return 1.35f;
+            case SNIPER: return 1.70f;
+            case FLAMETHROWER: return 1.40f;
+            case LIGHT_WHEELS: return 1.40f;
+            case SCROLL: return 1.45f;
+            case GRIMOIRE: return 1.50f;
+            case POTION: return 1.50f;
+            case ROCKET: return 1.85f;
+            case METEOR_STAFF: return 1.60f;
             default: return 0f;
         }
     }
