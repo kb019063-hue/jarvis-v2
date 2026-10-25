@@ -135,6 +135,20 @@ public final class Game {
     private static final int A_HAIR_BASE = 400;
     private static final int A_P2_WEAPON_BASE = 500;
     private static final int A_P2_WEAPON_EQUIP = 550;
+    static final int A_TROPHIES_TOGGLE = 600;
+    static final int A_CLAIM_DAILY = 601;
+    static final int A_TROPHIES_CLOSE = 602;
+    static final int A_MAP_EDITOR_TOGGLE = 610;
+    static final int A_MAP_CUSTOM = 611;
+    static final int A_ED_THEME = 612;
+    static final int A_ED_CLEAR = 613;
+    static final int A_PLAY_CUSTOM = 614;
+    static final int A_CLAIM_ACH_BASE = 620;
+    static final int A_ED_TOOL_BASE = 630;
+
+    private static final String[] EDITOR_TOOL_NAMES = {
+            "LEDGE", "BLOCK", "PAD", "BARREL", "LAVA", "SPIKES", "ERASE"
+    };
 
     static final int MOD_STANDARD = 0;
     static final int MOD_GIANT_GEAR = 1;
@@ -341,6 +355,16 @@ public final class Game {
     private float orbSpawnTimer = 9.5f;
     private final float[] padPulse = new float[4];
 
+    // Custom Map Editor & Progression UI state
+    private final Maps.Arena customArena = Maps.createCustomArena();
+    private boolean useCustomArena;
+    private boolean mapEditorOpen;
+    private int editorTool;
+    private final RectF editorCanvasRect = new RectF();
+    private boolean trophiesOpen;
+    private int resultXp;
+    private boolean leveledUpBanner;
+
     public Game(Context ctx, Host host) {
         this.ctx = ctx;
         this.host = host;
@@ -351,6 +375,9 @@ public final class Game {
             powerOrbs[i] = new PowerOrb();
         }
         profile = new Profile(ctx);
+        if (profile.customMapData != null && !profile.customMapData.isEmpty()) {
+            Maps.deserializeCustom(customArena, profile.customMapData);
+        }
         arena = Maps.ALL[0];
         arenaIndex = 0;
         fighters[0] = new Fighter(0, "YOU", 480, 520, false);
@@ -455,6 +482,16 @@ public final class Game {
             }
         }
 
+        if (screen == S_MAPS && mapEditorOpen) {
+            if (handleMenuTap(x, y)) {
+                return;
+            }
+            if (editorCanvasRect.contains(x, y)) {
+                handleEditorCanvasTap(x, y);
+            }
+            return;
+        }
+
         if (screen == S_RESULT) {
             handleMenuTap(x, y);
             return;
@@ -523,14 +560,15 @@ public final class Game {
         stickB.release();
     }
 
-    private void handleMenuTap(float x, float y) {
+    private boolean handleMenuTap(float x, float y) {
         for (int i = uiBtnCount - 1; i >= 0; i--) {
             Btn b = uiBtns.get(i);
             if (b.r.contains(x, y)) {
                 act(b.action);
-                return;
+                return true;
             }
         }
+        return false;
     }
 
     private void act(int action) {
@@ -550,7 +588,23 @@ public final class Game {
                 // match, so the player can still see and change the loadout.
                 arenaIndex = idx;
                 arenaRandom = false;
+                useCustomArena = false;
             }
+            return;
+        }
+        if (action >= A_CLAIM_ACH_BASE && action < A_CLAIM_ACH_BASE + Profile.ACH_COUNT) {
+            int achIdx = action - A_CLAIM_ACH_BASE;
+            int gain = profile.claimAchievement(achIdx);
+            if (gain > 0) {
+                sfx(SoundFx.PICKUP);
+                host.vibrate(20);
+                announce(Profile.ACH_TITLES[achIdx] + " +" + gain + " coins");
+            }
+            return;
+        }
+        if (action >= A_ED_TOOL_BASE && action < A_ED_TOOL_BASE + EDITOR_TOOL_NAMES.length) {
+            editorTool = action - A_ED_TOOL_BASE;
+            announce(EDITOR_TOOL_NAMES[editorTool]);
             return;
         }
         if (action >= A_WEAPON_BASE && action < A_WEAPON_BASE + Weapons.COUNT) {
@@ -649,18 +703,69 @@ public final class Game {
                 break;
             case A_MAP_PREV:
                 arenaRandom = false;
+                useCustomArena = false;
                 arenaIndex = (arenaIndex - 1 + Maps.ALL.length) % Maps.ALL.length;
                 announce(Maps.ALL[arenaIndex].name);
                 break;
             case A_MAP_NEXT:
                 arenaRandom = false;
+                useCustomArena = false;
                 arenaIndex = (arenaIndex + 1) % Maps.ALL.length;
                 announce(Maps.ALL[arenaIndex].name);
                 break;
             case A_MAP_RANDOM:
                 arenaRandom = !arenaRandom;
-                announce(arenaRandom ? "Random arena" : Maps.ALL[arenaIndex].name);
+                if (arenaRandom) {
+                    useCustomArena = false;
+                }
+                announce(arenaRandom ? "Random arena"
+                        : (useCustomArena ? customArena.name : Maps.ALL[arenaIndex].name));
                 break;
+            case A_MAP_CUSTOM:
+                useCustomArena = !useCustomArena;
+                if (useCustomArena) {
+                    arenaRandom = false;
+                }
+                announce(useCustomArena ? "Custom Stage" : Maps.ALL[arenaIndex].name);
+                break;
+            case A_MAP_EDITOR_TOGGLE:
+                mapEditorOpen = !mapEditorOpen;
+                if (mapEditorOpen) {
+                    useCustomArena = true;
+                    arenaRandom = false;
+                }
+                break;
+            case A_ED_THEME:
+                Maps.applyTheme(customArena, customArena.themeIdx + 1);
+                saveCustomArenaToProfile();
+                announce("Theme " + Maps.THEME_NAMES[customArena.themeIdx]);
+                break;
+            case A_ED_CLEAR:
+                Maps.resetCustomArena(customArena, true);
+                saveCustomArenaToProfile();
+                announce("Cleared to base floor");
+                break;
+            case A_PLAY_CUSTOM:
+                mapEditorOpen = false;
+                useCustomArena = true;
+                arenaRandom = false;
+                resetMatch(pendingMode, arenaIndex, true);
+                break;
+            case A_TROPHIES_TOGGLE:
+                trophiesOpen = !trophiesOpen;
+                break;
+            case A_TROPHIES_CLOSE:
+                trophiesOpen = false;
+                break;
+            case A_CLAIM_DAILY: {
+                int gain = profile.claimDaily(currentEpochDay());
+                if (gain > 0) {
+                    sfx(SoundFx.PICKUP);
+                    host.vibrate(20);
+                    announce("Daily chest +" + gain + " coins");
+                }
+                break;
+            }
             case A_P1_SKIN_NEXT:
                 profile.skinColor = nextSkinColor(profile.skinColor);
                 fighters[0].color = profile.skinColor;
@@ -762,6 +867,8 @@ public final class Game {
             case A_BACK:
                 p1WeaponsOpen = false;
                 p2WeaponsOpen = false;
+                mapEditorOpen = false;
+                trophiesOpen = false;
                 if (screen == S_MAPS && mapsFromLoadout) {
                     // came here from the weapon picker: go back to it rather
                     // than throwing the player out of their setup
@@ -843,6 +950,17 @@ public final class Game {
                 profile.bestStreak = 0;
                 profile.bestWave = 0;
                 profile.bossClears = 0;
+                profile.xp = 0;
+                profile.totalShieldBreaks = 0;
+                profile.maxComboEver = 0;
+                profile.customMapsSaved = 0;
+                profile.achUnlocked = 0;
+                profile.achClaimed = 0;
+                profile.lastDailyDay = -1L;
+                profile.dailyStreak = 0;
+                profile.customMapData = "";
+                Maps.resetCustomArena(customArena, false);
+                useCustomArena = false;
                 profile.starter = 0;
                 p1RandomWeapon = false;
                 p2WeaponChoice = -1;
@@ -877,12 +995,19 @@ public final class Game {
             releaseControls();
             return true;
         }
+        if (screen == S_TITLE && trophiesOpen) {
+            trophiesOpen = false;
+            uiBtnCount = 0;
+            return true;
+        }
         if (screen != S_TITLE) {
             screen = S_TITLE;
             confirmReset = false;
             mapsFromLoadout = false;
             p1WeaponsOpen = false;
             p2WeaponsOpen = false;
+            mapEditorOpen = false;
+            trophiesOpen = false;
             // Back is a screen transition too: do not leave the old menu's
             // buttons tappable until the next draw rebuilds the title hitboxes.
             uiBtnCount = 0;
@@ -1023,7 +1148,8 @@ public final class Game {
         p1ComboTimer = 0f;
         newRecordBanner = false;
         arenaIndex = Math.max(0, Math.min(Maps.ALL.length - 1, map));
-        arena = isFootball() ? Maps.FOOTBALL : Maps.ALL[arenaIndex];
+        arena = isFootball() ? Maps.FOOTBALL
+                : (useCustomArena && !arenaRandom ? customArena : Maps.ALL[arenaIndex]);
         float ax = Maps.safeSpawnX(arena, arena.spawnAx, arena.spawnAy + Fighter.FEET);
         float bx = Maps.safeSpawnX(arena, arena.spawnBx, arena.spawnBy + Fighter.FEET);
         fighters[0].reset(ax, arena.spawnAy);
@@ -3029,8 +3155,12 @@ public final class Game {
         resultTitle = "DRAW";
         resultCoins = 25;
         resultStreakBonus = 0;
+        resultXp = 25;
         resultSub = (isFootball() ? "Goals " : "Rounds ") + roundWinsA + " - " + roundWinsB
                 + "  ·  " + arena.name;
+        profile.totalShieldBreaks += matchShieldsBroken;
+        profile.maxComboEver = Math.max(profile.maxComboEver, matchMaxCombo);
+        leveledUpBanner = profile.addXp(resultXp);
         profile.addCoins(resultCoins);
         profile.save();
         host.vibrate(20);
@@ -3210,6 +3340,12 @@ public final class Game {
         } else {
             resultSub = (isFootball() ? "Goals " : "Rounds ") + roundWinsA + " - " + roundWinsB + "  ·  " + arena.name;
         }
+        profile.totalShieldBreaks += matchShieldsBroken;
+        profile.maxComboEver = Math.max(profile.maxComboEver, matchMaxCombo);
+        resultXp = won
+                ? (mode == M_BOSS ? 85 : 48 + Math.min(28, matchMaxCombo * 4))
+                : (mode == M_SURVIVAL ? 16 + Math.max(0, wave - 1) * 12 : 20);
+        leveledUpBanner = profile.addXp(resultXp);
         profile.addCoins(resultCoins);
         profile.save();
         host.vibrate(won ? 40 : 20);
@@ -4059,6 +4195,9 @@ public final class Game {
         float iconS = wide ? 38f : 34f;
         menuIcon(g, 22, iconY, iconS, profile.sound ? ICON_SPEAKER_ON : ICON_SPEAKER_OFF,
                 0xFFFFFFFF, A_SOUND);
+        if (wide) {
+            drawRankPill(g, 22f + iconS + 10f, iconY, 156f, iconS);
+        }
         drawCoinPill(g, wide ? 128f : 108f, wide ? 38f : 34f);
 
         // ---- primary modes: the three the original puts front and centre ----
@@ -4090,9 +4229,19 @@ public final class Game {
         // ascender: at 540 units wide the old 58 was inside the text.
         float by = viewH - (wide ? 66f : 74f);
         float bs = wide ? 46f : 42f;
-        menuIcon(g, wide ? 28f : 20f, by, bs, ICON_GEAR, 0xFFB9C2D6, A_SETTINGS);
-        menuIcon(g, (wide ? 28f : 20f) + bs + 8f, by, bs, ICON_PERSON, 0xFFFFC46B, A_STYLE);
-        menuIcon(g, (wide ? 28f : 20f) + (bs + 8f) * 2f, by, bs, ICON_QUESTION, 0xFFB9C2D6, A_HOW);
+        float bx0 = wide ? 28f : 20f;
+        menuIcon(g, bx0, by, bs, ICON_GEAR, 0xFFB9C2D6, A_SETTINGS);
+        menuIcon(g, bx0 + bs + 8f, by, bs, ICON_PERSON, 0xFFFFC46B, A_STYLE);
+        menuIcon(g, bx0 + (bs + 8f) * 2f, by, bs, ICON_QUESTION, 0xFFB9C2D6, A_HOW);
+        float trophyX = bx0 + (bs + 8f) * 3f;
+        menuIcon(g, trophyX, by, bs, ICON_TROPHY, 0xFFFFD166, A_TROPHIES_TOGGLE);
+        int readyBounties = profile.claimableBounties(currentEpochDay());
+        if (readyBounties > 0) {
+            g.circle(trophyX + bs - 5f, by + 6f, 7f, 0xFFFF2E63);
+            g.size(9.5f);
+            g.textCenter(String.valueOf(Math.min(9, readyBounties)),
+                    trophyX + bs - 5f, by + 9.5f, 0xFFFFFFFF);
+        }
 
         float shopW = Math.min(wide ? 220f : 186f, viewW * 0.42f);
         float shopX = viewW - (wide ? 28f : 20f) - shopW;
@@ -4104,8 +4253,113 @@ public final class Game {
         addBtn(shopX, by, shopW, bs, A_ARSENAL);
 
         g.size(11);
-        g.text("Duels, survival and football  \u00b7  offline", 30, viewH - 12, 0x66FFFFFF);
+        g.text("Lv." + profile.level() + " " + Profile.rankTitle(profile.level())
+                + "  \u00b7  Duels, survival, football & map editor", 30, viewH - 12, 0x66FFFFFF);
+        if (trophiesOpen) {
+            drawTrophiesModal(g);
+        }
         c.restore();
+    }
+
+    private long currentEpochDay() {
+        return System.currentTimeMillis() / 86_400_000L;
+    }
+
+    private void drawRankPill(Painter g, float x, float y, float w, float h) {
+        int lvl = profile.level();
+        float prog = profile.levelProgress();
+        g.rrect(x, y, w, h, h * 0.5f, 0x4D000000);
+        g.rrectStroke(x, y, w, h, h * 0.5f, 1.3f, 0x667D8BFF);
+        g.size(11.5f);
+        g.text("LV." + lvl + " " + Profile.rankTitle(lvl), x + 13f, y + h * 0.46f, 0xFFEAF2FF);
+        float bx = x + 13f;
+        float bw = w - 26f;
+        float by = y + h * 0.66f;
+        g.rrect(bx, by, bw, 5.5f, 3f, 0x44FFFFFF);
+        if (prog > 0.01f) {
+            g.rrect(bx, by, Math.max(6f, bw * prog), 5.5f, 3f, 0xFF51E5FF);
+        }
+    }
+
+    private void drawTrophiesModal(Painter g) {
+        uiBtnCount = 0;
+        g.rect(0, 0, viewW, viewH, 0xCC060912);
+        float mw = Math.min(680f, viewW - 32f);
+        float mh = 472f;
+        float mx = (viewW - mw) * 0.5f;
+        float my = (viewH - mh) * 0.5f;
+        g.rrect(mx, my, mw, mh, 16f, 0xFF121A2B);
+        g.rrectStroke(mx, my, mw, mh, 16f, 2f, 0x88FFD166);
+
+        int lvl = profile.level();
+        g.size(20f);
+        g.textShadow("TROPHIES & DAILY", mx + 18f, my + 32f, 0xFFFFFFFF, 1.5f);
+        g.size(11.5f);
+        int xpInLvl = profile.xp % Profile.XP_PER_LEVEL;
+        g.text("Lv." + lvl + " " + Profile.rankTitle(lvl) + "  \u00b7  "
+                + xpInLvl + "/" + Profile.XP_PER_LEVEL + " XP",
+                mx + 18f, my + 48f, 0xAA9ED0FF);
+        btn(g, mx + mw - 92f, my + 12f, 76f, 34f, "CLOSE", A_TROPHIES_CLOSE, 0xFF8A93A8);
+
+        // Daily Login Reward Chest banner
+        long today = currentEpochDay();
+        boolean canDaily = profile.canClaimDaily(today);
+        int dailyAmt = profile.nextDailyReward(today);
+        float dy = my + 58f;
+        g.rrect(mx + 14f, dy, mw - 28f, 48f, 11f, canDaily ? 0x33FFD166 : 0x55080D18);
+        g.rrectStroke(mx + 14f, dy, mw - 28f, 48f, 11f, 1.5f,
+                canDaily ? 0xCCFFD166 : 0x33FFFFFF);
+        g.size(13.5f);
+        int shownDay = canDaily
+                ? ((profile.lastDailyDay >= 0 && today == profile.lastDailyDay + 1L)
+                ? Math.min(7, profile.dailyStreak + 1) : 1)
+                : Math.max(1, profile.dailyStreak);
+        g.text("DAILY CHEST  \u00b7  DAY " + shownDay, mx + 28f, dy + 22f, 0xFFFFE38A);
+        g.size(10.5f);
+        g.text(canDaily ? "Tap CLAIM to collect today's login bonus!"
+                : "Claimed today \u2713  Come back tomorrow for streak bonus",
+                mx + 28f, dy + 39f, 0xAADCE6FF);
+        if (canDaily) {
+            btn(g, mx + mw - 146f, dy + 7f, 120f, 34f,
+                    "CLAIM +" + dailyAmt, A_CLAIM_DAILY, 0xFF4CC35A);
+        }
+
+        // 8 Achievement Cards (2 cols x 4 rows)
+        float gx0 = mx + 14f;
+        float gy0 = my + 116f;
+        float gapX = 10f;
+        float gapY = 8f;
+        float cw = (mw - 28f - gapX) * 0.5f;
+        float ch = (mh - 128f - gapY * 3f) / 4f;
+        for (int i = 0; i < Profile.ACH_COUNT; i++) {
+            int col = i % 2;
+            int row = i / 2;
+            float cx = gx0 + col * (cw + gapX);
+            float cy = gy0 + row * (ch + gapY);
+            boolean unlocked = profile.isAchievementUnlocked(i);
+            boolean claimed = profile.isAchievementClaimed(i);
+            int bg = claimed ? 0x33284B36 : (unlocked ? 0x33FFD166 : 0x66080D18);
+            int brd = claimed ? 0x775EE89A : (unlocked ? 0xCCFFD166 : 0x2EFFFFFF);
+            g.rrect(cx, cy, cw, ch, 10f, bg);
+            g.rrectStroke(cx, cy, cw, ch, 10f, 1.4f, brd);
+
+            g.size(13f);
+            g.text(Profile.ACH_TITLES[i], cx + 12f, cy + 22f,
+                    unlocked ? 0xFFFFFFFF : 0xAAABB8CC);
+            g.size(10.5f);
+            g.text(Profile.ACH_DESCS[i], cx + 12f, cy + 40f, 0x99DCE6FF);
+            g.size(10.5f);
+            if (claimed) {
+                g.text("CLAIMED \u2713", cx + 12f, cy + ch - 11f, 0xFF5EE89A);
+            } else {
+                g.circle(cx + 17f, cy + ch - 15f, 4.5f, 0xFFFFC46B);
+                g.text("+" + Profile.ACH_REWARDS[i] + " coins", cx + 25f, cy + ch - 11f, 0xFFFFC46B);
+                if (unlocked) {
+                    btn(g, cx + cw - 82f, cy + ch - 34f, 72f, 26f,
+                            "CLAIM", A_CLAIM_ACH_BASE + i, 0xFF4CC35A);
+                }
+            }
+        }
     }
 
     /** The logo plate and its ribbon, centred at the top of the menu screens. */
@@ -4173,6 +4427,7 @@ public final class Game {
     private static final int ICON_SPEAKER_OFF = 7;
     private static final int ICON_CHECK = 8;
     private static final int ICON_LOCK = 9;
+    private static final int ICON_TROPHY = 10;
 
     /** A square icon button with a rounded background and a glyph. */
     private void menuIcon(Painter g, float x, float y, float size, int glyph, int tint, int action) {
@@ -4202,6 +4457,13 @@ public final class Game {
                 g.rect(cx - s * 0.28f, cy + s * 0.20f, s * 0.56f, s * 0.28f, c);
                 g.circle(cx - s * 0.20f, cy - s * 0.12f, s * 0.14f, 0xFF1B2A4A);
                 g.circle(cx + s * 0.20f, cy - s * 0.12f, s * 0.14f, 0xFF1B2A4A);
+                break;
+            case ICON_TROPHY:
+                g.rrect(cx - s * 0.42f, cy - s * 0.52f, s * 0.84f, s * 0.56f, s * 0.18f, c);
+                g.stroke(cx - s * 0.56f, cy - s * 0.40f, cx - s * 0.36f, cy - s * 0.16f, 2.4f, c);
+                g.stroke(cx + s * 0.56f, cy - s * 0.40f, cx + s * 0.36f, cy - s * 0.16f, 2.4f, c);
+                g.rect(cx - s * 0.12f, cy + s * 0.02f, s * 0.24f, s * 0.32f, c);
+                g.rrect(cx - s * 0.38f, cy + s * 0.32f, s * 0.76f, s * 0.18f, s * 0.08f, c);
                 break;
             case ICON_GEAR:
                 for (int i = 0; i < 6; i++) {
@@ -4319,16 +4581,31 @@ public final class Game {
         Canvas c = g.c;
         c.save();
         c.scale(scale, scale);
+        if (mapEditorOpen) {
+            drawMapEditor(g);
+            c.restore();
+            return;
+        }
         float coinX = viewW - 34f - 96f - 12f - 128f;
         header(g, modeTitle(pendingMode), coinX - 14f);
         drawCoinPillAt(g, coinX, 32f, 128f, 40f);
         g.size(14);
-        g.text("Choose an arena", 42, 96, 0x99FFFFFF);
+        g.text("Choose an arena", 42, 99, 0x99FFFFFF);
+
+        // Quick Custom Stage selector + Map Editor launcher in header subtitle band (y=78..110)
+        boolean wide = viewW >= 900f;
+        float edBtnW = 122f;
+        float custBtnW = 108f;
+        float edRight = viewW - 40f - (wide ? Math.min(230f, viewW * 0.24f) + 20f : 0f);
+        drawLobbyChip(g, edRight - edBtnW - 8f - custBtnW, 78f, custBtnW, 30f,
+                useCustomArena ? "CUSTOM \u2713" : "CUSTOM", A_MAP_CUSTOM,
+                useCustomArena ? 0xFF5EE89A : 0xFF6C7A96, useCustomArena);
+        drawLobbyChip(g, edRight - edBtnW, 78f, edBtnW, 30f,
+                "MAP EDITOR", A_MAP_EDITOR_TOGGLE, 0xFFFF9F1C, false);
 
         // Right-hand column: what the player is taking into the match, and a
         // way back to change it. Without this the arena grid was a dead end
         // with no weapon context.
-        boolean wide = viewW >= 900f;
         float sideW = wide ? Math.min(230f, viewW * 0.24f) : 0f;
         float gridW = viewW - 80f - (wide ? sideW + 20f : 0f);
 
@@ -4360,7 +4637,7 @@ public final class Game {
                 break;
             }
             Maps.Arena a = Maps.ALL[i];
-            boolean sel = i == arenaIndex;
+            boolean sel = !useCustomArena && i == arenaIndex;
             g.rrect(x, y, cw, ch, 12, 0x55000000);
             float pvH = ch - 30f;
             g.gradient(x + 8, y + 8, cw - 16, pvH, a.skyTop, a.skyBottom);
@@ -4693,17 +4970,25 @@ public final class Game {
         float centerColLeft = wide ? (mapX - 54f) : mapX;
         float centerColRight = wide ? (mapX + mapW + 54f) : (mapX + mapW);
 
-        // Top chips above map preview: [? RANDOM] and [ALL MAPS]
-        float chipW = (mapW - 8f) * 0.5f;
+        // Top chips above map preview: [? RND], [CUSTOM], and [MAPS]
+        float chipGap = 5f;
+        float chipW = (mapW - chipGap * 2f) / 3f;
         float chipY = 76f;
         drawLobbyChip(g, mapX, chipY, chipW, 38f,
-                arenaRandom ? "? RANDOM \u2713" : "? RANDOM", A_MAP_RANDOM,
+                arenaRandom ? "? RND \u2713" : "? RND", A_MAP_RANDOM,
                 arenaRandom ? 0xFFFFC46B : 0xFF6C7A96, arenaRandom);
-        drawLobbyChip(g, mapX + chipW + 8f, chipY, chipW, 38f,
-                "ALL MAPS", A_LOADOUT_NEXT, 0xFF4D9BFF, false);
+        drawLobbyChip(g, mapX + chipW + chipGap, chipY, chipW, 38f,
+                (useCustomArena && !arenaRandom) ? "CUSTOM \u2713" : "CUSTOM", A_MAP_CUSTOM,
+                (useCustomArena && !arenaRandom) ? 0xFF5EE89A : 0xFF6C7A96,
+                useCustomArena && !arenaRandom);
+        drawLobbyChip(g, mapX + (chipW + chipGap) * 2f, chipY, chipW, 38f,
+                "MAPS", A_LOADOUT_NEXT, 0xFF4D9BFF, false);
 
         int shownMap = arenaRandom ? (((int) (time * 2.4f)) % Maps.ALL.length) : arenaIndex;
-        drawArenaPreviewCard(g, mapX, mapY, mapW, mapH, Maps.ALL[shownMap], shownMap, arenaRandom);
+        Maps.Arena previewArena = (!arenaRandom && useCustomArena)
+                ? customArena : Maps.ALL[shownMap];
+        drawArenaPreviewCard(g, mapX, mapY, mapW, mapH, previewArena,
+                (!arenaRandom && useCustomArena) ? -1 : shownMap, arenaRandom);
 
         if (wide) {
             float arrY = mapY + (mapH - 64f) * 0.5f;
@@ -4713,8 +4998,9 @@ public final class Game {
             float arrY = mapY + mapH + 8f;
             drawArrowBtn(g, mapX, arrY, 56f, 42f, -1, A_MAP_PREV);
             g.size(12f);
-            g.textCenter(arenaRandom ? "RND" : ((arenaIndex + 1) + " / " + Maps.ALL.length),
-                    mapX + mapW * 0.5f, arrY + 26f, 0xCCFFFFFF);
+            String midTag = arenaRandom ? "RND"
+                    : (useCustomArena ? "CUST" : ((arenaIndex + 1) + " / " + Maps.ALL.length));
+            g.textCenter(midTag, mapX + mapW * 0.5f, arrY + 26f, 0xCCFFFFFF);
             drawArrowBtn(g, mapX + mapW - 56f, arrY, 56f, 42f, 1, A_MAP_NEXT);
         }
 
@@ -5029,10 +5315,270 @@ public final class Game {
         g.size(Math.min(15.5f, w * 0.068f));
         g.textCenter(mapLabel, x + w * 0.5f, y + h - 19f, 0xFFFFFFFF);
         g.size(10f);
-        g.textCenter((isRandom ? "Mystery stage" : ((idx + 1) + "/" + Maps.ALL.length))
-                + "  \u00b7  " + hazTag, x + w * 0.5f, y + h - 6f, 0x99FFC46B);
+        String idxLabel = isRandom ? "Mystery stage"
+                : (idx < 0 ? ("CUSTOM " + Maps.THEME_NAMES[a.themeIdx])
+                : ((idx + 1) + "/" + Maps.ALL.length));
+        g.textCenter(idxLabel + "  \u00b7  " + hazTag,
+                x + w * 0.5f, y + h - 6f, 0x99FFC46B);
 
-        g.rrectStroke(x, y, w, h, 14f, 2.2f, isRandom ? 0xFFFFC46B : 0x888AB4F8);
+        g.rrectStroke(x, y, w, h, 14f, 2.2f,
+                isRandom ? 0xFFFFC46B : (idx < 0 ? 0xFF5EE89A : 0x888AB4F8));
+    }
+
+    private void drawMapEditor(Painter g) {
+        uiBtnCount = 0;
+        g.size(viewW >= 720f ? 22f : 17f);
+        g.textShadow("MAP EDITOR", 24f, 38f, 0xFFFFFFFF, 1.8f);
+        if (viewW >= 780f) {
+            g.size(11f);
+            g.text("Tap stage canvas to place or erase", 174f, 36f, 0x99DCE6FF);
+        }
+
+        // Top toolbar buttons (right-aligned, fits 540..3840 wide cleanly)
+        float ty = 14f;
+        float th = 36f;
+        float playW = 80f;
+        float doneW = 70f;
+        float clrW = 72f;
+        float thmW = 104f;
+        float gap = 7f;
+        float rx = viewW - 22f;
+        btn(g, rx - playW, ty, playW, th, "PLAY!", A_PLAY_CUSTOM, 0xFF4CC35A);
+        rx -= playW + gap;
+        btn(g, rx - doneW, ty, doneW, th, "DONE", A_MAP_EDITOR_TOGGLE, 0xFF4D9BFF);
+        rx -= doneW + gap;
+        btn(g, rx - clrW, ty, clrW, th, "CLEAR", A_ED_CLEAR, 0xFFE86A58);
+        rx -= clrW + gap;
+        btn(g, rx - thmW, ty, thmW, th,
+                Maps.THEME_NAMES[customArena.themeIdx], A_ED_THEME, 0xFFFFC46B);
+
+        // Interactive Stage Canvas (2200 x 1000 world mapped proportionally)
+        float cx = 24f;
+        float cy = 58f;
+        float cw = viewW - 48f;
+        float ch = 408f;
+        editorCanvasRect.set(cx, cy, cx + cw, cy + ch);
+        g.gradient(cx, cy, cw, ch, customArena.skyTop, customArena.skyBottom);
+
+        float bw = customArena.bounds.width();
+        float bh = customArena.bounds.height();
+        // Subtle 200-unit blueprint grid
+        for (float wx = 200f; wx < bw; wx += 200f) {
+            float gx = cx + (wx / bw) * cw;
+            g.stroke(gx, cy, gx, cy + ch, 1f, 0x1AFFFFFF);
+        }
+        for (float wy = 200f; wy < bh; wy += 200f) {
+            float gy = cy + (wy / bh) * ch;
+            g.stroke(cx, gy, cx + cw, gy, 1f, 0x1AFFFFFF);
+        }
+
+        // Hazards
+        for (int i = 0; i < customArena.hazards.size(); i++) {
+            Maps.Hazard hz = customArena.hazards.get(i);
+            float hx = cx + (hz.r.left / bw) * cw;
+            float hy = cy + (hz.r.top / bh) * ch;
+            float hw = (hz.r.width() / bw) * cw;
+            float hh = Math.max(5f, (hz.r.height() / bh) * ch);
+            int hCol = hz.type == Maps.HAZ_LAVA ? 0xEEFF5E1A : 0xEEC8D2E6;
+            g.rect(hx, hy, hw, hh, hCol);
+        }
+        // Platforms
+        for (int i = 0; i < customArena.platforms.size(); i++) {
+            Maps.Platform p = customArena.platforms.get(i);
+            float px = cx + (p.r.left / bw) * cw;
+            float py = cy + (p.r.top / bh) * ch;
+            float pw = (p.r.width() / bw) * cw;
+            float ph = Math.max(5f, (p.r.height() / bh) * ch);
+            g.rrect(px, py, pw, ph, 4f, customArena.ground);
+            g.rect(px, py, pw, 3f, p.r.height() < 40f ? 0xFF7BE8FF : customArena.accent);
+        }
+        // Jump Pads
+        for (int i = 0; i < customArena.pads.size(); i++) {
+            Maps.JumpPad jp = customArena.pads.get(i);
+            float jx = cx + ((jp.x - jp.w * 0.5f) / bw) * cw;
+            float jy = cy + (jp.y / bh) * ch - 4f;
+            float jw = Math.max(10f, (jp.w / bw) * cw);
+            g.rrect(jx, jy, jw, 6f, 3f, 0xFF51E5FF);
+        }
+        // Explosive Barrels
+        for (int i = 0; i < customArena.barrelSpawns.size(); i++) {
+            float[] bs = customArena.barrelSpawns.get(i);
+            float bx = cx + (bs[0] / bw) * cw;
+            float by = cy + (bs[1] / bh) * ch - 10f;
+            g.rrect(bx - 6f, by - 8f, 12f, 16f, 3f, 0xFFFF5E1A);
+            g.rect(bx - 6f, by - 2f, 12f, 3f, 0xFFFFD166);
+        }
+        // P1 & P2 spawn pins
+        float sAx = cx + (customArena.spawnAx / bw) * cw;
+        float sAy = cy + (customArena.spawnAy / bh) * ch;
+        float sBx = cx + (customArena.spawnBx / bw) * cw;
+        float sBy = cy + (customArena.spawnBy / bh) * ch;
+        g.circle(sAx, sAy, 6.5f, 0xFF4D9BFF);
+        g.size(9.5f);
+        g.textCenter("1P", sAx, sAy - 9f, 0xFF8AB4F8);
+        g.circle(sBx, sBy, 6.5f, 0xFFFF5C8A);
+        g.textCenter("2P", sBx, sBy - 9f, 0xFFFF8AA8);
+
+        g.rrectStroke(cx, cy, cw, ch, 12f, 2f, 0x888AB4F8);
+
+        // Bottom 7-brush palette (y = 476..524)
+        int nTools = EDITOR_TOOL_NAMES.length;
+        float bgap = 6f;
+        float btnW = (cw - bgap * (nTools - 1)) / nTools;
+        float by = 476f;
+        int[] toolCols = {
+                0xFF7BE8FF, 0xFF9BA8C0, 0xFF51E5FF, 0xFFFF6E2E,
+                0xFFFF4D2E, 0xFFD0D8E8, 0xFFFF5C8A
+        };
+        for (int i = 0; i < nTools; i++) {
+            boolean active = editorTool == i;
+            float bx = cx + i * (btnW + bgap);
+            drawLobbyChip(g, bx, by, btnW, 48f, EDITOR_TOOL_NAMES[i],
+                    A_ED_TOOL_BASE + i, toolCols[i], active);
+        }
+    }
+
+    private void handleEditorCanvasTap(float sx, float sy) {
+        if (editorCanvasRect.width() <= 1f || editorCanvasRect.height() <= 1f) {
+            return;
+        }
+        float u = (sx - editorCanvasRect.left) / editorCanvasRect.width();
+        float v = (sy - editorCanvasRect.top) / editorCanvasRect.height();
+        float wx = Math.round((u * customArena.bounds.width()) / 20f) * 20f;
+        float wy = Math.round((v * customArena.bounds.height()) / 20f) * 20f;
+        wx = Math.max(80f, Math.min(2120f, wx));
+        wy = Math.max(160f, Math.min(920f, wy));
+
+        boolean changed = false;
+        switch (editorTool) {
+            case 0: // LEDGE (one-way overhead platform, h = 26f < 40f)
+                if (customArena.platforms.size() < 17) {
+                    float w = 320f;
+                    float x0 = Math.max(60f, Math.min(2140f - w, wx - w * 0.5f));
+                    customArena.platforms.add(new Maps.Platform(x0, wy, w, 26f, 2));
+                    changed = true;
+                }
+                break;
+            case 1: // BLOCK (solid pillar/box, h = 110f >= 40f)
+                if (customArena.platforms.size() < 17) {
+                    float w = 180f;
+                    float h = 110f;
+                    float x0 = Math.max(60f, Math.min(2140f - w, wx - w * 0.5f));
+                    float y0 = Math.max(140f, Math.min(820f - h, wy - h * 0.5f));
+                    customArena.platforms.add(new Maps.Platform(x0, y0, w, h, 0));
+                    changed = true;
+                }
+                break;
+            case 2: // JUMP PAD
+                if (customArena.pads.size() < 4) {
+                    customArena.pads.add(new Maps.JumpPad(wx, wy, 100f));
+                    changed = true;
+                }
+                break;
+            case 3: // FUSION BARREL
+                if (customArena.barrelSpawns.size() < 4) {
+                    customArena.barrelSpawns.add(new float[]{wx, wy});
+                    changed = true;
+                }
+                break;
+            case 4: // LAVA POOL
+                if (customArena.hazards.size() < 6) {
+                    float w = 260f;
+                    float x0 = Math.max(40f, Math.min(2160f - w, wx - w * 0.5f));
+                    float h = Math.max(24f, Math.min(990f - wy, 64f));
+                    customArena.hazards.add(new Maps.Hazard(x0, wy, w, h, Maps.HAZ_LAVA));
+                    changed = true;
+                }
+                break;
+            case 5: // SPIKES
+                if (customArena.hazards.size() < 6) {
+                    float w = 200f;
+                    float x0 = Math.max(60f, Math.min(2140f - w, wx - w * 0.5f));
+                    customArena.hazards.add(new Maps.Hazard(x0, wy - 20f, w, 28f, Maps.HAZ_SPIKES));
+                    changed = true;
+                }
+                break;
+            case 6: // ERASE nearest custom element (keeps base floor index 0 intact)
+                changed = eraseNearestCustomElement(wx, wy);
+                break;
+        }
+        if (changed) {
+            sfx(SoundFx.CLICK);
+            saveCustomArenaToProfile();
+        }
+    }
+
+    private boolean eraseNearestCustomElement(float wx, float wy) {
+        float bestD2 = 160f * 160f;
+        int kind = 0; // 1=plat, 2=pad, 3=barrel, 4=hazard
+        int bestIdx = -1;
+        for (int i = 1; i < customArena.platforms.size(); i++) {
+            RectF r = customArena.platforms.get(i).r;
+            float dx = r.centerX() - wx;
+            float dy = r.centerY() - wy;
+            float d2 = dx * dx + dy * dy;
+            if (d2 < bestD2) {
+                bestD2 = d2;
+                kind = 1;
+                bestIdx = i;
+            }
+        }
+        for (int i = 0; i < customArena.pads.size(); i++) {
+            Maps.JumpPad jp = customArena.pads.get(i);
+            float dx = jp.x - wx;
+            float dy = jp.y - wy;
+            float d2 = dx * dx + dy * dy;
+            if (d2 < bestD2) {
+                bestD2 = d2;
+                kind = 2;
+                bestIdx = i;
+            }
+        }
+        for (int i = 0; i < customArena.barrelSpawns.size(); i++) {
+            float[] bs = customArena.barrelSpawns.get(i);
+            float dx = bs[0] - wx;
+            float dy = bs[1] - wy;
+            float d2 = dx * dx + dy * dy;
+            if (d2 < bestD2) {
+                bestD2 = d2;
+                kind = 3;
+                bestIdx = i;
+            }
+        }
+        for (int i = 0; i < customArena.hazards.size(); i++) {
+            RectF r = customArena.hazards.get(i).r;
+            float dx = r.centerX() - wx;
+            float dy = r.centerY() - wy;
+            float d2 = dx * dx + dy * dy;
+            if (d2 < bestD2) {
+                bestD2 = d2;
+                kind = 4;
+                bestIdx = i;
+            }
+        }
+        if (kind == 1) {
+            customArena.platforms.remove(bestIdx);
+            return true;
+        } else if (kind == 2) {
+            customArena.pads.remove(bestIdx);
+            return true;
+        } else if (kind == 3) {
+            customArena.barrelSpawns.remove(bestIdx);
+            return true;
+        } else if (kind == 4) {
+            customArena.hazards.remove(bestIdx);
+            return true;
+        }
+        return false;
+    }
+
+    private void saveCustomArenaToProfile() {
+        useCustomArena = true;
+        arenaRandom = false;
+        profile.customMapData = Maps.serializeCustom(customArena);
+        profile.customMapsSaved++;
+        profile.evaluateAchievements();
+        profile.save();
     }
 
     private static String arenaHazardTag(Maps.Arena a) {
@@ -5434,7 +5980,7 @@ public final class Game {
                 + "  \u00b7  Best streak " + profile.bestStreak
                 + "  \u00b7  Best wave " + profile.bestWave
                 + "  \u00b7  Boss clears " + profile.bossClears, x, viewH - 30, 0x88FFFFFF);
-        g.text("Stick Duelist v0.3.17 \u00b7 built in Arena Agent Mode", x, viewH - 13, 0x66FFFFFF);
+        g.text("Stick Duelist v0.3.18 \u00b7 built in Arena Agent Mode", x, viewH - 13, 0x66FFFFFF);
         c.restore();
     }
 
@@ -5548,11 +6094,28 @@ public final class Game {
         if (resultStreakBonus > 0) {
             coins += "  \u00b7  streak +" + resultStreakBonus;
         }
-        g.textCenter(coins, viewW / 2, py + 166, 0xFFFFC46B);
+        g.textCenter(coins, viewW / 2, py + 162, 0xFFFFC46B);
         g.size(12);
         String totalLine = "Total: " + profile.coins
                 + (newRecordBanner ? "  \u00b7  NEW RECORD!" : "");
-        g.textCenter(totalLine, viewW / 2, py + 190, newRecordBanner ? 0xFF9BE86B : 0x88FFFFFF);
+        g.textCenter(totalLine, viewW / 2, py + 183, newRecordBanner ? 0xFF9BE86B : 0x88FFFFFF);
+
+        // Player Rank & XP progress bar
+        int lvl = profile.level();
+        String xpLine = "Lv." + lvl + " " + Profile.rankTitle(lvl)
+                + "  \u00b7  +" + resultXp + " XP"
+                + (leveledUpBanner ? "  \u00b7  LEVEL UP!" : "");
+        g.size(11.5f);
+        g.textCenter(xpLine, viewW / 2f, py + 206f,
+                leveledUpBanner ? 0xFF5EE89A : 0xCC9ED0FF);
+        float barW = pw - 96f;
+        float barX = px + 48f;
+        float barY = py + 215f;
+        g.rrect(barX, barY, barW, 7f, 3.5f, 0x33FFFFFF);
+        float prog = profile.levelProgress();
+        if (prog > 0.01f) {
+            g.rrect(barX, barY, Math.max(7f, barW * prog), 7f, 3.5f, 0xFF51E5FF);
+        }
 
         float bw = (pw - 80) / 2;
         btn(g, px + 26, py + ph - 78, bw, 52, "REMATCH", A_REMATCH, 0xFF9BE86B);
@@ -5695,8 +6258,42 @@ public final class Game {
     // ------------------------------------------------------------ test hooks
 
     void debugStartMatch(int m, int map) {
+        useCustomArena = false;
+        arenaRandom = false;
         pendingMode = m;
         resetMatch(m, map, true);
+    }
+
+    void debugStartCustomMatch(int m) {
+        useCustomArena = true;
+        arenaRandom = false;
+        pendingMode = m;
+        resetMatch(m, 0, true);
+    }
+
+    Maps.Arena debugCustomArena() {
+        return customArena;
+    }
+
+    Maps.Arena debugActiveArena() {
+        return arena;
+    }
+
+    boolean debugIsMapEditorOpen() {
+        return mapEditorOpen;
+    }
+
+    boolean debugIsTrophiesOpen() {
+        return trophiesOpen;
+    }
+
+    int debugUiBtnCount() {
+        return uiBtnCount;
+    }
+
+    RectF debugUiBtnPixelRect(int i) {
+        RectF r = uiBtns.get(i).r;
+        return new RectF(r.left * scale, r.top * scale, r.right * scale, r.bottom * scale);
     }
 
     Fighter debugFighter(int i) {

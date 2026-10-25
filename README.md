@@ -2,7 +2,7 @@
 
 A native Android 2D stick-fighting game inspired by Neron's Brother's *Supreme Duelist Stickman*, built with original Java code and Canvas artwork.
 
-**Scope:** this is an independent, incomplete recreation—not a port and not feature-parity with the original. The current build has 18 weapons, 12 interactive arenas (with kinetic jump pads, volatile fusion barrels, and aerial power orbs), 5 CPU difficulty tiers up to `IMPOSSIBLE`, 6 battle modifiers and five mode families (six CPU/local entries). The larger content roster, 3–4 player party play, additional minigames, map editor and Wi-Fi multiplayer are still absent. See [the fidelity audit](docs/FIDELITY-AUDIT.md) for the exact boundary.
+**Scope:** this is an independent, incomplete recreation—not a port and not feature-parity with the original. The current build has 18 weapons, 12 curated interactive arenas plus an in-game **Custom Map Editor** (persistent playable custom stage with ledges, blocks, jump pads, volatile fusion barrels, lava/spikes, and 6 themes), **Player Progression** (XP/Levels, Rank titles, 8 claimable Achievements, and a Daily Login Streak Chest), 5 CPU difficulty tiers up to `IMPOSSIBLE`, 6 battle modifiers and five mode families (six CPU/local entries). The larger content roster, 3–4 player party play, additional minigames and Wi-Fi multiplayer are still absent. See [the fidelity audit](docs/FIDELITY-AUDIT.md) for the exact boundary.
 
 **Install (latest test build):** download the APK from the [latest release](https://github.com/kb019063-hue/jarvis-v2/releases/latest) and side-load it on Android 7.0 or newer (allow unknown sources). Landscape, touch-only and offline. Releases are debug-signed test builds, not store-ready production packages.
 
@@ -456,7 +456,7 @@ gradle assembleDebug
 gradle testDebugUnitTest
 ```
 
-No Gradle wrapper is committed. CI installs Gradle 8.7 and the SDK, then publishes `stick-duelist-<run>.apk`. The application metadata is currently `versionCode 21`, `versionName 0.3.17`.
+No Gradle wrapper is committed. CI installs Gradle 8.7 and the SDK, then publishes `stick-duelist-<run>.apk`. The application metadata is currently `versionCode 22`, `versionName 0.3.18`.
 
 ## Structure
 
@@ -464,18 +464,18 @@ No Gradle wrapper is committed. CI installs Gradle 8.7 and the SDK, then publish
 app/src/main/java/com/arena/duelist/
   MainActivity.java   activity, immersive fullscreen, TTS announcer, haptics
   GameView.java       SurfaceView, fixed-step loop, multi-touch routing
-  Game.java           screens, match flow, combat, stage interactives, HUD, menus
+  Game.java           screens, match flow, combat, stage interactives, map editor, trophies HUD
   Fighter.java        movement, smooth jump/mantle, attacks, weapon pose, shield
   Ragdoll.java        11-joint Verlet body, constraints and one-way safe collision
   Weapons.java        18 weapon definitions and skill descriptions
   Projectile.java     thrown/projectile state and second-based lifetime
-  Maps.java           12 arenas, platforms, jump pads, barrels, hazards and themes
+  Maps.java           12 arenas + custom arena serializer, platforms, jump pads, barrels, hazards, themes
   Football.java       ball physics, contacts, power kicks, goals and pitch rendering
   Cpu.java            5-tier tactical AI (EASY..IMPOSSIBLE, parries, micro-guards, punishes)
   Particles.java      combat and movement effects
   Painter.java        Canvas drawing helpers
   SoundFx.java        on-device synthesized sound effects
-  Profile.java        coins, unlocks, settings and records
+  Profile.java        coins, XP/levels, achievements, daily streak, custom map & records
 app/src/test/java/com/arena/duelist/    Robolectric suites (run in CI)
 tools/verify/                          32 headless probes
 tools/headless/                        bootstrap, build, stubs, JUnit fakes, battery
@@ -488,7 +488,8 @@ tools/headless/                        bootstrap, build, stubs, JUnit fakes, bat
 - [ ] 3–4 player local party matches
 - [x] Football category: independent CPU/local implementation
 - [ ] Reference-verified football fidelity and additional original modes
-- [ ] Map editor
+- [x] In-game Custom Map Editor (persistent playable custom stage with ledges, solid blocks, jump pads, fusion barrels, hazards & 6 themes)
+- [x] Player Progression, Rank XP, Achievements & Daily Login Rewards
 - [ ] Wi-Fi/LAN multiplayer
 - [ ] Physical-device gameplay/performance validation
 - [ ] Production signing, store assets and release hardening

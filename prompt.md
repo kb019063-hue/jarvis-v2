@@ -12,17 +12,20 @@ mistakes; ignoring it means re-paying for them.
 An Android game written from scratch in plain Java + Canvas (no engine, no game
 framework), with the original as the fidelity target: one joystick where release
 casts the weapon skill, ragdoll knockouts, coins and weapon unlocks, the arena
-and mode structure, the menu. Current release is **0.3.17**, `versionCode 21`
+and mode structure, the menu. Current release is **0.3.18**, `versionCode 22`
 (bump `versionCode` and `versionName` on every round of changes).
 14 source files in `app/src/main/java/com/arena/duelist`.
 
 Shipped so far: 18 weapons, 12 interactive arenas (with kinetic jump pads,
-destructible fusion barrels, and aerial Vitality/Overcharge orbs) plus a football
-stadium, 6 battle modifiers, 6 modes (1P, 2P, survival, boss tournament,
-football vs CPU, 2P football), 5-tier tactical CPU AI (`EASY..IMPOSSIBLE` apex
-overlord), smooth glitch-free platform jumping & mantling, shields, ragdolls,
-weapon-specific poses, 8 headgear archetypes, Verlet scarves, a shop/picker,
-persistent profile, and a menu arranged like the original's.
+destructible fusion barrels, and aerial Vitality/Overcharge orbs) plus an
+in-game Custom Map Editor (persistent playable stage with 7 placement/erase
+brushes and 6 themes) and a football stadium, Player Progression (XP/Levels,
+Rank titles, 8 claimable Achievements, and a 7-day Daily Login Streak Chest),
+6 battle modifiers, 6 modes (1P, 2P, survival, boss tournament, football vs CPU,
+2P football), 5-tier tactical CPU AI (`EASY..IMPOSSIBLE` apex overlord), smooth
+glitch-free platform jumping & mantling, shields, ragdolls, weapon-specific
+poses, 8 headgear archetypes, Verlet scarves, a shop/picker, persistent profile,
+and a menu arranged like the original's.
 
 The real game has 66 weapons and 46 maps. **Content volume is deliberately
 behind the systems.** Do not treat the gap as a bug; it is the schedule.

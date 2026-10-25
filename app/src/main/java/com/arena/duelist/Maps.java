@@ -44,9 +44,24 @@ public final class Maps {
         }
     }
 
+    public static final String[] THEME_NAMES = {
+        "DUSK", "NEON", "INFERNO", "GLACIER", "CYBER", "VOID"
+    };
+
+    private static final int[][] THEME_PALETTES = {
+        // skyTop, skyBottom, ground, accent, deco
+        {0xFF2B1B4A, 0xFFF2885C, 0xFF3A2A3A, 0xFFE8A06B, 0xFF6B4A7A},
+        {0xFF0A0E26, 0xFF27193F, 0xFF1B1B2E, 0xFF51E5FF, 0xFF33224A},
+        {0xFF200A0A, 0xFF7A2410, 0xFF33181A, 0xFFFF7A3C, 0xFF5A1E18},
+        {0xFF9AD7F0, 0xFFDFF3FF, 0xFF7FB8D0, 0xFFFFFFFF, 0xFFA8DCF0},
+        {0xFF190B12, 0xFF471B26, 0xFF28161E, 0xFFFF912B, 0xFF542530},
+        {0xFF05060E, 0xFF1C163B, 0xFF1E2440, 0xFFC77DFF, 0xFF33265A},
+    };
+
     public static final class Arena {
         public final String name;
-        public final int skyTop, skyBottom, ground, accent, deco;
+        public int skyTop, skyBottom, ground, accent, deco;
+        public int themeIdx;
         public final RectF bounds;
         public final ArrayList<Platform> platforms = new ArrayList<Platform>();
         public final ArrayList<Hazard> hazards = new ArrayList<Hazard>();
@@ -98,6 +113,115 @@ public final class Maps {
     public static final Arena[] ALL = build();
 
     public static final String[] NAMES = collectNames(ALL);
+
+    /** Creates an isolated, playable Custom Arena with a safe center floor. */
+    public static Arena createCustomArena() {
+        Arena a = new Arena("Custom Stage",
+                THEME_PALETTES[1][0], THEME_PALETTES[1][1], THEME_PALETTES[1][2],
+                THEME_PALETTES[1][3], THEME_PALETTES[1][4],
+                2200, 1000, 820, 1380, 790);
+        a.themeIdx = 1;
+        resetCustomArena(a, false);
+        return a;
+    }
+
+    public static void applyTheme(Arena a, int idx) {
+        int t = ((idx % THEME_PALETTES.length) + THEME_PALETTES.length) % THEME_PALETTES.length;
+        a.themeIdx = t;
+        int[] p = THEME_PALETTES[t];
+        a.skyTop = p[0];
+        a.skyBottom = p[1];
+        a.ground = p[2];
+        a.accent = p[3];
+        a.deco = p[4];
+    }
+
+    /** Resets a custom arena to either a starter 3-tier blueprint or a clean base floor. */
+    public static void resetCustomArena(Arena a, boolean floorOnly) {
+        a.platforms.clear();
+        a.hazards.clear();
+        a.pads.clear();
+        a.barrelSpawns.clear();
+        // Platform 0 is always the guaranteed spawn floor so fighters never spawn over void.
+        a.add(200, 820, 1800, 180, 2);
+        if (!floorOnly) {
+            a.add(360, 680, 340, 22, 2);
+            a.add(1500, 680, 340, 22, 2);
+            a.add(920, 560, 360, 22, 3);
+            a.haz(0, 860, 200, 140, HAZ_LAVA);
+            a.haz(2000, 860, 200, 140, HAZ_SPIKES);
+            a.pad(1100, 820, 72);
+            a.barrel(530, 680);
+            a.barrel(1670, 680);
+        }
+    }
+
+    /** Encodes custom arena edits into a compact SharedPreferences string. */
+    public static String serializeCustom(Arena a) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("T,").append(a.themeIdx);
+        for (int i = 1; i < a.platforms.size(); i++) {
+            Platform p = a.platforms.get(i);
+            sb.append(";P,").append(Math.round(p.r.left)).append(',')
+                    .append(Math.round(p.r.top)).append(',')
+                    .append(Math.round(p.r.width())).append(',')
+                    .append(Math.round(p.r.height())).append(',')
+                    .append(p.style);
+        }
+        for (int i = 0; i < a.hazards.size(); i++) {
+            Hazard h = a.hazards.get(i);
+            sb.append(";H,").append(Math.round(h.r.left)).append(',')
+                    .append(Math.round(h.r.top)).append(',')
+                    .append(Math.round(h.r.width())).append(',')
+                    .append(Math.round(h.r.height())).append(',')
+                    .append(h.type);
+        }
+        for (int i = 0; i < a.pads.size(); i++) {
+            JumpPad jp = a.pads.get(i);
+            sb.append(";J,").append(Math.round(jp.x)).append(',')
+                    .append(Math.round(jp.y)).append(',')
+                    .append(Math.round(jp.w));
+        }
+        for (int i = 0; i < a.barrelSpawns.size(); i++) {
+            float[] b = a.barrelSpawns.get(i);
+            sb.append(";B,").append(Math.round(b[0])).append(',')
+                    .append(Math.round(b[1]));
+        }
+        return sb.toString();
+    }
+
+    /** Restores custom arena edits from SharedPreferences, preserving base floor safety. */
+    public static void deserializeCustom(Arena a, String data) {
+        if (data == null || data.isEmpty()) {
+            return;
+        }
+        resetCustomArena(a, true);
+        String[] parts = data.split(";");
+        for (int i = 0; i < parts.length; i++) {
+            String[] tok = parts[i].split(",");
+            if (tok.length < 2) continue;
+            try {
+                String kind = tok[0];
+                if ("T".equals(kind)) {
+                    applyTheme(a, Integer.parseInt(tok[1]));
+                } else if ("P".equals(kind) && tok.length >= 6 && a.platforms.size() < 16) {
+                    a.add(Float.parseFloat(tok[1]), Float.parseFloat(tok[2]),
+                            Float.parseFloat(tok[3]), Float.parseFloat(tok[4]),
+                            Integer.parseInt(tok[5]));
+                } else if ("H".equals(kind) && tok.length >= 6 && a.hazards.size() < 8) {
+                    a.haz(Float.parseFloat(tok[1]), Float.parseFloat(tok[2]),
+                            Float.parseFloat(tok[3]), Float.parseFloat(tok[4]),
+                            Integer.parseInt(tok[5]));
+                } else if ("J".equals(kind) && tok.length >= 4 && a.pads.size() < 4) {
+                    a.pad(Float.parseFloat(tok[1]), Float.parseFloat(tok[2]),
+                            Float.parseFloat(tok[3]));
+                } else if ("B".equals(kind) && tok.length >= 3 && a.barrelSpawns.size() < 4) {
+                    a.barrel(Float.parseFloat(tok[1]), Float.parseFloat(tok[2]));
+                }
+            } catch (NumberFormatException ignored) {
+            }
+        }
+    }
 
     /** Nudges a spawn x onto the nearest platform so nobody starts over a pit. */
     public static float safeSpawnX(Arena arena, float x, float spawnY) {

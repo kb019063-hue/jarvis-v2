@@ -407,6 +407,62 @@ public final class Shots {
         }
         shot(cf, dir, "interactive-foundry-combat");
 
+        // Phase 9 showcase 1: In-Game Custom Map Editor (CYBER theme, ledges, blocks, pads, barrels, lava)
+        Game me = game(pw, ph);
+        tap(me, action("A_QUICK"));
+        tap(me, action("A_LOADOUT_NEXT")); // S_MAPS
+        tap(me, action("A_MAP_EDITOR_TOGGLE"));
+        tap(me, action("A_ED_CLEAR"));
+        tap(me, action("A_ED_THEME")); // INFERNO
+        tap(me, action("A_ED_THEME")); // GLACIER
+        tap(me, action("A_ED_THEME")); // CYBER
+        // Place symmetric high ledges + center pillar + jump pads + explosive barrels + lava edge
+        tap(me, action("A_ED_TOOL_BASE") + 0); // LEDGE
+        me.pointerDown(1, 390f * ks, 270f * ks);
+        me.pointerUp(1, 390f * ks, 270f * ks);
+        me.pointerDown(1, 810f * ks, 270f * ks);
+        me.pointerUp(1, 810f * ks, 270f * ks);
+        tap(me, action("A_ED_TOOL_BASE") + 1); // BLOCK
+        me.pointerDown(1, 600f * ks, 345f * ks);
+        me.pointerUp(1, 600f * ks, 345f * ks);
+        tap(me, action("A_ED_TOOL_BASE") + 2); // PAD
+        me.pointerDown(1, 320f * ks, 392f * ks);
+        me.pointerUp(1, 320f * ks, 392f * ks);
+        me.pointerDown(1, 880f * ks, 392f * ks);
+        me.pointerUp(1, 880f * ks, 392f * ks);
+        tap(me, action("A_ED_TOOL_BASE") + 3); // BARREL
+        me.pointerDown(1, 515f * ks, 392f * ks);
+        me.pointerUp(1, 515f * ks, 392f * ks);
+        tap(me, action("A_ED_TOOL_BASE") + 4); // LAVA
+        me.pointerDown(1, 600f * ks, 442f * ks);
+        me.pointerUp(1, 600f * ks, 442f * ks);
+        shot(me, dir, "map-editor");
+
+        // Phase 9 showcase 2: Live duel inside that player-built Custom Stage!
+        tap(me, action("A_PLAY_CUSTOM"));
+        call(me, "debugStartFight", new Class<?>[] {});
+        Fighter meP1 = (Fighter) invoke(me, "debugFighter", new Class<?>[] { int.class }, 0);
+        Fighter meP2 = (Fighter) invoke(me, "debugFighter", new Class<?>[] { int.class }, 1);
+        meP1.spawnT = meP2.spawnT = 0f;
+        meP1.giveWeapon(Weapons.DUAL_SABERS);
+        meP2.giveWeapon(Weapons.KATANA);
+        for (int t = 0; t < 18; t++) {
+            me.tick(1f / 60f);
+        }
+        shot(me, dir, "custom-stage-combat");
+
+        // Phase 9 showcase 3: Trophies & Daily Login Rewards modal on Title Screen
+        Game tr = game(pw, ph);
+        tr.profile.wins = 10;
+        tr.profile.bestStreak = 5;
+        tr.profile.bestWave = 6;
+        tr.profile.customMapsSaved = 1;
+        tr.profile.addXp(560); // Lv.5 CHAMPION
+        tr.profile.claimAchievement(0); // FIRST BLOOD already claimed
+        tr.profile.save();
+        tap(tr, action("A_TROPHIES_TOGGLE"));
+        shot(tr, dir, "trophies-daily");
+
         System.out.println("done");
     }
 }

@@ -11,6 +11,10 @@ public final class Persist {
         p.skinColor=0xFF112233; p.hairStyle=2; p.p2SkinColor=0xFF445566; p.p2HairStyle=3; p.starter=3;
         p.gravity=false; p.instantKO=false; p.energyShield=false; p.fixedStick=true;
         p.sound=false; p.voice=false; p.difficulty=3;
+        p.xp=420; p.totalShieldBreaks=6; p.maxComboEver=9; p.customMapsSaved=2;
+        p.achUnlocked=0b00000101; p.achClaimed=0b00000101;
+        p.lastDailyDay=20751L; p.dailyStreak=4;
+        p.customMapData="T,4;P,600,620,320,26,2;J,1100,820,100";
         for(int i=0;i<Weapons.COUNT;i++) p.weaponUnlocked[i]=(i%2==0);
         p.weaponUnlocked[3]=true;   // starter must be owned or load() resets it
         p.save();
@@ -22,6 +26,17 @@ public final class Persist {
         check("best streak persists", q.bestStreak==9, "best="+q.bestStreak);
         check("best wave persists", q.bestWave==11, "bestWave="+q.bestWave);
         check("boss clears persist", q.bossClears==3, "bossClears="+q.bossClears);
+        check("xp persists", q.xp==420, "xp="+q.xp);
+        check("shield breaks persist", q.totalShieldBreaks==6, "sb="+q.totalShieldBreaks);
+        check("max combo persists", q.maxComboEver==9, "mc="+q.maxComboEver);
+        check("custom map saves persist", q.customMapsSaved==2, "cms="+q.customMapsSaved);
+        check("achUnlocked persists & evaluates", q.achUnlocked==0xFF, "au="+q.achUnlocked);
+        check("achClaimed persists without auto-claiming", q.achClaimed==0b00000101, "ac="+q.achClaimed);
+        check("lastDailyDay persists", q.lastDailyDay==20751L, "day="+q.lastDailyDay);
+        check("dailyStreak persists", q.dailyStreak==4, "ds="+q.dailyStreak);
+        check("customMapData persists",
+                "T,4;P,600,620,320,26,2;J,1100,820,100".equals(q.customMapData),
+                "cmd="+q.customMapData);
         check("skin persists", q.skinColor==0xFF112233, "skin="+Integer.toHexString(q.skinColor));
         check("hair persists", q.hairStyle==2, "hair="+q.hairStyle);
         check("p2 skin persists", q.p2SkinColor==0xFF445566, "p2Skin="+Integer.toHexString(q.p2SkinColor));

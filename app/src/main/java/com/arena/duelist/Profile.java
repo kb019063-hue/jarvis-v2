@@ -29,6 +29,31 @@ public final class Profile {
     public int difficulty = 1; // 0 easy, 1 normal, 2 hard, 3 insane, 4 impossible
     public final boolean[] weaponUnlocked = new boolean[Weapons.COUNT];
 
+    // Progression: XP/Level, Achievements, Daily Reward Chest & Custom Map
+    public static final int XP_PER_LEVEL = 120;
+    public static final int ACH_COUNT = 8;
+    public static final String[] ACH_TITLES = {
+        "First Blood", "Hot Streak", "Guard Breaker", "Combo Artist",
+        "Wave Survivor", "Boss Slayer", "Arms Collector", "Architect"
+    };
+    public static final String[] ACH_DESCS = {
+        "Win 1 match", "3-win streak", "Break 3 shields", "5-hit combo",
+        "Reach Wave 5", "Clear Boss Tour", "Own 8 weapons", "Save Custom Map"
+    };
+    public static final int[] ACH_REWARDS = {
+        80, 120, 140, 150, 160, 250, 200, 100
+    };
+
+    public int xp;
+    public int totalShieldBreaks;
+    public int maxComboEver;
+    public int customMapsSaved;
+    public int achUnlocked;
+    public int achClaimed;
+    public long lastDailyDay = -1L;
+    public int dailyStreak;
+    public String customMapData = "";
+
     public Profile(Context ctx) {
         sp = ctx.getSharedPreferences("duelist", Context.MODE_PRIVATE);
         coins = sp.getInt("coins", 250);
@@ -50,12 +75,22 @@ public final class Profile {
         sound = sp.getBoolean("sound", true);
         voice = sp.getBoolean("voice", true);
         difficulty = sp.getInt("difficulty", 1);
+        xp = sp.getInt("xp", 0);
+        totalShieldBreaks = sp.getInt("shieldbreaks", 0);
+        maxComboEver = sp.getInt("maxcombo", 0);
+        customMapsSaved = sp.getInt("customsaved", 0);
+        achUnlocked = sp.getInt("achunlocked", 0);
+        achClaimed = sp.getInt("achclaimed", 0);
+        lastDailyDay = sp.getLong("lastdaily", -1L);
+        dailyStreak = sp.getInt("dailystreak", 0);
+        customMapData = sp.getString("custom_map", "");
         for (int i = 0; i < Weapons.COUNT; i++) {
             weaponUnlocked[i] = sp.getBoolean("w" + i, Weapons.DEFS[i].cost == 0);
         }
         if (starter < 0 || starter >= Weapons.COUNT || !weaponUnlocked[starter]) {
             starter = 0;
         }
+        evaluateAchievements();
     }
 
     public boolean unlocked(int weapon) {
@@ -72,8 +107,104 @@ public final class Profile {
         }
         coins -= cost;
         weaponUnlocked[weapon] = true;
+        evaluateAchievements();
         save();
         return true;
+    }
+
+    public int level() {
+        return 1 + Math.max(0, xp) / XP_PER_LEVEL;
+    }
+
+    public float levelProgress() {
+        return (Math.max(0, xp) % XP_PER_LEVEL) / (float) XP_PER_LEVEL;
+    }
+
+    public static String rankTitle(int lvl) {
+        if (lvl >= 30) return "SUPREME";
+        if (lvl >= 22) return "LEGEND";
+        if (lvl >= 15) return "MASTER";
+        if (lvl >= 10) return "VANGUARD";
+        if (lvl >= 6) return "RONIN";
+        if (lvl >= 3) return "BRAWLER";
+        return "ROOKIE";
+    }
+
+    /** Adds XP and returns true when the player leveled up. */
+    public boolean addXp(int delta) {
+        if (delta <= 0) return false;
+        int before = level();
+        xp += delta;
+        evaluateAchievements();
+        save();
+        return level() > before;
+    }
+
+    /** Unlocks any newly satisfied achievements; returns bitmask of newly unlocked ones. */
+    public int evaluateAchievements() {
+        int prev = achUnlocked;
+        if (wins >= 1) achUnlocked |= (1 << 0);
+        if (bestStreak >= 3) achUnlocked |= (1 << 1);
+        if (totalShieldBreaks >= 3) achUnlocked |= (1 << 2);
+        if (maxComboEver >= 5) achUnlocked |= (1 << 3);
+        if (bestWave >= 5) achUnlocked |= (1 << 4);
+        if (bossClears >= 1) achUnlocked |= (1 << 5);
+        if (ownedCount() >= 8) achUnlocked |= (1 << 6);
+        if (customMapsSaved >= 1) achUnlocked |= (1 << 7);
+        return achUnlocked & ~prev;
+    }
+
+    public boolean isAchievementUnlocked(int idx) {
+        return idx >= 0 && idx < ACH_COUNT && (achUnlocked & (1 << idx)) != 0;
+    }
+
+    public boolean isAchievementClaimed(int idx) {
+        return idx >= 0 && idx < ACH_COUNT && (achClaimed & (1 << idx)) != 0;
+    }
+
+    /** Claims an unlocked achievement bounty once, crediting coins and saving. */
+    public int claimAchievement(int idx) {
+        if (!isAchievementUnlocked(idx) || isAchievementClaimed(idx)) {
+            return 0;
+        }
+        achClaimed |= (1 << idx);
+        int reward = ACH_REWARDS[idx];
+        coins += reward;
+        save();
+        return reward;
+    }
+
+    public boolean canClaimDaily(long epochDay) {
+        return epochDay > lastDailyDay;
+    }
+
+    public int nextDailyReward(long epochDay) {
+        int nextStreak = (lastDailyDay >= 0 && epochDay == lastDailyDay + 1L)
+                ? Math.min(7, dailyStreak + 1) : 1;
+        return 80 + nextStreak * 25;
+    }
+
+    public int claimDaily(long epochDay) {
+        if (!canClaimDaily(epochDay)) {
+            return 0;
+        }
+        dailyStreak = (lastDailyDay >= 0 && epochDay == lastDailyDay + 1L)
+                ? Math.min(7, dailyStreak + 1) : 1;
+        lastDailyDay = epochDay;
+        int reward = 80 + dailyStreak * 25;
+        coins += reward;
+        save();
+        return reward;
+    }
+
+    public int claimableBounties(long epochDay) {
+        int count = canClaimDaily(epochDay) ? 1 : 0;
+        for (int i = 0; i < ACH_COUNT; i++) {
+            if (isAchievementUnlocked(i) && !isAchievementClaimed(i)) {
+                count++;
+            }
+        }
+        return count;
     }
 
     public int ownedCount() {
@@ -107,6 +238,15 @@ public final class Profile {
         e.putBoolean("sound", sound);
         e.putBoolean("voice", voice);
         e.putInt("difficulty", difficulty);
+        e.putInt("xp", xp);
+        e.putInt("shieldbreaks", totalShieldBreaks);
+        e.putInt("maxcombo", maxComboEver);
+        e.putInt("customsaved", customMapsSaved);
+        e.putInt("achunlocked", achUnlocked);
+        e.putInt("achclaimed", achClaimed);
+        e.putLong("lastdaily", lastDailyDay);
+        e.putInt("dailystreak", dailyStreak);
+        e.putString("custom_map", customMapData == null ? "" : customMapData);
         for (int i = 0; i < Weapons.COUNT; i++) {
             e.putBoolean("w" + i, weaponUnlocked[i]);
         }

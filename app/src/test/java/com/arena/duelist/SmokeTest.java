@@ -2432,4 +2432,191 @@ public class SmokeTest {
         assertFalse("Overcharge Orb must clear shield break", p1.shieldBroken);
     }
 
+    @Test
+    public void customMapEditorSerializesPersistsAndPlaysInteractiveStage() {
+        boot();
+        // Navigate Title -> Quick Lobby -> All Maps -> Map Editor
+        assertTrue(tapAction("A_QUICK"));
+        assertTrue(tapAction("A_LOADOUT_NEXT"));
+        assertTrue(tapAction("A_MAP_EDITOR_TOGGLE"));
+        assertTrue(game.debugIsMapEditorOpen());
+
+        // Clear starter blueprint to base floor, then cycle theme from NEON(1) -> INFERNO(2)
+        assertTrue(tapAction("A_ED_CLEAR"));
+        assertEquals(1, game.debugCustomArena().platforms.size());
+        assertTrue(tapAction("A_ED_THEME"));
+        assertEquals(2, game.debugCustomArena().themeIdx);
+
+        // Place LEDGE, BLOCK, JUMP PAD, FUSION BARREL, and LAVA on canvas
+        // SCREEN_W = 1600, SCREEN_H = 720 -> scale = 4/3, viewW = 1200, viewH = 540
+        float s = 720f / 540f;
+        assertTrue(tapAction(Game.A_ED_TOOL_BASE + 0)); // LEDGE
+        game.draw(canvas);
+        game.pointerDown(1, 500f * s, 260f * s);
+        game.pointerUp(1, 500f * s, 260f * s);
+
+        assertTrue(tapAction(Game.A_ED_TOOL_BASE + 1)); // BLOCK
+        game.draw(canvas);
+        game.pointerDown(1, 760f * s, 320f * s);
+        game.pointerUp(1, 760f * s, 320f * s);
+
+        assertTrue(tapAction(Game.A_ED_TOOL_BASE + 2)); // PAD
+        game.draw(canvas);
+        game.pointerDown(1, 360f * s, 392f * s);
+        game.pointerUp(1, 360f * s, 392f * s);
+
+        assertTrue(tapAction(Game.A_ED_TOOL_BASE + 3)); // BARREL
+        game.draw(canvas);
+        game.pointerDown(1, 600f * s, 392f * s);
+        game.pointerUp(1, 600f * s, 392f * s);
+
+        assertTrue(tapAction(Game.A_ED_TOOL_BASE + 4)); // LAVA
+        game.draw(canvas);
+        game.pointerDown(1, 900f * s, 440f * s);
+        game.pointerUp(1, 900f * s, 440f * s);
+
+        Maps.Arena custom = game.debugCustomArena();
+        assertEquals("base floor + ledge + block", 3, custom.platforms.size());
+        assertEquals(1, custom.pads.size());
+        assertEquals(1, custom.barrelSpawns.size());
+        assertEquals(1, custom.hazards.size());
+        assertTrue("saving custom map unlocks Architect achievement",
+                game.profile.isAchievementUnlocked(7));
+
+        // Verify ERASE never deletes base floor (index 0), only placed items
+        assertTrue(tapAction(Game.A_ED_TOOL_BASE + 6)); // ERASE
+        game.draw(canvas);
+        game.pointerDown(1, 900f * s, 440f * s); // erase the lava pool
+        game.pointerUp(1, 900f * s, 440f * s);
+        assertEquals(0, custom.hazards.size());
+        assertEquals("base floor remains intact", 3, custom.platforms.size());
+
+        // Launch match directly from PLAY! button inside Map Editor
+        assertTrue(tapAction("A_PLAY_CUSTOM"));
+        assertFalse(game.debugIsMapEditorOpen());
+        assertTrue(custom == game.debugActiveArena());
+        assertEquals("custom barrel spawned into live match", 1, game.debugActiveBarrels());
+
+        // Reload a fresh Game instance from SharedPreferences and verify round-trip persistence
+        Game reloaded = new Game(RuntimeEnvironment.getApplication(), new FakeHost());
+        reloaded.resize(SCREEN_W, SCREEN_H);
+        Maps.Arena restored = reloaded.debugCustomArena();
+        assertEquals(2, restored.themeIdx);
+        assertEquals(3, restored.platforms.size());
+        assertEquals(1, restored.pads.size());
+        assertEquals(1, restored.barrelSpawns.size());
+        assertEquals(0, restored.hazards.size());
+    }
+
+    @Test
+    public void playerProgressionRanksAchievementsAndDailyChestWorkEndToEnd() {
+        boot();
+        assertEquals(1, game.profile.level());
+        assertEquals("ROOKIE", Profile.rankTitle(game.profile.level()));
+
+        // Win a 2-round match and verify XP is awarded without altering exact coin delta
+        int startCoins = game.profile.coins;
+        game.debugStartMatch(0, 0);
+        for (int r = 0; r < 2; r++) {
+            game.debugStartFight();
+            game.debugFighter(1).kill(0);
+            game.tick(1f / 60f);
+            for (int t = 0; t < 320 && game.debugPhase() != 1 && game.debugScreen() != 6; t++) {
+                game.tick(1f / 60f);
+            }
+        }
+        assertEquals(6, game.debugScreen()); // S_RESULT
+        assertEquals("win payout stays exact +70 coins", startCoins + 70, game.profile.coins);
+        assertTrue("match awards progression XP", game.profile.xp >= 48);
+        assertTrue("First Blood achievement unlocks after 1st win",
+                game.profile.isAchievementUnlocked(0));
+        assertFalse("achievement coins wait for explicit claim",
+                game.profile.isAchievementClaimed(0));
+
+        // Return to Title, open Trophies modal, and claim Daily Chest + First Blood achievement
+        assertTrue(tapAction("A_MENU"));
+        assertTrue(tapAction("A_TROPHIES_TOGGLE"));
+        assertTrue(game.debugIsTrophiesOpen());
+
+        int beforeClaim = game.profile.coins;
+        assertTrue(tapAction("A_CLAIM_DAILY"));
+        assertEquals("Day 1 daily chest pays +105 coins", beforeClaim + 105, game.profile.coins);
+        // Same-day duplicate claim must be a no-op
+        assertEquals(0, game.profile.claimDaily(System.currentTimeMillis() / 86_400_000L));
+
+        int beforeAch = game.profile.coins;
+        assertTrue(tapAction(Game.A_CLAIM_ACH_BASE + 0));
+        assertEquals("First Blood claim pays +80 coins", beforeAch + 80, game.profile.coins);
+        assertTrue(game.profile.isAchievementClaimed(0));
+
+        // Consecutive-day streak escalates Daily Chest reward up to Day 7 (+255)
+        long baseDay = 30_000L;
+        game.profile.lastDailyDay = baseDay;
+        game.profile.dailyStreak = 1;
+        assertEquals(130, game.profile.claimDaily(baseDay + 1L));
+        assertEquals(2, game.profile.dailyStreak);
+        assertEquals(155, game.profile.claimDaily(baseDay + 2L));
+        assertEquals(3, game.profile.dailyStreak);
+    }
+
+    @Test
+    public void trophiesModalAndMapEditorPassResponsiveHitboxAudit() {
+        int[][] sizes = {{720, 720}, {1280, 720}, {1920, 1080}};
+        for (int[] sz : sizes) {
+            float k = sz[1] / 540f;
+            Game g = new Game(RuntimeEnvironment.getApplication(), new FakeHost());
+            g.resize(sz[0], sz[1]);
+            g.profile.wins = 10;
+            g.profile.evaluateAchievements();
+            Canvas c = new Canvas(Bitmap.createBitmap(sz[0], sz[1], Bitmap.Config.ARGB_8888));
+
+            // 1. Audit Trophies & Daily Modal hitboxes
+            g.draw(c);
+            float[] tBtn = g.debugBtnCenter(Game.A_TROPHIES_TOGGLE);
+            assertNotNull(tBtn);
+            g.pointerDown(1, tBtn[0] * k, tBtn[1] * k);
+            g.pointerUp(1, tBtn[0] * k, tBtn[1] * k);
+            g.draw(c);
+            assertTrue(g.debugIsTrophiesOpen());
+            assertButtonsInBoundsAndDisjoint(g, sz[0], sz[1], "trophies@" + sz[0] + "x" + sz[1]);
+            assertTrue(g.backPressed());
+            assertFalse(g.debugIsTrophiesOpen());
+
+            // 2. Audit Map Editor hitboxes
+            g.draw(c);
+            float[] qBtn = g.debugBtnCenter(1); // A_QUICK
+            g.pointerDown(1, qBtn[0] * k, qBtn[1] * k);
+            g.pointerUp(1, qBtn[0] * k, qBtn[1] * k);
+            g.draw(c);
+            float[] mBtn = g.debugBtnCenter(19); // A_LOADOUT_NEXT -> S_MAPS
+            g.pointerDown(1, mBtn[0] * k, mBtn[1] * k);
+            g.pointerUp(1, mBtn[0] * k, mBtn[1] * k);
+            g.draw(c);
+            float[] edBtn = g.debugBtnCenter(Game.A_MAP_EDITOR_TOGGLE);
+            assertNotNull(edBtn);
+            g.pointerDown(1, edBtn[0] * k, edBtn[1] * k);
+            g.pointerUp(1, edBtn[0] * k, edBtn[1] * k);
+            g.draw(c);
+            assertTrue(g.debugIsMapEditorOpen());
+            assertButtonsInBoundsAndDisjoint(g, sz[0], sz[1], "editor@" + sz[0] + "x" + sz[1]);
+        }
+    }
+
+    private static void assertButtonsInBoundsAndDisjoint(Game g, int w, int h, String tag) {
+        int n = g.debugUiBtnCount();
+        assertTrue(tag + " must expose interactive buttons", n >= 3);
+        for (int i = 0; i < n; i++) {
+            android.graphics.RectF a = g.debugUiBtnPixelRect(i);
+            assertTrue(tag + " btn " + i + " out of bounds: " + a,
+                    a.left >= -1f && a.top >= -1f && a.right <= w + 1f && a.bottom <= h + 1f);
+            for (int j = i + 1; j < n; j++) {
+                android.graphics.RectF b = g.debugUiBtnPixelRect(j);
+                float ox = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+                float oy = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+                assertFalse(tag + " overlap between btn " + i + " and " + j,
+                        ox > 1.5f && oy > 1.5f);
+            }
+        }
+    }
+
 }
