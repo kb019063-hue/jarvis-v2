@@ -198,7 +198,9 @@ public class SmokeTest {
         if (p == null) {
             return false;
         }
-        float k = SCREEN_H / 540f;
+        // The surface can be resized under the menus, so the scale comes from
+        // the bitmap being drawn rather than from the default window size.
+        float k = bmp.getHeight() / 540f;
         game.pointerDown(9, p[0] * k, p[1] * k);
         game.pointerUp(9, p[0] * k, p[1] * k);
         game.tick(1f / 60f);
@@ -207,7 +209,7 @@ public class SmokeTest {
     }
 
     private void tap(float vx, float vy) {
-        float k = SCREEN_H / 540f;
+        float k = bmp.getHeight() / 540f;
         game.pointerDown(9, vx * k, vy * k);
         game.pointerUp(9, vx * k, vy * k);
         game.tick(1f / 60f);
