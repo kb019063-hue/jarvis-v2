@@ -50,6 +50,7 @@ public final class Game {
     private static final int M_FOOTBALL_CPU = 4;
     private static final int M_FOOTBALL_LOCAL = 5;
     static final int M_PARTY = 6;
+    static final int M_KOOUT = 7;
     private static final int PLAYER_COLOR = 0xFF48E879;
     private static final int CPU_COLOR = 0xFFFFE52E;
     private static final int PARTY_COLOR_3 = 0xFF38BDF8;
@@ -151,12 +152,17 @@ public final class Game {
     static final int A_PARTY = 640;
     static final int A_PARTY_RULE = 641;
     static final int A_PARTY_HUMANS = 642;
+    static final int A_KOOUT = 643;
+    static final int A_KOOUT_HUMANS = 644;
 
     private static final String[] PARTY_RULE_LABELS = {
             "PARTY \u00b7 4P FFA", "PARTY \u00b7 2V2 TEAM", "PARTY \u00b7 3P FFA"
     };
     private static final String[] PARTY_HUMAN_LABELS = {
             "", "HUMANS \u00b7 1P+CPU", "HUMANS \u00b7 2P+CPU", "HUMANS \u00b7 3P LOCAL", "HUMANS \u00b7 4P LOCAL"
+    };
+    private static final String[] KOOUT_HUMAN_LABELS = {
+            "", "SUMO \u00b7 1P VS CPU", "SUMO \u00b7 2P LOCAL"
     };
 
     private static final String[] EDITOR_TOOL_NAMES = {
@@ -171,7 +177,9 @@ public final class Game {
     static final int MOD_VAMPIRE = 5;
     static final int MOD_RADIOACTIVE = 6;
     static final int MOD_RANDOM_GRAV = 7;
-    static final int MODIFIER_COUNT = 8;
+    static final int MOD_MIRROR = 8;
+    static final int MOD_NO_HP_BAR = 9;
+    static final int MODIFIER_COUNT = 10;
 
     private static final String[] MODIFIER_LABELS = {
             "MOD \u00b7 STANDARD",
@@ -181,7 +189,9 @@ public final class Game {
             "MOD \u00b7 MYSTERY SWAP",
             "MOD \u00b7 VAMPIRE",
             "MOD \u00b7 RADIOACTIVE",
-            "MOD \u00b7 RANDOM GRAV"
+            "MOD \u00b7 RANDOM GRAV",
+            "MOD \u00b7 MIRROR",
+            "MOD \u00b7 BLIND HP"
     };
     private static final String[] MODIFIER_NAMES = {
             "Standard Rules",
@@ -191,7 +201,9 @@ public final class Game {
             "Mystery Swap",
             "Vampire Drain",
             "Radioactive Fallout",
-            "Random Gravity"
+            "Random Gravity",
+            "Mirror Match",
+            "Blind Health"
     };
     private static final int[] MODIFIER_COLORS = {
             0xFF8A9AB8,
@@ -201,7 +213,9 @@ public final class Game {
             0xFFFFD166,
             0xFFFF5D7A,
             0xFF7CFF4F,
-            0xFFB388FF
+            0xFFB388FF,
+            0xFF48CAE4,
+            0xFFF72585
     };
 
     /** Weapons ordered strictly from starter/cheapest (Fists, 0) to ultimate/most expensive (Energy Blade, 1500). */
@@ -214,12 +228,16 @@ public final class Game {
             Weapons.GAUNTLETS,     // 380
             Weapons.HOVER_BOOTS,   // 420
             Weapons.BOW,           // 460
+            Weapons.CARDS,         // 500
             Weapons.DUAL_SABERS,   // 520
+            Weapons.PICKAXE,       // 560
             Weapons.SHURIKEN,      // 580
             Weapons.BLINK_DAGGER,  // 620
+            Weapons.FLAIL,         // 660
             Weapons.HAMMER,        // 700
             Weapons.CROSSBOW,      // 740
             Weapons.WAND,          // 760
+            Weapons.UMBRELLA,      // 780
             Weapons.CHAIN_HOOK,    // 820
             Weapons.BATTLE_GUITAR, // 860
             Weapons.BOMB,          // 880
@@ -227,8 +245,10 @@ public final class Game {
             Weapons.ICE_STAFF,     // 1040
             Weapons.TRIDENT,       // 1080
             Weapons.PISTOL,        // 1100
+            Weapons.LASER_GUN,     // 1280
             Weapons.SCYTHE,        // 1350
             Weapons.PORTAL_GUN,    // 1420
+            Weapons.SCEPTER,       // 1460
             Weapons.ENERGY_BLADE   // 1500
     };
 
@@ -262,9 +282,11 @@ public final class Game {
     private int activeFighterCount = 2;
     private int partyRule = 0; // 0 = 4P FFA, 1 = 2V2 TEAM, 2 = 3P FFA
     private int partyHumans = 1; // 1..4 local human sticks in party mode
+    private int kooutHumans = 1; // 1 = vs CPU, 2 = 2P local in KOOUT Sumo mode
     private final int[] partyCrowns = new int[4];
     private float randomGravTimer = 4.5f;
     private float currentGravScale = 1f;
+    private float stageMotionTime = 0f;
 
     private int screen = S_TITLE;
     private int pendingMode = M_QUICK;
@@ -748,6 +770,13 @@ public final class Game {
             case A_PARTY:
                 openLoadout(M_PARTY);
                 break;
+            case A_KOOUT:
+                openLoadout(M_KOOUT);
+                break;
+            case A_KOOUT_HUMANS:
+                kooutHumans = kooutHumans == 1 ? 2 : 1;
+                announce(KOOUT_HUMAN_LABELS[kooutHumans]);
+                break;
             case A_PARTY_RULE:
                 partyRule = (partyRule + 1) % PARTY_RULE_LABELS.length;
                 if (partyRule == 2 && partyHumans > 3) {
@@ -768,16 +797,16 @@ public final class Game {
                 p2WeaponsOpen = !p2WeaponsOpen;
                 break;
             case A_P1_SCROLL_UP:
-                p1WeaponScroll = Math.max(0f, p1WeaponScroll - 280f);
+                p1WeaponScroll = Math.max(0f, p1WeaponScroll - 271f);
                 break;
             case A_P1_SCROLL_DOWN:
-                p1WeaponScroll = Math.min(p1MaxScroll, p1WeaponScroll + 280f);
+                p1WeaponScroll = Math.min(p1MaxScroll, p1WeaponScroll + 271f);
                 break;
             case A_P2_SCROLL_UP:
-                p2WeaponScroll = Math.max(0f, p2WeaponScroll - 280f);
+                p2WeaponScroll = Math.max(0f, p2WeaponScroll - 271f);
                 break;
             case A_P2_SCROLL_DOWN:
-                p2WeaponScroll = Math.min(p2MaxScroll, p2WeaponScroll + 280f);
+                p2WeaponScroll = Math.min(p2MaxScroll, p2WeaponScroll + 271f);
                 break;
             case A_MODIFIER_NEXT:
                 battleModifier = (battleModifier + 1) % MODIFIER_COUNT;
@@ -1142,7 +1171,7 @@ public final class Game {
     }
 
     private boolean isDuel() {
-        return mode == M_QUICK || mode == M_LOCAL || mode == M_PARTY;
+        return mode == M_QUICK || mode == M_LOCAL || mode == M_PARTY || mode == M_KOOUT;
     }
 
     private Fighter nearestEnemy(Fighter me) {
@@ -1166,7 +1195,8 @@ public final class Game {
     }
 
     private boolean isLocal() {
-        return mode == M_LOCAL || mode == M_FOOTBALL_LOCAL;
+        return mode == M_LOCAL || mode == M_FOOTBALL_LOCAL
+                || (mode == M_KOOUT && kooutHumans == 2);
     }
 
     private int opponentColor() {
@@ -1261,6 +1291,8 @@ public final class Game {
         arenaIndex = Math.max(0, Math.min(Maps.ALL.length - 1, map));
         arena = isFootball() ? Maps.FOOTBALL
                 : (useCustomArena && !arenaRandom ? customArena : Maps.ALL[arenaIndex]);
+        stageMotionTime = 0f;
+        arena.resetMotion();
         activeFighterCount = newMode == M_PARTY ? (partyRule == 2 ? 3 : 4) : 2;
         for (int i = 0; i < 4; i++) {
             partyCrowns[i] = 0;
@@ -1324,8 +1356,15 @@ public final class Game {
         }
         currentGravScale = 1f;
         randomGravTimer = 4.5f;
+        if (!isFootball() && battleModifier == MOD_MIRROR) {
+            int mirrorWep = rndWeapon();
+            int limit = newMode == M_BOSS ? 1 : activeFighterCount;
+            for (int i = 0; i < limit; i++) {
+                fighters[i].giveWeapon(mirrorWep);
+            }
+        }
         applyBattleModifiers();
-        mysterySwapTimer = 9.0f;
+        mysterySwapTimer = battleModifier == MOD_MIRROR ? 10.0f : 9.0f;
         cpu.reset();
         cpu2.reset();
         cpu3.reset();
@@ -1434,6 +1473,8 @@ public final class Game {
             fighters[i].jumpScale = jump;
             fighters[i].damageScale = dmgIn;
             fighters[i].gravityScale = grav;
+            fighters[i].kooutMode = (mode == M_KOOUT);
+            fighters[i].hideHealthBar = active && battleModifier == MOD_NO_HP_BAR;
         }
         // IMPOSSIBLE (difficulty 4): Overlord CPU gets apex speed & damage/poise armor!
         if (!isLocal() && profile.difficulty == 4) {
@@ -1643,26 +1684,34 @@ public final class Game {
             spawnTimer = 5.5f + rnd.nextFloat() * 3f;
             spawnPickup();
         }
-        if (battleModifier == MOD_MYSTERY_SWAP && phase == PH_FIGHT) {
+        if ((battleModifier == MOD_MYSTERY_SWAP || battleModifier == MOD_MIRROR) && phase == PH_FIGHT) {
             mysterySwapTimer -= dt;
             if (mysterySwapTimer <= 0f) {
-                mysterySwapTimer = 9.0f;
+                boolean mirror = battleModifier == MOD_MIRROR;
+                mysterySwapTimer = mirror ? 10.0f : 9.0f;
                 int limit = mode == M_BOSS ? 1 : activeFighterCount;
+                int sharedWep = mirror ? rndWeapon() : Weapons.FIST;
+                if (mirror && sharedWep == fighters[0].weapon) {
+                    sharedWep = (sharedWep + 1) % Weapons.COUNT;
+                }
                 for (int i = 0; i < limit; i++) {
                     Fighter sf = fighters[i];
                     if (!sf.dead) {
-                        int nw = rndWeapon();
-                        if (nw == sf.weapon) {
+                        int nw = mirror ? sharedWep : rndWeapon();
+                        if (!mirror && nw == sf.weapon) {
                             nw = (nw + 1) % Weapons.COUNT;
                         }
                         sf.giveWeapon(nw);
                         fx.ring(sf.x, sf.y - 6f, Weapons.color(nw), 28f, 0.35f);
-                        fx.floatText(sf.x, sf.y - 54f, Weapons.name(nw), 0xFFFFD166);
+                        fx.floatText(sf.x, sf.y - 54f,
+                                (mirror ? "MIRROR: " : "") + Weapons.name(nw), 0xFFFFD166);
                     }
                 }
                 sfx(SoundFx.PICKUP);
             }
         }
+        stageMotionTime += dt;
+        arena.stepMotion(stageMotionTime);
         if (battleModifier == MOD_RANDOM_GRAV && phase == PH_FIGHT) {
             randomGravTimer -= dt;
             if (randomGravTimer <= 0f) {
@@ -2217,6 +2266,50 @@ public final class Game {
                 spawnShot(f, w, f.facing, 0.06f, 1.05f, 1.12f);
                 break;
             }
+            case Weapons.LASER_GUN: // Laser Gun: 3-beam piercing plasma lance burst + recoil hop
+                spreadShots(f, w, angle, 3, 0.09f, 0.80f, 1.05f);
+                f.vx = -dirX * 300f;
+                f.vy = Math.min(f.vy, -120f);
+                f.onGround = false;
+                f.impulseT = Math.max(f.impulseT, 0.16f);
+                break;
+            case Weapons.FLAIL: // Flail: 360-degree whirlwind chain-maul rush
+                abilityDash(f, dirX, dirY, 640f, 1.32f);
+                abilityShockwave(f, 18f, 560f, 148f);
+                break;
+            case Weapons.CARDS: // Razor Cards: Royal Flush 5-card razor fan
+                spreadShots(f, w, angle, 5, 0.13f, 0.72f, 1.08f);
+                break;
+            case Weapons.PICKAXE: // War Pickaxe: seismic quake slam
+                abilityDash(f, dirX, Math.max(0.18f, dirY), 540f, 1.30f);
+                abilityShockwave(f, 19f, 560f, 152f);
+                fx.sparks(f.x, f.y + Fighter.FEET - 2f, 0xFF4CC9F0, 20, 290f);
+                break;
+            case Weapons.UMBRELLA: // Battle Parasol: updraft gust vault + wind vortex
+                f.vx = dirX * 420f;
+                f.vy = -590f;
+                f.onGround = false;
+                f.impulseT = Math.max(f.impulseT, 0.18f);
+                f.swingBoost = 1.30f;
+                f.startAttack();
+                abilityShockwave(f, 13f, 480f, 145f);
+                break;
+            case Weapons.SCEPTER: { // Void Scepter: singularity gravity implosion + dark orb
+                for (int fi = 0; fi < activeFighterCount; fi++) {
+                    Fighter foe = fighters[fi];
+                    if (foe == f || foe.team == f.team || foe.dead) continue;
+                    float dx = (f.x + dirX * 95f) - foe.x;
+                    float dy = (f.y - 8f) - foe.y;
+                    float d = (float) Math.sqrt(dx * dx + dy * dy) + 0.01f;
+                    if (d < 210f) {
+                        foe.vx += (dx / d) * 340f;
+                        foe.vy = Math.min(foe.vy, -150f);
+                        foe.impulseT = Math.max(foe.impulseT, 0.22f);
+                    }
+                }
+                spawnShot(f, w, dirX, dirY, 1.15f, 1.08f);
+                break;
+            }
             default:
                 return false;
         }
@@ -2334,6 +2427,12 @@ public final class Game {
             case Weapons.BATTLE_GUITAR: return 4.0f;
             case Weapons.TRIDENT: return 3.8f;
             case Weapons.PORTAL_GUN: return 3.6f;
+            case Weapons.LASER_GUN: return 3.4f;
+            case Weapons.FLAIL: return 4.0f;
+            case Weapons.CARDS: return 3.1f;
+            case Weapons.PICKAXE: return 3.8f;
+            case Weapons.UMBRELLA: return 3.3f;
+            case Weapons.SCEPTER: return 4.2f;
             default: return 3.5f;
         }
     }
@@ -2350,12 +2449,15 @@ public final class Game {
     private static float weaponMass(int weapon) {
         switch (weapon) {
             case Weapons.HAMMER: return 1.45f;
-            case Weapons.SCYTHE: return 1.35f;
+            case Weapons.SCYTHE:
+            case Weapons.FLAIL: return 1.35f;
+            case Weapons.PICKAXE: return 1.30f;
             case Weapons.BATTLE_GUITAR: return 1.25f;
             case Weapons.TRIDENT: return 1.20f;
             case Weapons.SPEAR: return 1.15f;
             case Weapons.ENERGY_BLADE: return 1.10f;
-            case Weapons.KATANA: return 0.95f;
+            case Weapons.KATANA:
+            case Weapons.UMBRELLA: return 0.95f;
             case Weapons.DUAL_SABERS: return 0.85f;
             case Weapons.BLINK_DAGGER: return 0.80f;
             default: return 1.0f;
@@ -2474,7 +2576,10 @@ public final class Game {
         if (zone == 2) {
             damage *= 1.20f;
         }
-        float poiseScale = zone == 1 ? 1.32f : 1f;
+        float poiseScale = (zone == 1 ? 1.32f : 1f) * (a.weapon == Weapons.PICKAXE ? 1.22f : 1f);
+        if (shielded && a.weapon == Weapons.PICKAXE) {
+            b.shield = Math.max(0.5f, b.shield - 12f);
+        }
         float attackAngle = a.currentWeaponAngle();
         float kx = (float) Math.cos(attackAngle) * d.knock * boost;
         float ky = (float) Math.sin(attackAngle) * d.knock * 0.45f
@@ -2734,6 +2839,8 @@ public final class Game {
                 p.deflected = true;
                 fx.floatText(bx, iy - 26f, "BATTED!", 0xFFFFD166);
             } else if (foe.weapon == Weapons.SWORD
+                    || foe.weapon == Weapons.KATANA
+                    || foe.weapon == Weapons.UMBRELLA
                     || foe.weapon == Weapons.DUAL_SABERS
                     || foe.weapon == Weapons.ENERGY_BLADE) {
                 float spd = Math.max(560f,
@@ -2826,6 +2933,20 @@ public final class Game {
                     }
                 }
             }
+            if (p.special == 9 && p.damage > 0f) {
+                for (int fi = 0; fi < activeFighterCount; fi++) {
+                    Fighter cand = fighters[fi];
+                    if (cand.dead || cand.team == self.team || cand.id == p.owner) continue;
+                    float dx = p.x - cand.x;
+                    float dy = p.y - (cand.y - 6f);
+                    float d = (float) Math.sqrt(dx * dx + dy * dy);
+                    if (d > 8f && d < 145f) {
+                        float pull = (1f - d / 145f) * 320f * dt;
+                        cand.vx += (dx / d) * pull;
+                        cand.vy += (dy / d) * pull * 0.45f;
+                    }
+                }
+            }
 
             // Sweep the projectile path for this frame; point-only checks let
             // fast shots tunnel through thin platforms at low frame rates.
@@ -2855,11 +2976,14 @@ public final class Game {
 
             Fighter foe = null;
             float hitT = -1f;
-            boolean baseCanHit = p.damage > 0f && (p.special != 3 || (!p.hitThisPass && p.hitCount < 2));
+            boolean baseCanHit = p.damage > 0f
+                    && (p.special != 3 || (!p.hitThisPass && p.hitCount < 2))
+                    && (p.special != 8 || p.hitCount < 2);
             if (!p.dead && baseCanHit) {
                 for (int fi = 0; fi < activeFighterCount; fi++) {
                     Fighter cand = fighters[fi];
                     if (cand.dead || cand.team == self.team || p.owner == cand.id) continue;
+                    if (p.special == 8 && cand.id == p.lastHitId) continue;
                     if (cand.iframes > 0f && p.special != 1) continue;
                     float t = projectileContactT(cand, p);
                     if (t >= 0f && (hitT < 0f || t < hitT)) {
@@ -2881,6 +3005,8 @@ public final class Game {
                     || p.y > arena.bounds.bottom + 300) {
                 if (p.special == 1) {
                     explode(p);
+                } else if (p.special == 9) {
+                    implodeSingularity(p);
                 } else {
                     int sparkCol = p.weapon == Weapons.PISTOL ? 0xFFFFE38A : p.color;
                     fx.sparks(p.x, p.y, sparkCol, p.weapon == Weapons.PISTOL ? 11 : 8, 190f);
@@ -2909,7 +3035,7 @@ public final class Game {
                             if (br.hp <= 0f) {
                                 detonateBarrel(br, p.owner);
                             }
-                            if (!(p.special == 3 && !p.returning)) {
+                            if (!(p.special == 3 && !p.returning) && p.special != 8) {
                                 p.dead = true;
                             }
                         }
@@ -2925,11 +3051,16 @@ public final class Game {
                 if (hitT >= 0f) {
                     // Place the impact at first contact on this frame's path,
                     // not beyond the fighter on a fast frame.
+                    float rawX = p.x;
+                    float rawY = p.y;
                     p.x = p.prevX + (p.x - p.prevX) * hitT;
                     p.y = p.prevY + (p.y - p.prevY) * hitT;
                     if (p.special == 3) {
                         p.hitCount++;
                         p.hitThisPass = true;
+                    } else if (p.special == 8) {
+                        p.hitCount++;
+                        p.lastHitId = foe.id;
                     }
                     if (p.special == 1) {
                         explode(p);
@@ -2990,6 +3121,8 @@ public final class Game {
                                 foe.onGround = false;
                                 fx.ring(foe.x, foe.y - 6f, 0xFFFF8C42, 26f, 0.30f);
                                 fx.floatText(foe.x, foe.y - 48f, "WARPED!", 0xFFFF8C42);
+                            } else if (p.special == 9) {
+                                implodeSingularity(p);
                             }
                             String hitLabel = (zone == 2 ? "HEADSHOT -" : "-")
                                     + Math.max(1, Math.round(dealt));
@@ -3000,7 +3133,10 @@ public final class Game {
                             host.vibrate(10);
                         }
                     }
-                    if (!(p.special == 3 && !p.returning)) {
+                    if (p.special == 8 && p.hitCount < 2) {
+                        p.x = rawX;
+                        p.y = rawY;
+                    } else if (!(p.special == 3 && !p.returning)) {
                         p.dead = true;
                     }
                 }
@@ -3008,6 +3144,28 @@ public final class Game {
 
             if (p.dead) {
                 shots.remove(i);
+            }
+        }
+    }
+
+    private void implodeSingularity(Projectile p) {
+        fx.ring(p.x, p.y, 0xFFB5179E, 36f, 0.36f);
+        fx.ring(p.x, p.y, 0xFF48CAE4, 18f, 0.28f);
+        fx.sparks(p.x, p.y, 0xFF48CAE4, 18, 280f);
+        shake = Math.max(shake, 7f);
+        Fighter owner = fighters[Math.max(0, Math.min(3, p.owner))];
+        for (int i = 0; i < activeFighterCount; i++) {
+            Fighter f = fighters[i];
+            if (f.dead || f == owner || f.team == owner.team) continue;
+            float dx = p.x - f.x;
+            float dy = p.y - (f.y - 6f);
+            float d = (float) Math.sqrt(dx * dx + dy * dy);
+            if (d > 4f && d < 140f) {
+                float t = 1f - d / 140f;
+                f.vx += (dx / d) * (360f * t + 110f);
+                f.vy = Math.min(f.vy, -140f - 120f * t);
+                f.impulseT = Math.max(f.impulseT, 0.24f);
+                fx.floatText(f.x, f.y - 52f, "VORTEX!", 0xFF48CAE4);
             }
         }
     }
@@ -3212,11 +3370,19 @@ public final class Game {
             b.y += b.vy * dt;
             b.vx *= (float) Math.exp(-5.5f * dt);
             for (int k = 0; k < arena.platforms.size(); k++) {
-                RectF r = arena.platforms.get(k).r;
+                Maps.Platform pl = arena.platforms.get(k);
+                RectF r = pl.r;
                 if (b.x >= r.left + 8f && b.x <= r.right - 8f
-                        && b.y >= r.top && b.y <= r.top + 32f && b.vy >= 0f) {
+                        && b.y >= r.top - 4f && b.y <= r.top + 32f && b.vy >= 0f) {
                     b.y = r.top;
+                    b.x += pl.dx;
                     b.vy = 0f;
+                    for (int ci = 0, cn = arena.conveyors.size(); ci < cn; ci++) {
+                        Maps.Conveyor cv = arena.conveyors.get(ci);
+                        if (b.x >= cv.x && b.x <= cv.x + cv.w && Math.abs(b.y - cv.y) <= 5f) {
+                            b.x += cv.speed * dt;
+                        }
+                    }
                 }
             }
             for (int h = 0; h < arena.hazards.size(); h++) {
@@ -3377,11 +3543,14 @@ public final class Game {
             if (!inside) {
                 continue;
             }
-            if (profile.instantKO) {
+            if (profile.instantKO || mode == M_KOOUT) {
                 f.kill(0);
-                fx.ring(f.x, f.y, 0xFFFF9F43, 34, 0.5f);
+                fx.ring(f.x, f.y, mode == M_KOOUT ? 0xFFFFD166 : 0xFFFF9F43, 38, 0.5f);
                 fx.blood(f.x, f.y, f.accent, 10, 0);
-                shake = 9f;
+                if (mode == M_KOOUT) {
+                    fx.floatText(f.x, f.y - 36f, "RING OUT!", 0xFFFFD166);
+                }
+                shake = 10f;
                 return;
             }
             float dps = hz.type == Maps.HAZ_LAVA ? 45f : (hz.type == Maps.HAZ_SPIKES ? 35f : 26f);
@@ -3406,7 +3575,26 @@ public final class Game {
     }
 
     private void checkBounds(Fighter f) {
-        if (!f.dead && f.y > arena.bounds.bottom + 140) {
+        if (f.dead) {
+            return;
+        }
+        if (mode == M_KOOUT) {
+            boolean sideOut = f.x < arena.bounds.left - 48f || f.x > arena.bounds.right + 48f;
+            boolean skyOut = f.y < arena.bounds.top - 115f && f.vy < -180f;
+            boolean pitOut = f.y > arena.bounds.bottom + 100f;
+            if (sideOut || skyOut || pitOut) {
+                float bx = Math.max(arena.bounds.left + 24f, Math.min(arena.bounds.right - 24f, f.x));
+                float by = Math.max(arena.bounds.top + 36f, Math.min(arena.bounds.bottom - 24f, f.y));
+                fx.ring(bx, by, 0xFFFF3864, 52f, 0.55f);
+                fx.ring(bx, by, 0xFFFFD166, 30f, 0.40f);
+                fx.sparks(bx, by, 0xFFFFD166, 26, 420f);
+                fx.floatText(bx, by - 28f, "RING OUT!", 0xFFFFD166);
+                shake = Math.max(shake, 12f);
+                f.kill(f.vx * 0.4f);
+            }
+            return;
+        }
+        if (f.y > arena.bounds.bottom + 140) {
             f.kill(0);
         }
     }
@@ -3540,7 +3728,11 @@ public final class Game {
         }
         float a;
         float b;
-        if (mode == M_PARTY && partyRule == 1) {
+        if (mode == M_KOOUT) {
+            // In Sumo KOOUT, lower accumulated knockback % takes the round on timeout.
+            a = -fighters[0].kooutDamage / 100f;
+            b = -fighters[1].kooutDamage / 100f;
+        } else if (mode == M_PARTY && partyRule == 1) {
             a = ((fighters[0].dead ? 0f : fighters[0].health)
                     + (fighters[2].dead ? 0f : fighters[2].health)) * 0.5f / 100f;
             b = ((fighters[1].dead ? 0f : fighters[1].health)
@@ -3640,6 +3832,8 @@ public final class Game {
         roundTimedOut = false;
         roundClock = ROUND_SECONDS;
         releaseControls();
+        stageMotionTime = 0f;
+        arena.resetMotion();
         fighters[0].reset(Maps.safeSpawnX(arena, arena.spawnAx, arena.spawnAy + Fighter.FEET),
                 arena.spawnAy);
         fighters[1].reset(Maps.safeSpawnX(arena, arena.spawnBx, arena.spawnBy + Fighter.FEET),
@@ -3655,8 +3849,14 @@ public final class Game {
         }
         currentGravScale = 1f;
         randomGravTimer = 4.5f;
+        if (battleModifier == MOD_MIRROR) {
+            int mirrorWep = rndWeapon();
+            for (int i = 0; i < activeFighterCount; i++) {
+                fighters[i].giveWeapon(mirrorWep);
+            }
+        }
         applyBattleModifiers();
-        mysterySwapTimer = 9.0f;
+        mysterySwapTimer = battleModifier == MOD_MIRROR ? 10.0f : 9.0f;
         p1Combo = 0;
         p1ComboTimer = 0f;
         shots.clear();
@@ -3866,6 +4066,7 @@ public final class Game {
             body.facing = f.facing;
             body.hair = f.hair;
             body.accent = f.accent;
+            body.openSideBounds = f.kooutMode;
             body.update(dt, arena, null, null, 0f, profile.gravity ? 1f : 0f);
 
             if (f.down) {
@@ -4292,6 +4493,39 @@ public final class Game {
             g.rrect(r.left, r.top, r.width(), r.height(), 8, body);
             g.rect(r.left, r.top, r.width(), 7f, top);
             g.rect(r.left, r.top + 7f, r.width(), 3f, Painter.withAlpha(0xFF000000, 60));
+            if (p.isMoving()) {
+                int glow = Painter.withAlpha(0xFF64DFDF, (int) (95 + 85 * pulse));
+                g.rrect(r.left + 12f, r.bottom - 2f, r.width() - 24f, 5f, 2.5f, glow);
+                g.circle(r.left + 26f, r.bottom + 3f, 4.5f, glow);
+                g.circle(r.right - 26f, r.bottom + 3f, 4.5f, glow);
+            }
+        }
+
+        // Motorized Conveyor Belts with scrolling hazard chevrons
+        for (int i = 0; i < arena.conveyors.size(); i++) {
+            Maps.Conveyor cv = arena.conveyors.get(i);
+            int dir = cv.speed >= 0f ? 1 : -1;
+            g.rrect(cv.x, cv.y - 4f, cv.w, 10f, 4f, 0xFF1A202E);
+            g.rrectStroke(cv.x, cv.y - 4f, cv.w, 10f, 4f, 1.5f, 0xCCFFB703);
+            float spacing = 26f;
+            float scrollOff = ((time * Math.abs(cv.speed) * 0.45f) % spacing) * dir;
+            int chevCount = Math.max(2, (int) (cv.w / spacing));
+            for (int k = 0; k < chevCount; k++) {
+                float cx = cv.x + 12f + ((k * spacing + scrollOff + cv.w * 4f) % Math.max(20f, cv.w - 24f));
+                float cy = cv.y + 1f;
+                g.stroke(cx - dir * 5f, cy - 3.2f, cx + dir * 4f, cy, 2.2f, 0xFFFFD166);
+                g.stroke(cx - dir * 5f, cy + 3.2f, cx + dir * 4f, cy, 2.2f, 0xFFFFD166);
+            }
+        }
+
+        // Sumo KOOUT side Blast-Zone boundary beams
+        if (mode == M_KOOUT) {
+            int bzAlpha = (int) (75 + 95 * pulse);
+            int bzCol = Painter.withAlpha(0xFFFF3864, bzAlpha);
+            g.stroke(arena.bounds.left + 3f, arena.bounds.top + 40f,
+                    arena.bounds.left + 3f, arena.bounds.bottom, 4.5f, bzCol);
+            g.stroke(arena.bounds.right - 3f, arena.bounds.top + 40f,
+                    arena.bounds.right - 3f, arena.bounds.bottom, 4.5f, bzCol);
         }
 
         // Kinetic Jump Pads with animated energy chevrons
@@ -4414,6 +4648,19 @@ public final class Game {
             }
             g.circle(0f, 0f, 4.5f, 0xFF1E2638);
             g.circle(0f, 0f, 2.0f, 0xFFFFFFFF);
+        } else if (p.special == 8) {
+            g.rrect(-24f, -4.5f, 44f, 9f, 4.5f, Painter.withAlpha(p.color, 130));
+            g.rrect(-18f, -2.4f, 36f, 4.8f, 2.4f, p.color);
+            g.rrect(-12f, -1.2f, 28f, 2.4f, 1.2f, 0xFFFFFFFF);
+        } else if (p.special == 9) {
+            g.circle(0f, 0f, 13f, 0x553A0CA3);
+            g.circle(0f, 0f, 9f, p.color);
+            g.circle(0f, 0f, 5f, 0xFF48CAE4);
+            g.circle(0f, 0f, 2.2f, 0xFFFFFFFF);
+        } else if (p.weapon == Weapons.CARDS) {
+            g.rrect(-9f, -6f, 18f, 12f, 2f, 0xFFF8FAFC);
+            g.rrect(-6.5f, -4f, 13f, 8f, 1.4f, p.color);
+            g.circle(0f, 0f, 2.2f, 0xFFFFFFFF);
         } else if (p.weapon == Weapons.BOW || p.weapon == Weapons.CROSSBOW) {
             boolean heavy = p.weapon == Weapons.CROSSBOW;
             g.stroke(-20, 0, 17, 0, heavy ? 4.0f : 3.0f, heavy ? 0xFFFF9B85 : 0xFFE8D8B8);
@@ -4584,7 +4831,8 @@ public final class Game {
                 : mode == M_SURVIVAL ? "WAVE " + wave
                 : (mode == M_BOSS ? "BOSS " + (bossIndex + 1) + " / " + BOSS_NAMES.length
                 : (mode == M_PARTY ? (PARTY_RULE_LABELS[partyRule] + " · R" + roundNumber + " · " + clockText(roundClock))
-                : "ROUND " + roundNumber + " · " + clockText(roundClock)));
+                : (mode == M_KOOUT ? ("SUMO KOOUT · R" + roundNumber + " · " + clockText(roundClock))
+                : "ROUND " + roundNumber + " · " + clockText(roundClock))));
         boolean warn = (isFootball() && matchClock <= 10f) || (isDuel() && roundClock <= 10f);
         g.textCenter(mid, viewW / 2, 40, warn ? 0xFFFF8A8A : 0xCCFFFFFF);
         if (mode == M_SURVIVAL) {
@@ -4638,9 +4886,11 @@ public final class Game {
     private void drawPartyHealth(Painter g, float x, float y, float w, Fighter f,
                                  boolean right, int crowns) {
         g.rrect(x, y, w, 12f, 6f, 0x66000000);
-        float pct = f.dead ? 0f : Math.max(0f, f.health / Math.max(1f, f.maxHealth));
+        boolean blind = battleModifier == MOD_NO_HP_BAR;
+        float pct = f.dead ? 0f : (blind ? 1f : Math.max(0f, f.health / Math.max(1f, f.maxHealth)));
         float fw = (w - 4f) * pct;
-        int col = pct > 0.55f ? 0xFF6BE88A : (pct > 0.25f ? 0xFFFFC46B : 0xFFFF5D5D);
+        int col = blind ? 0x88F72585
+                : (pct > 0.55f ? 0xFF6BE88A : (pct > 0.25f ? 0xFFFFC46B : 0xFFFF5D5D));
         if (fw > 0.5f) {
             if (right) {
                 g.rrect(x + 2f + (w - 4f - fw), y + 2f, fw, 8f, 4f, col);
@@ -4650,6 +4900,7 @@ public final class Game {
         }
         g.size(10.5f);
         String tag = f.name + " · " + Weapons.name(f.weapon)
+                + (blind && !f.dead ? " · ???" : "")
                 + (partyRule != 1 && crowns > 0 ? " ★" + crowns : "");
         if (right) {
             g.align(Paint.Align.RIGHT);
@@ -4662,13 +4913,31 @@ public final class Game {
 
     private void drawHealth(Painter g, float x, float y, float w, Fighter f, boolean right) {
         g.rrect(x, y, w, 16, 8, 0x66000000);
-        float pct = Math.max(0, f.health / f.maxHealth);
-        float fw = (w - 4) * pct;
-        int col = pct > 0.55f ? 0xFF6BE88A : (pct > 0.25f ? 0xFFFFC46B : 0xFFFF5D5D);
-        if (right) {
-            g.rrect(x + 2 + (w - 4 - fw), y + 2, fw, 12, 6, col);
+        if (mode == M_KOOUT) {
+            int kPct = Math.round(f.kooutDamage);
+            float barFrac = Math.min(1f, f.kooutDamage / 240f);
+            float fw = Math.max(6f, (w - 4f) * barFrac);
+            int kCol = kPct < 80 ? 0xFFFFE066 : (kPct < 160 ? 0xFFFF922B : 0xFFFF3864);
+            if (right) {
+                g.rrect(x + 2 + (w - 4 - fw), y + 2, fw, 12, 6, kCol);
+            } else {
+                g.rrect(x + 2, y + 2, fw, 12, 6, kCol);
+            }
+            g.size(11.5f);
+            g.textCenter(kPct + "% KNOCKBACK", x + w * 0.5f, y + 12.2f, 0xFFFFFFFF);
+        } else if (battleModifier == MOD_NO_HP_BAR && !f.dead) {
+            g.rrect(x + 2, y + 2, w - 4, 12, 6, 0x88F72585);
+            g.size(11f);
+            g.textCenter("??? BLIND HP", x + w * 0.5f, y + 12f, 0xFFFFFFFF);
         } else {
-            g.rrect(x + 2, y + 2, fw, 12, 6, col);
+            float pct = Math.max(0, f.health / f.maxHealth);
+            float fw = (w - 4) * pct;
+            int col = pct > 0.55f ? 0xFF6BE88A : (pct > 0.25f ? 0xFFFFC46B : 0xFFFF5D5D);
+            if (right) {
+                g.rrect(x + 2 + (w - 4 - fw), y + 2, fw, 12, 6, col);
+            } else {
+                g.rrect(x + 2, y + 2, fw, 12, 6, col);
+            }
         }
         if (profile.energyShield) {
             float sp = Math.max(0, f.shield / f.maxShield);
@@ -4766,13 +5035,13 @@ public final class Game {
         y += bh + gap + (wide ? 6f : 4f);
 
         // ---- extra modes: chips, so the three above stay the loudest ----
-        float cg = 5f;
-        float cw = (pw - cg * 3f) / 4f;
+        float cg = 4f;
+        float cw = (pw - cg * 4f) / 5f;
         float ch = wide ? 38f : 36f;
-        String[] chipLabels = { "PARTY", "BOSS", "FOOTBALL", "2P BALL" };
-        int[] chipActions = { A_PARTY, A_BOSS, A_FOOTBALL_CPU, A_FOOTBALL_LOCAL };
-        int[] chipTints = { 0xFFC77DFF, 0xFFFF9F43, 0xFF9BE86B, 0xFF51E5FF };
-        for (int i = 0; i < 4; i++) {
+        String[] chipLabels = { "KOOUT", "PARTY", "BOSS", "FOOTBALL", "2P BALL" };
+        int[] chipActions = { A_KOOUT, A_PARTY, A_BOSS, A_FOOTBALL_CPU, A_FOOTBALL_LOCAL };
+        int[] chipTints = { 0xFFFF3864, 0xFFC77DFF, 0xFFFF9F43, 0xFF9BE86B, 0xFF51E5FF };
+        for (int i = 0; i < 5; i++) {
             chip(g, px + i * (cw + cg), y, cw, ch, chipLabels[i], chipActions[i], chipTints[i]);
         }
 
@@ -4963,7 +5232,12 @@ public final class Game {
     private void chip(Painter g, float x, float y, float w, float h, String label, int action, int tint) {
         g.rrect(x, y, w, h, 9, Painter.withAlpha(tint, 46));
         g.rrectStroke(x, y, w, h, 9, 1.6f, Painter.withAlpha(tint, 190));
-        g.size(Math.min(15f, h * 0.46f));
+        float sz = Math.min(15f, h * 0.46f);
+        g.size(sz);
+        float tw = g.text.measureText(label);
+        if (tw > w - 8f) {
+            g.size(Math.max(8.5f, sz * (w - 8f) / tw));
+        }
         g.textCenter(label, x + w / 2f, y + h * 0.64f, 0xFFFFFFFF);
         addBtn(x, y, w, h, action);
     }
@@ -5165,8 +5439,8 @@ public final class Game {
         // card wide enough for the name, where three columns left a lone card.
         // Narrower windows drop to three or two columns so names stay readable
         // and the cards never shrink past the size of a thumb.
-        int cols = wide ? 4 : (viewW >= 700f ? 4 : (viewW >= 520f ? 3 : 2));
-        float gap = 12f;
+        int cols = viewW >= 520f ? 4 : 2;
+        float gap = viewW >= 700f ? 10f : 7f;
         float cw = (gridW - (cols - 1) * gap) / cols;
         float startX = 40f;
         float startY = 118f;
@@ -5179,8 +5453,6 @@ public final class Game {
         for (int i = 0; i < Maps.ALL.length; i++) {
             int col = i % cols;
             int row = i / cols;
-            // A last row with fewer cards than columns is centred, so ten
-            // arenas never leave one card stranded in the corner.
             int inRow = Math.min(cols, Maps.ALL.length - row * cols);
             float rowX = startX + (cols - inRow) * (cw + gap) / 2f;
             float x = rowX + col * (cw + gap);
@@ -5191,19 +5463,24 @@ public final class Game {
             Maps.Arena a = Maps.ALL[i];
             boolean sel = !useCustomArena && i == arenaIndex;
             g.rrect(x, y, cw, ch, 12, 0x55000000);
-            float pvH = ch - 30f;
-            g.gradient(x + 8, y + 8, cw - 16, pvH, a.skyTop, a.skyBottom);
+            float pvH = Math.max(18f, ch - 24f);
+            g.gradient(x + 6, y + 6, cw - 12, pvH, a.skyTop, a.skyBottom);
             for (int k = 0; k < a.platforms.size() && k < 6; k++) {
                 RectF r = a.platforms.get(k).r;
-                float px = x + 8 + (r.left / a.bounds.width()) * (cw - 16);
-                float pw = Math.max(8, (r.width() / a.bounds.width()) * (cw - 16));
-                float py = y + 8 + (r.top / a.bounds.height()) * pvH;
-                g.rect(px, py, Math.min(pw, cw - 16 - (px - x - 8)), 5, a.accent);
+                float px = x + 6 + (r.left / a.bounds.width()) * (cw - 12);
+                float pw = Math.max(6, (r.width() / a.bounds.width()) * (cw - 12));
+                float py = y + 6 + (r.top / a.bounds.height()) * pvH;
+                g.rect(px, py, Math.min(pw, cw - 12 - (px - x - 6)), 4, a.accent);
             }
             g.rrectStroke(x, y, cw, ch, 12, sel ? 3f : 1.5f,
                     sel ? 0xFFFFC46B : 0x33FFFFFF);
-            g.size(Math.min(15f, ch * 0.13f));
-            g.textCenter(a.name, x + cw / 2f, y + ch - 10, 0xFFFFFFFF);
+            float mSz = Math.min(14f, ch * 0.16f);
+            g.size(mSz);
+            float mw = g.text.measureText(a.name);
+            if (mw > cw - 8f) {
+                g.size(Math.max(8f, mSz * (cw - 8f) / mw));
+            }
+            g.textCenter(a.name, x + cw / 2f, y + ch - 7, 0xFFFFFFFF);
             addBtn(x, y, cw, ch, A_MAP_BASE + i);
         }
 
@@ -5322,7 +5599,7 @@ public final class Game {
             }
             g.rrectStroke(x, y, cw, ch, 11, sel ? 2.6f : 1.2f,
                     sel ? 0xFFFFFFFF : (equipped ? 0xFFFFC46B : 0x33FFFFFF));
-            WeaponChip(g, i, x + cw / 2f, y + ch * 0.27f, owned, Math.min(cw, ch * 0.90f),
+            WeaponChip(g, i, x + cw / 2f, y + ch * 0.23f, owned, Math.min(cw, ch * 0.78f),
                     x + cw - 15f, y + 15f);
             float nameSz = Math.min(13.0f, cw * 0.145f);
             g.size(nameSz);
@@ -5330,7 +5607,8 @@ public final class Game {
             if (nameW > cw - 8f) {
                 g.size(Math.max(8.0f, nameSz * (cw - 8f) / nameW));
             }
-            g.textCenter(d.name, x + cw / 2f, y + ch * 0.61f, owned ? 0xFFFFFFFF : 0x99FFFFFF);
+            g.textCenter(d.name, x + cw / 2f, y + ch * (ch < 68f ? 0.56f : 0.61f),
+                    owned ? 0xFFFFFFFF : 0x99FFFFFF);
             if (!owned) {
                 // The price tag is a small coin pill, so a shopper reads it as
                 // "this costs coins" the same way the balance does up top.
@@ -5462,6 +5740,7 @@ public final class Game {
             case M_FOOTBALL_CPU: return "FOOTBALL";
             case M_FOOTBALL_LOCAL: return "FOOTBALL \u00b7 2P";
             case M_PARTY: return "PARTY ARENA";
+            case M_KOOUT: return "SUMO KOOUT";
             default: return "1 PLAYER";
         }
     }
@@ -5499,8 +5778,10 @@ public final class Game {
                 ? ("5-Boss gauntlet  \u00b7  Clears " + profile.bossClears)
                 : (pendingMode == M_PARTY
                 ? (PARTY_RULE_LABELS[partyRule] + "  \u00b7  " + PARTY_HUMAN_LABELS[partyHumans] + "  \u00b7  First to 2")
+                : (pendingMode == M_KOOUT
+                ? ("Infinite HP  \u00b7  Escalating % Knockback  \u00b7  Ring-Out K.O.")
                 : (pendingMode == M_LOCAL ? "Split-screen duel  \u00b7  First to 2"
-                : "Duel vs CPU  \u00b7  First to 2")));
+                : "Duel vs CPU  \u00b7  First to 2"))));
         g.size(wide ? 11.5f : 10f);
         g.text(sub, 27f, 65f, 0x88DCE6FF);
         drawCoinPillAt(g, coinX, 20f, coinW, 40f);
@@ -5662,11 +5943,12 @@ public final class Game {
         boolean bossMode = pendingMode == M_BOSS;
         int rightWep = bossMode ? BOSS_WEAPONS[0] : p2WeaponChoice;
 
+        boolean kooutLocal = pendingMode == M_KOOUT && kooutHumans == 2;
         if (!p2WeaponsOpen) {
             drawWeaponSlotCard(g, rSlotX, slotY, slotW, slotH,
-                    pendingMode == M_LOCAL ? "2P WEAPON" : (bossMode ? "BOSS GEAR" : "CPU WEAPON"),
+                    (pendingMode == M_LOCAL || kooutLocal) ? "2P WEAPON" : (bossMode ? "BOSS GEAR" : "CPU WEAPON"),
                     rightWep, false, A_TOGGLE_P2_WEAPONS,
-                    pendingMode == M_LOCAL ? 0xFF4CC35A : 0xFFFF6B8A);
+                    (pendingMode == M_LOCAL || kooutLocal) ? 0xFF4CC35A : 0xFFFF6B8A);
         }
 
         float p2BaseRight = p2WeaponsOpen ? p2DrawerBounds.left - 10f : (rSlotX - 8f);
@@ -5675,9 +5957,9 @@ public final class Game {
                 : (viewW - 124f);
         float p2Y = p1Y;
         int rightColor = bossMode ? BOSS_COLORS[0]
-                : (pendingMode == M_LOCAL ? localOpponentColor()
+                : ((pendingMode == M_LOCAL || kooutLocal) ? localOpponentColor()
                 : (profile.skinColor == CPU_COLOR ? 0xFFFF6B8A : CPU_COLOR));
-        String rightTag = pendingMode == M_LOCAL ? "2P" : (bossMode ? "IRONCLAD" : "CPU");
+        String rightTag = (pendingMode == M_LOCAL || kooutLocal) ? "2P" : (bossMode ? "IRONCLAD" : "CPU");
 
         if (!p2WeaponsOpen || wide) {
             float mainP2X = (pendingMode == M_PARTY && partyRule != 2 && wide && !p2WeaponsOpen)
@@ -5744,6 +6026,17 @@ public final class Game {
                 int p2h = Math.max(0, Math.min(HAIR_NAMES.length - 1, profile.p2HairStyle));
                 drawSkinOrDiffPill(g, p2PillX, 468f, pillW, 38f,
                         "STYLE \u00b7 " + HAIR_NAMES[p2h], 0xFFFF6B8A, A_P2_HAIR_NEXT);
+            } else if (pendingMode == M_KOOUT) {
+                drawSkinOrDiffPill(g, p2PillX, 420f, pillW, pillH,
+                        KOOUT_HUMAN_LABELS[kooutHumans], 0xFFFF3864, A_KOOUT_HUMANS);
+                if (kooutHumans == 2) {
+                    drawSkinOrDiffPill(g, p2PillX, 468f, pillW, 38f,
+                            "2P \u00b7 " + skinName(localOpponentColor()), localOpponentColor(), A_P2_SKIN_NEXT);
+                } else {
+                    int diffIdx = Math.max(0, Math.min(DIFF_NAMES.length - 1, profile.difficulty));
+                    drawSkinOrDiffPill(g, p2PillX, 468f, pillW, 38f,
+                            "CPU \u00b7 " + DIFF_NAMES[diffIdx], DIFF_COLORS[diffIdx], A_DIFF);
+                }
             } else if (pendingMode == M_PARTY) {
                 drawSkinOrDiffPill(g, p2PillX, 420f, pillW, pillH,
                         PARTY_HUMAN_LABELS[partyHumans], 0xFFFFD166, A_PARTY_HUMANS);
@@ -6284,9 +6577,9 @@ public final class Game {
             p2ListRect.set(dx + 4f, listTop, dx + dw - 4f, listBot);
         }
 
-        int totalRows = Weapons.COUNT + 1; // Row 0 = ? Random, Rows 1..12 = WEAPON_PRICE_ORDER
-        float rowH = 50f;
-        float rowGap = 4f;
+        int totalRows = Weapons.COUNT + 1; // Row 0 = ? Random, Rows 1..30 = WEAPON_PRICE_ORDER
+        float rowH = 42f;
+        float rowGap = 3f;
         float contentH = totalRows * (rowH + rowGap) + 4f;
         float maxScroll = Math.max(0f, contentH - listH);
         if (leftSide) {
@@ -6313,14 +6606,14 @@ public final class Game {
                 g.rrect(rowX, ry, rowW, rowH, 9f, activeRnd ? 0x33FFC46B : 0x66080D18);
                 g.rrectStroke(rowX, ry, rowW, rowH, 9f, activeRnd ? 2.2f : 1.1f,
                         activeRnd ? 0xFFFFC46B : 0x33FFFFFF);
-                g.circle(rowX + 24f, ry + rowH * 0.5f, 15f, 0x33FFC46B);
-                g.size(19f);
-                g.textCenter("?", rowX + 24f, ry + rowH * 0.5f + 7f, 0xFFFFE38A);
-                g.size(13f);
-                g.text("Random", rowX + 48f, ry + 22f, 0xFFFFFFFF);
-                g.size(9.5f);
+                g.circle(rowX + 23f, ry + rowH * 0.5f, 13.5f, 0x33FFC46B);
+                g.size(18f);
+                g.textCenter("?", rowX + 23f, ry + rowH * 0.5f + 6.5f, 0xFFFFE38A);
+                g.size(12.5f);
+                g.text("Random", rowX + 45f, ry + 18.5f, 0xFFFFFFFF);
+                g.size(9.2f);
                 g.text(bossLocked ? "Boss gauntlet fixed" : (activeRnd ? "EQUIPPED \u00b7 MYSTERY" : "Mystery weapon"),
-                        rowX + 48f, ry + 38f, activeRnd ? 0xFFFFD166 : 0x88DCE6FF);
+                        rowX + 45f, ry + 33f, activeRnd ? 0xFFFFD166 : 0x88DCE6FF);
             } else {
                 int wId = WEAPON_PRICE_ORDER[r - 1];
                 Weapons.Def d = Weapons.DEFS[wId];
@@ -6336,28 +6629,28 @@ public final class Game {
                         (selected || equipped) ? 2.1f : 1.1f,
                         equipped ? 0xFF7BE88A : (selected ? 0xFFFFFFFF : (isLast ? 0x887DF9FF : 0x2EFFFFFF)));
 
-                g.circle(rowX + 24f, ry + rowH * 0.5f, 15f, 0x22FFFFFF);
-                WeaponChip(g, wId, rowX + 24f, ry + rowH * 0.5f, owned, 64f,
-                        rowX + 34f, ry + 14f);
+                g.circle(rowX + 23f, ry + rowH * 0.5f, 13.5f, 0x22FFFFFF);
+                WeaponChip(g, wId, rowX + 23f, ry + rowH * 0.5f, owned, 56f,
+                        rowX + 33f, ry + 12f);
 
-                float tx = rowX + 46f;
-                float maxNameW = rowW - 54f;
-                g.size(12.5f);
+                float tx = rowX + 45f;
+                float maxNameW = rowW - 53f;
+                g.size(12.0f);
                 float nw = g.text.measureText(d.name);
                 if (nw > maxNameW) {
-                    g.size(Math.max(9.5f, 12.5f * maxNameW / nw));
+                    g.size(Math.max(9.2f, 12.0f * maxNameW / nw));
                 }
-                g.text(d.name, tx, ry + 21f, owned ? 0xFFFFFFFF : 0xBBBBC8DC);
+                g.text(d.name, tx, ry + 18.5f, owned ? 0xFFFFFFFF : 0xBBBBC8DC);
 
-                g.size(9.5f);
+                g.size(9.2f);
                 if (!owned) {
-                    g.circle(tx + 5f, ry + 34f, 4.2f, 0xFFFFC46B);
-                    g.text(d.cost + (isLast ? " \u00b7 ULTIMATE" : " coins"), tx + 13f, ry + 38f, 0xFFFFC46B);
+                    g.circle(tx + 4.5f, ry + 29.5f, 3.8f, 0xFFFFC46B);
+                    g.text(d.cost + (isLast ? " \u00b7 ULTIMATE" : " coins"), tx + 12.5f, ry + 33f, 0xFFFFC46B);
                 } else if (equipped) {
-                    g.text("EQUIPPED", tx, ry + 38f, 0xFF9BE86B);
+                    g.text("EQUIPPED", tx, ry + 33f, 0xFF9BE86B);
                 } else {
                     g.text(d.cost == 0 ? "STARTER \u00b7 OWNED" : ("OWNED" + (isLast ? " \u00b7 ULTIMATE" : "")),
-                            tx, ry + 38f, 0x889BE86B);
+                            tx, ry + 33f, 0x889BE86B);
                 }
             }
 
@@ -6605,7 +6898,7 @@ public final class Game {
                 + "  \u00b7  Best streak " + profile.bestStreak
                 + "  \u00b7  Best wave " + profile.bestWave
                 + "  \u00b7  Boss clears " + profile.bossClears, x, viewH - 30, 0x88FFFFFF);
-        g.text("Stick Duelist v0.3.19 \u00b7 built in Arena Agent Mode", x, viewH - 13, 0x66FFFFFF);
+        g.text("Stick Duelist v0.3.20 \u00b7 built in Arena Agent Mode", x, viewH - 13, 0x66FFFFFF);
         c.restore();
     }
 
@@ -6860,6 +7153,9 @@ public final class Game {
      */
     private void openLoadout(int m) {
         pendingMode = m;
+        if (m == M_KOOUT && !useCustomArena && !arenaRandom) {
+            arenaIndex = Maps.ALL.length - 1; // Sumo Shrine showcase stage
+        }
         weaponCursor = profile.starter;
         p2WeaponCursor = p2WeaponChoice >= 0 ? p2WeaponChoice : Weapons.FIST;
         p1WeaponsOpen = false;
@@ -6922,6 +7218,14 @@ public final class Game {
         partyRule = Math.max(0, Math.min(2, rule));
         int maxH = partyRule == 2 ? 3 : 4;
         partyHumans = Math.max(1, Math.min(maxH, humans));
+    }
+
+    void debugConfigureKoout(int humans) {
+        kooutHumans = humans >= 2 ? 2 : 1;
+    }
+
+    int debugKooutHumans() {
+        return kooutHumans;
     }
 
     int debugPartyCrown(int idx) {

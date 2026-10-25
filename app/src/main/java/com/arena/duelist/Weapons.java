@@ -62,6 +62,12 @@ public final class Weapons {
     public static final int BATTLE_GUITAR = 21;
     public static final int TRIDENT = 22;
     public static final int PORTAL_GUN = 23;
+    public static final int LASER_GUN = 24;
+    public static final int FLAIL = 25;
+    public static final int CARDS = 26;
+    public static final int PICKAXE = 27;
+    public static final int UMBRELLA = 28;
+    public static final int SCEPTER = 29;
 
     /**
      * Attack cadence, in seconds between the starts of two swings.
@@ -121,6 +127,18 @@ public final class Weapons {
                     "Release: tidal lunge & hydro fan."),
             new Def("Portal Gun", RANGED, 12f, 0f, 0.52f, 260f, 0xFFFF8C42, 1420, 920f, 5, 6,
                     "Warps foes. Release: rift blink. 5 ammo."),
+            new Def("Laser Gun", RANGED, 14f, 0f, 0.50f, 220f, 0xFFFF3864, 1280, 1950f, 6, 8,
+                    "Piercing beam. Release: tri-beam. 6 ammo."),
+            new Def("Flail", MELEE, 21f, 68f, 0.76f, 560f, 0xFFFF9F1C, 660, 0, -1, 0,
+                    "Spiked chain. Release: 360 maul."),
+            new Def("Razor Cards", THROW, 12f, 0f, 0.42f, 210f, 0xFFF72585, 500, 1320f, 5, 0,
+                    "Spinning deck. Release: 5-card fan. 5 ammo."),
+            new Def("War Pickaxe", MELEE, 20f, 60f, 0.72f, 520f, 0xFF4CC9F0, 560, 0, -1, 0,
+                    "Guard-breaker. Release: quake slam."),
+            new Def("Battle Parasol", MELEE, 14f, 58f, 0.52f, 350f, 0xFFFF70A6, 780, 0, -1, 0,
+                    "Air-glide canopy. Release: gust vault."),
+            new Def("Void Scepter", RANGED, 15f, 0f, 0.68f, 340f, 0xFFB5179E, 1460, 760f, 4, 9,
+                    "Gravity orb. Release: singularity. 4 ammo."),
     };
 
     public static final int COUNT = DEFS.length;
@@ -148,6 +166,9 @@ public final class Weapons {
             case SHURIKEN: return 1.9f;
             case CROSSBOW: return 2.4f;
             case PORTAL_GUN: return 2.1f;
+            case LASER_GUN: return 2.0f;
+            case CARDS: return 1.7f;
+            case SCEPTER: return 2.3f;
             default: return 0f;
         }
     }
@@ -356,6 +377,51 @@ public final class Weapons {
                 g.rrect(-8f, 2f, 7f, 8f, 2f, 0xFF334155);
                 g.circle(11f, -1f, 4.4f, 0xFF38BDF8);
                 g.circle(11f, -1f, 2.2f, c);
+                break;
+            }
+            case LASER_GUN: {
+                g.rrect(-14f, -5.5f, 23f, 8.5f, 2.8f, 0xFF283044);
+                g.rrect(-9f, 2f, 7f, 8f, 2f, 0xFF1A202C);
+                g.rect(-4f, -3.2f, 14f, 3.0f, c);
+                g.rect(9f, -2.6f, 8f, 2.2f, 0xFFFFFFFF);
+                break;
+            }
+            case FLAIL: {
+                g.stroke(-15f, 7f, -2f, -2f, 3.6f, 0xFF5C4738);
+                g.circle(2f, -4f, 2.3f, 0xFF94A3B8);
+                g.circle(7f, -5f, 2.3f, 0xFF94A3B8);
+                g.circle(12f, 2f, 6.8f, c);
+                g.stroke(12f, -8f, 12f, 12f, 2.2f, 0xFFFFFFFF);
+                g.stroke(2f, 2f, 22f, 2f, 2.2f, 0xFFFFFFFF);
+                break;
+            }
+            case CARDS: {
+                g.rrect(-12f, -8f, 12f, 16f, 2.2f, Painter.withAlpha(c, 185));
+                g.rrect(-4f, -10f, 12f, 16f, 2.2f, 0xFFF8FAFC);
+                g.rrect(-2f, -8f, 8f, 12f, 1.5f, c);
+                g.circle(2f, -2f, 2.4f, 0xFFFFFFFF);
+                break;
+            }
+            case PICKAXE: {
+                g.stroke(-15f, 9f, 9f, -7f, 3.6f, 0xFF6B4F35);
+                g.stroke(1f, -14f, 15f, 2f, 4.2f, c);
+                g.stroke(1f, -14f, -4f, -10f, 2.8f, 0xFFFFFFFF);
+                g.stroke(15f, 2f, 12f, 7f, 2.8f, 0xFFFFFFFF);
+                break;
+            }
+            case UMBRELLA: {
+                g.stroke(-15f, 8f, 11f, -6f, 2.8f, 0xFF475569);
+                g.stroke(-15f, 8f, -12f, 12f, 2.6f, 0xFFFFD166);
+                g.stroke(1f, -14f, 13f, -7f, 5.2f, c);
+                g.stroke(13f, -7f, 10f, 7f, 5.2f, c);
+                g.stroke(4f, -8f, 10f, 1f, 2.2f, 0xFFFFFFFF);
+                break;
+            }
+            case SCEPTER: {
+                g.stroke(-16f, 8f, 6f, -4f, 3.4f, 0xFF4A2545);
+                g.circle(11f, -7f, 6.8f, Painter.withAlpha(c, 190));
+                g.circle(11f, -7f, 3.8f, 0xFF48CAE4);
+                g.circle(11f, -7f, 1.8f, 0xFFFFFFFF);
                 break;
             }
             default: {

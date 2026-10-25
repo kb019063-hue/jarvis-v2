@@ -163,6 +163,25 @@ public final class ModeAudit {
             check("a 0-0 football match is a draw", (Boolean) invoke(g, "debugDrawn", new Class<?>[] {}), "drawn=false");
         }
 
+        // ---------- 7. koout: two ring-outs win the match and pay once ----------
+        {
+            Game g = boot(7, 15);
+            Profile p = g.profile;
+            int coins0 = p.coins, wins0 = p.wins;
+            toFight(g);
+            f(g, 1).x = Maps.ALL[15].bounds.right + 70f;
+            step(g, 4);
+            check("koout ring-out awards round 1", i(g, "debugRoundWinsA") == 1,
+                    "winsA=" + i(g, "debugRoundWinsA"));
+            step(g, 200);
+            toFight(g);
+            f(g, 1).x = Maps.ALL[15].bounds.left - 70f;
+            step(g, 400);
+            check("two koout ring-outs end the match", toResult(g, 200), "screen=" + i(g, "debugScreen"));
+            check("koout win counted once", p.wins == wins0 + 1, "wins " + wins0 + " -> " + p.wins);
+            check("koout win paid coins", p.coins > coins0, "paid=" + (p.coins - coins0));
+        }
+
         System.out.println("checks=" + checks + " failures=" + fails);
     }
 }

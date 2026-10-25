@@ -12,24 +12,30 @@ mistakes; ignoring it means re-paying for them.
 An Android game written from scratch in plain Java + Canvas (no engine, no game
 framework), with the original as the fidelity target: one joystick where release
 casts the weapon skill, ragdoll knockouts, coins and weapon unlocks, the arena
-and mode structure, the menu. Current release is **0.3.19**, `versionCode 23`
+and mode structure, the menu. Current release is **0.3.20**, `versionCode 24`
 (bump `versionCode` and `versionName` on every round of changes).
 14 source files in `app/src/main/java/com/arena/duelist`.
 
-Shipped so far: 24 weapons (including Hover Boots, Giant Shuriken, Crossbow,
-Battle Guitar, Trident, and Portal Gun), 1–4 Fighter Party Arena (`4P FFA`,
-`2V2 TEAM`, and `3P FFA` with up to 4 simultaneous corner touch joysticks + CPU
-bots), 12 interactive arenas (with kinetic jump pads, destructible fusion
-barrels, and aerial Vitality/Overcharge orbs) plus an in-game Custom Map Editor
-(persistent playable stage with 7 placement/erase brushes and 6 themes) and a
-football stadium, Player Progression (XP/Levels, Rank titles, 8 claimable
-Achievements, and a 7-day Daily Login Streak Chest), 8 battle modifiers
-(Standard, Giant Gear, Turbo, Super Jump, Mystery Swap, Vampire, Radioactive,
-Random Gravity), 7 modes (1P, 2P, Party Arena, survival, boss tournament,
-football vs CPU, 2P football), 5-tier tactical CPU AI (`EASY..IMPOSSIBLE` apex
-overlord), smooth glitch-free platform jumping & mantling, shields, ragdolls,
-weapon-specific poses, 8 headgear archetypes, Verlet scarves, a shop/picker,
-persistent profile, and a menu arranged like the original's.
+Shipped so far: 30 weapons (adding Laser Gun, Flail, Razor Cards, War Pickaxe,
+Battle Parasol, and Void Scepter alongside Hover Boots, Giant Shuriken,
+Crossbow, Battle Guitar, Trident, and Portal Gun), Sumo `KOOUT` Ring-Out Mode
+(infinite HP, escalating `%` knockback meter, side/pit blast zones, 1P vs CPU
+or 2P Local), 1–4 Fighter Party Arena (`4P FFA`, `2V2 TEAM`, and `3P FFA` with
+up to 4 simultaneous corner touch joysticks + CPU bots), 16 kinetic &
+interactive arenas (adding motorized conveyor belts & oscillating hover ledges
+across Factory Belt, Pendulum Rift, Neon Pinball, and Sumo Shrine, alongside
+kinetic jump pads, destructible fusion barrels, and aerial Vitality/Overcharge
+orbs) plus an in-game Custom Map Editor (persistent playable stage with 7
+placement/erase brushes and 6 themes) and a football stadium, Player
+Progression (XP/Levels, Rank titles, 8 claimable Achievements, and a 7-day
+Daily Login Streak Chest), 10 battle modifiers (Standard, Giant Gear, Turbo,
+Super Jump, Mystery Swap, Vampire, Radioactive, Random Gravity, Mirror Match,
+Blind Health), 8 modes (1P, 2P, KOOUT Sumo, Party Arena, survival, boss
+tournament, football vs CPU, 2P football), 5-tier tactical CPU AI
+(`EASY..IMPOSSIBLE` apex overlord), smooth glitch-free platform jumping &
+mantling, shields, ragdolls, weapon-specific poses, 8 headgear archetypes,
+Verlet scarves, a shop/picker, persistent profile, and a menu arranged like the
+original's.
 
 The real game has 66 weapons and 46 maps. **Content volume is deliberately
 behind the systems.** Do not treat the gap as a bug; it is the schedule.

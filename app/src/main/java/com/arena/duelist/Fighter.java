@@ -81,6 +81,11 @@ public final class Fighter {
     public float gravityScale = 1f;
     /** Team index: distinct in FFA (0..3), paired in 2v2 (0 vs 1). */
     public int team;
+    /** Sumo KOOUT mode: infinite HP, escalating knockback %, ring-out-only eliminations. */
+    public boolean kooutMode;
+    public float kooutDamage;
+    /** Blind HP modifier (MOD_NO_HP_BAR): conceals overhead health gauge. */
+    public boolean hideHealthBar;
 
     public int weapon = Weapons.FIST;
     public int ammo = -1;
@@ -367,7 +372,11 @@ public final class Fighter {
             } else {
                 // Shield held firm: keep shieldOn active (no hurtT lockout!) and
                 // brace against knockback so rapid gunfire cannot bypass the shield.
-                health -= dmg;
+                if (kooutMode) {
+                    kooutDamage = Math.min(999f, kooutDamage + dmg * 1.4f);
+                } else {
+                    health -= dmg;
+                }
                 vx += kx * 0.22f;
                 vy += Math.max(0f, ky * 0.10f);
                 wobX -= kx * 0.003f;
@@ -376,7 +385,7 @@ public final class Fighter {
                 if (body != null) {
                     body.kick(kx * 0.25f, 0f);
                 }
-                if (health <= 0f) {
+                if (!kooutMode && health <= 0f) {
                     health = 0f;
                     kill(kx * 0.4f);
                 }
@@ -384,7 +393,18 @@ public final class Fighter {
             }
         }
         mantleT = 0f;
-        health -= dmg;
+        if (kooutMode) {
+            float pct = kooutDamage + dmg * 0.6f;
+            float kbScale = Math.min(4.4f, 1.0f + pct * 0.0115f
+                    + (pct > 120f ? (pct - 120f) * 0.0055f : 0f));
+            kx *= kbScale;
+            ky = ky * (ky < 0f ? Math.min(2.6f, 0.85f + kbScale * 0.42f) : kbScale)
+                    - Math.min(210f, 38f * (kbScale - 1f));
+            kooutDamage = Math.min(999f, kooutDamage + dmg * 1.35f);
+            health = maxHealth;
+        } else {
+            health -= dmg;
+        }
         vx += kx;
         vy += ky;
         // the head lags behind the body on impact, opposite to the knockback
@@ -416,7 +436,7 @@ public final class Fighter {
             }
         }
 
-        if (health <= 0f) {
+        if (!kooutMode && health <= 0f) {
             health = 0f;
             kill(kx * 0.6f);
         }
@@ -875,7 +895,9 @@ public final class Fighter {
         // Gravity (toggleable "space" rule)
         if (gravityOn) {
             vy += 1400f * gravityScale * dt;
-            if (vy > 1350f) {
+            if (weapon == Weapons.UMBRELLA && !onGround && !crouch && !down && !dead && vy > 215f) {
+                vy = 215f;
+            } else if (vy > 1350f) {
                 vy = 1350f;
             }
         } else {
@@ -897,7 +919,7 @@ public final class Fighter {
         boolean wasGround = onGround;
         float preCollideVy = vy;
         onGround = false;
-        collide(arena, dt);
+        collide(arena, dt, wasGround);
         if (!gravityOn && y - headExtent() < arena.bounds.top) {
             // Safety net for low-G: nothing may leave the world through the sky.
             y = arena.bounds.top + headExtent();
@@ -919,13 +941,15 @@ public final class Fighter {
             landSquashT = Math.min(0.20f, 0.08f + Math.max(0f, preCollideVy) / 5200f);
         }
 
-        if (x < arena.bounds.left + HALF_W) {
-            x = arena.bounds.left + HALF_W;
-            vx = Math.max(0, vx);
-        }
-        if (x > arena.bounds.right - HALF_W) {
-            x = arena.bounds.right - HALF_W;
-            vx = Math.min(0, vx);
+        if (!kooutMode) {
+            if (x < arena.bounds.left + HALF_W) {
+                x = arena.bounds.left + HALF_W;
+                vx = Math.max(0, vx);
+            }
+            if (x > arena.bounds.right - HALF_W) {
+                x = arena.bounds.right - HALF_W;
+                vx = Math.min(0, vx);
+            }
         }
 
         updateBody(dt, arena, gravityOn);
@@ -1043,6 +1067,7 @@ public final class Fighter {
         body.facing = facing;
         body.hair = hair;
         body.accent = accent;
+        body.openSideBounds = kooutMode;
         poseNow();
         // muscle: 1 when composed, near 0 when freshly smashed. Squaring makes
         // light hits flinch and heavy ones genuinely flop.
@@ -1132,6 +1157,8 @@ public final class Fighter {
                     case Weapons.HAMMER:
                     case Weapons.SCYTHE:
                     case Weapons.BATTLE_GUITAR:
+                    case Weapons.FLAIL:
+                    case Weapons.PICKAXE:
                         offset = sign * (-1.08f * windup + 1.48f * strike * follow);
                         armLen += -5f * windup + 3f * strike * follow;
                         attackLean = sign * (0.55f * strike * follow - 0.20f * windup);
@@ -1167,12 +1194,14 @@ public final class Fighter {
             weaponAngle = baseAngle + whipOffset + carrySway;
             float whipReach = Math.min(5f, Math.abs(whipVel) * 0.22f);
             float holdDist = (weapon == Weapons.SPEAR || weapon == Weapons.SCYTHE
-                    || weapon == Weapons.ICE_STAFF) ? 13f
-                    : (weapon == Weapons.HAMMER ? 14f
-                    : (weapon == Weapons.PISTOL || weapon == Weapons.CHAIN_HOOK ? 19f
+                    || weapon == Weapons.ICE_STAFF || weapon == Weapons.SCEPTER) ? 13f
+                    : (weapon == Weapons.HAMMER || weapon == Weapons.PICKAXE ? 14f
+                    : (weapon == Weapons.PISTOL || weapon == Weapons.CHAIN_HOOK
+                            || weapon == Weapons.LASER_GUN || weapon == Weapons.PORTAL_GUN ? 19f
                     : (weapon == Weapons.BOW ? 19.5f : (armLen * 0.76f + whipReach))));
             float holdDrop = (weapon == Weapons.PISTOL || weapon == Weapons.BOW
-                    || weapon == Weapons.CHAIN_HOOK) ? 3.5f
+                    || weapon == Weapons.CHAIN_HOOK || weapon == Weapons.LASER_GUN
+                    || weapon == Weapons.PORTAL_GUN) ? 3.5f
                     : (whipSlashT > 0f ? 4f : 7.5f - breath * 0.55f);
             handXr = shoulderX + holdDist * (float) Math.cos(weaponAngle);
             handYr = shoulderY + holdDrop + holdDist * (float) Math.sin(weaponAngle);
@@ -1226,7 +1255,10 @@ public final class Fighter {
                     break;
                 case Weapons.HAMMER:
                 case Weapons.BATTLE_GUITAR:
-                    // Two-handed heavy haft / guitar neck grip.
+                case Weapons.FLAIL:
+                case Weapons.PICKAXE:
+                case Weapons.UMBRELLA:
+                    // Two-handed heavy haft / parasol / guitar neck grip.
                     handXl = handXr + wx * 9.5f;
                     handYl = handYr + wy * 9.5f;
                     break;
@@ -1238,6 +1270,7 @@ public final class Fighter {
                     handYl = handYr - wy * 7.5f + 1.5f;
                     break;
                 case Weapons.ICE_STAFF:
+                case Weapons.SCEPTER:
                     // Two-handed arcane staff grip bracing the lower crystal shaft.
                     handXl = handXr - wx * 8.5f;
                     handYl = handYr - wy * 8.5f + 1.8f;
@@ -1263,6 +1296,7 @@ public final class Fighter {
                 case Weapons.PISTOL:
                 case Weapons.CHAIN_HOOK:
                 case Weapons.PORTAL_GUN:
+                case Weapons.LASER_GUN:
                     // Two-handed tactical Weaver support grip underneath the frame/launcher.
                     handXl = handXr - wx * 3.2f;
                     handYl = handYr + 2.8f;
@@ -1433,26 +1467,44 @@ public final class Fighter {
         }
     }
 
-    private void collide(Maps.Arena arena, float dt) {
+    private void collide(Maps.Arena arena, float dt, boolean wasGround) {
         float bottom = y + FEET;
         float head = headExtent();
         float top = y - head;
         float left = x - HALF_W;
         float right = x + HALF_W;
 
-        // Pass 1: standard landings on platform tops.
+        // Pass 1: standard landings on platform tops (carrying riders on moving ledges).
         for (int i = 0; i < arena.platforms.size(); i++) {
             Maps.Platform pl = arena.platforms.get(i);
             RectF r = pl.r;
             boolean overlapX = right > r.left + 2 && left < r.right - 2;
-            if (overlapX && vy >= 0 && prevBottom <= r.top + 8 && bottom >= r.top) {
+            float snapDown = wasGround && pl.dy > 0f ? pl.dy + 2.5f : 0f;
+            if (overlapX && vy >= 0 && prevBottom <= r.top + 8 + Math.max(0f, -pl.dy)
+                    && bottom >= r.top - snapDown) {
                 y = r.top - FEET;
+                x += pl.dx;
                 vy = 0;
                 onGround = true;
                 groundStyle = pl.style;
                 prevBottom = y + FEET;
                 bottom = y + FEET;
                 top = y - head;
+                left = x - HALF_W;
+                right = x + HALF_W;
+            }
+        }
+
+        // Motorized conveyor belts slide grounded fighters along the belt lane.
+        if (onGround && !arena.conveyors.isEmpty()) {
+            for (int i = 0, n = arena.conveyors.size(); i < n; i++) {
+                Maps.Conveyor cv = arena.conveyors.get(i);
+                if (right > cv.x + 2f && left < cv.x + cv.w - 2f
+                        && Math.abs(bottom - cv.y) <= 5f) {
+                    x += cv.speed * dt;
+                    left = x - HALF_W;
+                    right = x + HALF_W;
+                }
             }
         }
 
@@ -1587,6 +1639,9 @@ public final class Fighter {
         ledgeClimbed = false;
         groundStyle = 0;
         gravityScale = 1f;
+        kooutMode = false;
+        kooutDamage = 0f;
+        hideHealthBar = false;
         dead = false;
         deadT = 0;
         body = null;
@@ -1952,7 +2007,15 @@ public final class Fighter {
 
     private void drawHealthBar(Painter g, float hx, float hy) {
         float gearLift = (hair == 1 || hair == 4 || hair == 5 || hair == 7) ? 7f : 2f;
-        if (!dead && health < maxHealth) {
+        if (!dead && kooutMode && kooutDamage >= 1f) {
+            float w = 44f;
+            float barY = hy - HEAD_RADIUS - 8f - gearLift;
+            float pct = Math.min(1f, kooutDamage / 240f);
+            int kCol = kooutDamage < 80f ? 0xFFFFE066
+                    : (kooutDamage < 160f ? 0xFFFF922B : 0xFFFF3864);
+            g.rrect(hx - w / 2f, barY, w, 5f, 2.5f, 0x88000000);
+            g.rrect(hx - w / 2f, barY, Math.max(4f, w * pct), 5f, 2.5f, kCol);
+        } else if (!dead && !hideHealthBar && health < maxHealth) {
             float w = 44f;
             float barY = hy - HEAD_RADIUS - 8f - gearLift;
             g.rrect(hx - w / 2f, barY, w, 5f, 2.5f, 0x88000000);
@@ -1960,9 +2023,11 @@ public final class Fighter {
                     health > 50f ? 0xFF7BFF9E
                             : (health > 25f ? 0xFFFFD166 : 0xFFFF5D5D));
         }
+        boolean hasHpBar = (kooutMode && kooutDamage >= 1f)
+                || (!kooutMode && !hideHealthBar && health < maxHealth);
         if (!dead && (shieldOn || shieldBroken || (shield < maxShield && shieldDelay > 0f))) {
             float w = 40f;
-            float sBarY = hy - HEAD_RADIUS - (health < maxHealth ? 15f : 8f) - gearLift;
+            float sBarY = hy - HEAD_RADIUS - (hasHpBar ? 15f : 8f) - gearLift;
             float pct = Math.max(0f, Math.min(1f, shield / maxShield));
             g.rrect(hx - w / 2f, sBarY, w, 4f, 2f, 0xAA08101A);
             int sCol = shieldBroken ? 0xFFFF5277
@@ -2446,6 +2511,80 @@ public final class Fighter {
                 g.rrect(-4f, 3f, 5.5f, 7.5f, 1.8f, fadeColor(0xFF334155, opacity));
                 g.circle(13.5f, -0.5f, 4.2f, fadeColor(0xFF38BDF8, opacity));
                 g.circle(13.5f, -0.5f, 2.1f, c);
+                break;
+            }
+            case Weapons.LASER_GUN: {
+                if (Math.cos(wAng) < 0.0) {
+                    g.c.scale(1f, -1f);
+                }
+                g.rrect(-8f, -4.8f, 22f, 8.2f, 2.6f, fadeColor(0xFF283044, opacity));
+                g.rrect(-4f, 2.5f, 5.5f, 7.5f, 1.8f, fadeColor(0xFF1A202C, opacity));
+                g.rect(-1f, -2.6f, 14f, 2.6f, c);
+                g.rect(12f, -2.0f, 6f, 1.8f, fadeColor(0xFFFFFFFF, opacity));
+                break;
+            }
+            case Weapons.FLAIL: {
+                float haftEnd = 24f;
+                float ballX = d.reach - 10f;
+                float sag = attacking ? 0f : 6.5f;
+                g.stroke(-8f, 0f, haftEnd, 0f, 3.6f, fadeColor(0xFF5C4738, opacity));
+                g.rrect(haftEnd - 3f, -2.5f, 5f, 5f, 1.4f, fadeColor(0xFF94A3B8, opacity));
+                for (int k = 1; k <= 3; k++) {
+                    float t = k / 4f;
+                    float linkX = haftEnd + (ballX - haftEnd) * t;
+                    float linkY = sag * (float) Math.sin(t * Math.PI);
+                    g.circle(linkX, linkY, 2.2f, fadeColor(0xFFCBD5E1, opacity));
+                }
+                g.circle(ballX, sag * 0.35f, 7.4f, c);
+                g.stroke(ballX - 10f, sag * 0.35f, ballX + 10f, sag * 0.35f, 2.0f,
+                        fadeColor(0xFFFFFFFF, opacity));
+                g.stroke(ballX, sag * 0.35f - 10f, ballX, sag * 0.35f + 10f, 2.0f,
+                        fadeColor(0xFFFFFFFF, opacity));
+                break;
+            }
+            case Weapons.CARDS: {
+                g.rrect(1f, -8f, 10f, 14f, 1.8f, fadeColor(0xFFF8FAFC, opacity));
+                g.rrect(4f, -6f, 10f, 14f, 1.8f, c);
+                g.circle(9f, 1f, 2.2f, fadeColor(0xFFFFFFFF, opacity));
+                break;
+            }
+            case Weapons.PICKAXE: {
+                float headX = d.reach - 9f;
+                g.stroke(-12f, 0f, headX + 3f, 0f, 3.6f, fadeColor(0xFF6B4F35, opacity));
+                g.stroke(headX - 3f, -15f, headX + 5f, 0f, 4.0f, c);
+                g.stroke(headX - 3f, 15f, headX + 5f, 0f, 4.0f, c);
+                g.stroke(headX - 3f, -15f, headX - 7f, -11f, 2.4f, fadeColor(0xFFFFFFFF, opacity));
+                g.stroke(headX - 3f, 15f, headX - 7f, 11f, 2.4f, fadeColor(0xFFFFFFFF, opacity));
+                break;
+            }
+            case Weapons.UMBRELLA: {
+                float tip = d.reach;
+                boolean openCanopy = (!onGround && vy > 40f) || attacking;
+                g.stroke(-10f, 0f, tip, 0f, 2.8f, fadeColor(0xFF475569, opacity));
+                g.stroke(-10f, 0f, -13f, 5f, 2.6f, fadeColor(0xFFFFD166, opacity));
+                if (openCanopy) {
+                    Path canopy = scratchPath;
+                    canopy.reset();
+                    canopy.moveTo(tip - 4f, 0f);
+                    canopy.lineTo(tip - 24f, -18f);
+                    canopy.lineTo(tip - 18f, 0f);
+                    canopy.lineTo(tip - 24f, 18f);
+                    canopy.close();
+                    g.path(canopy, c);
+                    g.stroke(tip - 24f, -18f, tip - 4f, 0f, 2.2f, fadeColor(0xFFFFFFFF, opacity));
+                    g.stroke(tip - 24f, 18f, tip - 4f, 0f, 2.2f, fadeColor(0xFFFFFFFF, opacity));
+                } else {
+                    g.stroke(14f, -4f, tip - 3f, 0f, 5.2f, c);
+                    g.stroke(14f, 4f, tip - 3f, 0f, 5.2f, c);
+                }
+                break;
+            }
+            case Weapons.SCEPTER: {
+                float orbX = 42f;
+                g.stroke(-14f, 0f, orbX - 5f, 0f, 3.4f, fadeColor(0xFF4A2545, opacity));
+                g.circle(orbX, 0f, 7.2f, fadeColor(0xAA3A0CA3, opacity));
+                g.circle(orbX, 0f, 4.6f, c);
+                g.circle(orbX, 0f, 2.1f, fadeColor(0xFF48CAE4, opacity));
                 break;
             }
             default:

@@ -1322,7 +1322,8 @@ public class SmokeTest {
         int[] expectedShots = {
                 0, 0, 0, 0, 3, 0, 3, 5, 3, 2, 3, 1,
                 0, 0, 0, 1, 3, 0,
-                0, 2, 2, 0, 3, 1
+                0, 2, 2, 0, 3, 1,
+                3, 0, 5, 0, 0, 1
         };
         boot();
         for (int w = 0; w < Weapons.COUNT; w++) {
@@ -1345,13 +1346,17 @@ public class SmokeTest {
                     expectedShots[w], game.debugShotCount());
             if (w == 3 || w == 5 || w == Weapons.GAUNTLETS
                     || w == Weapons.ICE_STAFF || w == Weapons.SCYTHE
-                    || w == Weapons.HOVER_BOOTS || w == Weapons.BATTLE_GUITAR) {
+                    || w == Weapons.HOVER_BOOTS || w == Weapons.BATTLE_GUITAR
+                    || w == Weapons.FLAIL || w == Weapons.PICKAXE
+                    || w == Weapons.UMBRELLA) {
                 assertTrue("shockwave should damage for " + Weapons.name(w), foe.health < foeHealth);
             }
             if (w == 0 || w == 1 || w == 2 || w == 11
                     || w == Weapons.KATANA || w == Weapons.GAUNTLETS
                     || w == Weapons.BLINK_DAGGER || w == Weapons.SCYTHE
-                    || w == Weapons.HOVER_BOOTS || w == Weapons.TRIDENT) {
+                    || w == Weapons.HOVER_BOOTS || w == Weapons.TRIDENT
+                    || w == Weapons.FLAIL || w == Weapons.PICKAXE
+                    || w == Weapons.UMBRELLA) {
                 assertTrue("dash skill should swing for " + Weapons.name(w), p.attacking);
             }
         }
@@ -2117,7 +2122,7 @@ public class SmokeTest {
 
     @Test
     public void newSignatureWeaponsWorkEndToEnd() {
-        assertEquals(24, Weapons.COUNT);
+        assertEquals(30, Weapons.COUNT);
         assertEquals(Weapons.COUNT, Game.WEAPON_PRICE_ORDER.length);
         for (int i = 1; i < Game.WEAPON_PRICE_ORDER.length; i++) {
             int prev = Weapons.DEFS[Game.WEAPON_PRICE_ORDER[i - 1]].cost;
@@ -2381,9 +2386,13 @@ public class SmokeTest {
 
     @Test
     public void interactiveStagePadsBarrelsAndOrbsWorkCleanly() {
-        assertEquals("expanded roster should have 12 arenas (4x3 grid)", 12, Maps.ALL.length);
+        assertEquals("expanded roster should have 16 arenas (4x4 grid)", 16, Maps.ALL.length);
         assertEquals("Sky Citadel", Maps.ALL[10].name);
         assertEquals("Cyber Foundry", Maps.ALL[11].name);
+        assertEquals("Factory Belt", Maps.ALL[12].name);
+        assertEquals("Pendulum Rift", Maps.ALL[13].name);
+        assertEquals("Neon Pinball", Maps.ALL[14].name);
+        assertEquals("Sumo Shrine", Maps.ALL[15].name);
 
         // 1. Kinetic Jump Pad launches jumping fighter cleanly above -850 vy
         boot();
@@ -2715,7 +2724,7 @@ public class SmokeTest {
     @Test
     public void phase10SixNewSupremeDuelistWeaponsDeliverDistinctMechanicsAndSkills() {
         boot();
-        assertEquals(24, Weapons.COUNT);
+        assertEquals(30, Weapons.COUNT);
         game.debugStartMatch(1, 0);
         game.debugStartFight();
         game.debugSuppressPickups();
@@ -2833,6 +2842,246 @@ public class SmokeTest {
             }
         }
         assertTrue("Random Gravity modifier shifts world gravity across cycles", sawShiftedGrav);
+    }
+
+    @Test
+    public void kooutSumoModeInfiniteHpEscalatingKnockbackAndRingOutWin() {
+        boot();
+        // Title screen exposes KOOUT chip -> opens M_KOOUT lobby on Sumo Shrine -> toggles 1P/2P
+        assertTrue(tapAction("A_KOOUT"));
+        assertEquals(8, game.debugScreen());
+        assertEquals(1, game.debugKooutHumans());
+        assertTrue(tapAction("A_KOOUT_HUMANS"));
+        assertEquals(2, game.debugKooutHumans());
+        assertTrue(tapAction("A_START_MATCH"));
+        game.debugStartFight();
+        game.debugSuppressPickups();
+
+        Fighter p1 = game.debugFighter(0);
+        Fighter p2 = game.debugFighter(1);
+        assertTrue(p1.kooutMode && p2.kooutMode);
+        assertFalse("2P Local KOOUT disables CPU on P2", p2.cpu);
+
+        // 1. Infinite HP: 350+ cumulative damage never lowers health or kills from strikes
+        float floorY = Maps.ALL[15].platforms.get(0).r.top - Fighter.FEET;
+        p1.reset(950f, floorY);
+        p2.reset(1050f, floorY);
+        p1.kooutMode = p2.kooutMode = true;
+        p1.spawnT = p2.spawnT = 0f;
+
+        p2.vx = 0f;
+        p2.iframes = 0f;
+        p2.damage(20f, 200f, -40f, true);
+        float lowPctVx = p2.vx;
+        assertEquals(100f, p2.health, 0.001f);
+        assertFalse(p2.dead);
+
+        for (int k = 0; k < 10; k++) {
+            p2.iframes = 0f;
+            p2.vx = 0f;
+            p2.vy = 0f;
+            p2.x = 1050f;
+            p2.y = floorY;
+            p2.damage(35f, 120f, -20f, true);
+        }
+        assertEquals("KOOUT fighter keeps full 100 HP even after >350 damage", 100f, p2.health, 0.001f);
+        assertFalse("KOOUT fighter never dies from hit damage alone", p2.dead);
+        assertTrue("KOOUT meter escalates past 200%", p2.kooutDamage > 200f);
+
+        p2.iframes = 0f;
+        p2.vx = 0f;
+        p2.damage(20f, 200f, -40f, true);
+        float highPctVx = p2.vx;
+        assertTrue("Escalated KOOUT % multiplies knockback > 2.4x (" + lowPctVx + " -> " + highPctVx + ")",
+                highPctVx > lowPctVx * 2.4f);
+
+        // 2. Side Blast-Zone Ring-Out: a smash hit near the edge blasts even a knocked-down ragdoll out!
+        p2.reset(Maps.ALL[15].bounds.right - 45f, floorY);
+        p2.kooutMode = true;
+        p2.kooutDamage = 230f;
+        p2.spawnT = 0f;
+        p2.iframes = 0f;
+        p2.damage(32f, 620f, -260f, true);
+        step(25);
+        assertTrue("Crossing KOOUT side blast-zone triggers Ring-Out K.O.", p2.dead);
+        assertEquals(1, game.debugRoundWinsA());
+
+        // 3. Timeout in KOOUT awards round to fighter with LOWER knockback %
+        game.debugStartMatch(Game.M_KOOUT, 0);
+        game.debugStartFight();
+        p1 = game.debugFighter(0);
+        p2 = game.debugFighter(1);
+        p1.kooutDamage = 35f;
+        p2.kooutDamage = 145f;
+        game.debugSetRoundClock(0.01f);
+        step(3);
+        assertEquals("Lower knockback % wins KOOUT timeout", 1, game.debugRoundWinsA());
+    }
+
+    @Test
+    public void kineticConveyorBeltsAndMovingHoverPlatformsCarryFightersAndBarrels() {
+        boot();
+        // 1. Factory Belt (stage 12): outer floor conveyor slides grounded fighter & jumping breaks contact
+        game.debugConfigureKoout(2);
+        game.debugStartMatch(Game.M_KOOUT, 12); // 2P local so CPU doesn't steer P2
+        game.debugStartFight();
+        game.debugSuppressPickups();
+        Fighter p1 = game.debugFighter(0);
+        Fighter p2 = game.debugFighter(1);
+        p1.reset(360f, 860f - Fighter.FEET); // on left conveyor (210..530, speed -185)
+        p2.reset(1200f, 860f - Fighter.FEET); // off conveyor on stationary center floor
+        p1.spawnT = p2.spawnT = 0f;
+        p1.onGround = p2.onGround = true;
+        float startX1 = p1.x;
+        float startX2 = p2.x;
+        step(20);
+        assertTrue("Conveyor belt pushes grounded fighter leftward (dx=" + (p1.x - startX1) + ")",
+                p1.x < startX1 - 35f);
+        assertEquals("Center non-belt floor does not drift fighter", startX2, p2.x, 1.5f);
+
+        // 2. Pendulum Rift (stage 13): oscillating hover platform moves and carries grounded rider
+        game.debugStartMatch(Game.M_KOOUT, 13);
+        game.debugStartFight();
+        game.debugSuppressPickups();
+        Maps.Platform hover = Maps.ALL[13].platforms.get(1); // addMoving(360, 725, 320, 20, 3, 42f, 14f, ...)
+        assertEquals("resetMatch restores moving platform baseX", hover.baseX, hover.r.left, 0.01f);
+        p1 = game.debugFighter(0);
+        p1.reset(hover.r.centerX(), hover.r.top - Fighter.FEET);
+        p1.spawnT = 0f;
+        p1.onGround = true;
+        float initPlatX = hover.r.left;
+        float initRiderX = p1.x;
+        step(45);
+        float platShift = hover.r.left - initPlatX;
+        float riderShift = p1.x - initRiderX;
+        assertTrue("Moving hover platform shifts horizontally", Math.abs(platShift) > 15f);
+        assertEquals("Grounded rider tracks moving platform delta cleanly", platShift, riderShift, 3.0f);
+        assertTrue("Rider stays grounded on oscillating platform", p1.onGround);
+    }
+
+    @Test
+    public void phase11SixNewSupremeDuelistWeaponsDeliverDistinctMechanicsAndSkills() {
+        boot();
+        game.debugConfigureParty(0, 4); // 4P local FFA so we can test multi-target laser pierce too!
+        game.debugStartMatch(Game.M_PARTY, 0);
+        game.debugStartFight();
+        game.debugSuppressPickups();
+        Fighter[] fs = game.debugFighters();
+        float floorY = Maps.ALL[0].platforms.get(0).r.top - Fighter.FEET;
+
+        // 1. LASER_GUN: hyper-velocity beam pierces 2 distinct targets + 3-beam recoil skill
+        fs[0].reset(500f, floorY);
+        fs[1].reset(680f, floorY);
+        fs[2].reset(790f, floorY);
+        fs[3].reset(1500f, floorY);
+        for (int i = 0; i < 4; i++) {
+            fs[i].spawnT = 0f;
+            fs[i].giveWeapon(Weapons.FIST);
+        }
+        fs[0].giveWeapon(Weapons.LASER_GUN);
+        Projectile beam = new Projectile(Weapons.LASER_GUN, 0, 530f, floorY - 6f, 1950f, 0f);
+        game.debugAddShot(beam);
+        step(18);
+        assertTrue("Laser Gun beam pierces through first rival AND hits second rival",
+                fs[1].health < 100f && fs[2].health < 100f);
+
+        // 2. FLAIL: 360-degree whirlwind chain-maul rush damages foes on both sides
+        fs[0].reset(700f, floorY);
+        fs[1].reset(610f, floorY);
+        fs[2].reset(790f, floorY);
+        fs[1].health = fs[2].health = 100f;
+        fs[0].spawnT = fs[1].spawnT = fs[2].spawnT = 0f;
+        fs[0].giveWeapon(Weapons.FLAIL);
+        fs[0].abilityT = 0f;
+        assertTrue(game.debugUseAbility(0, 1f, 0f));
+        step(3);
+        assertTrue("Flail 360 whirlwind skill hits enemies behind and ahead",
+                fs[1].health < 100f && fs[2].health < 100f);
+
+        // 3. CARDS: Royal Flush 5-card razor spread fan
+        fs[0].reset(560f, floorY);
+        fs[1].reset(760f, floorY);
+        fs[1].health = 100f;
+        fs[0].spawnT = fs[1].spawnT = 0f;
+        fs[0].giveWeapon(Weapons.CARDS);
+        fs[0].abilityT = 0f;
+        assertTrue(game.debugUseAbility(0, 1f, 0f));
+        step(16);
+        assertTrue("Razor Cards 5-card fan pelts target", fs[1].health < 100f);
+
+        // 4. PICKAXE: extra shield-chip armor crack + seismic quake slam
+        float sScale = SCREEN_H / 540f;
+        float sAx = 80f * sScale;
+        float sAy = (540f - 80f) * sScale;
+        fs[0].reset(640f, floorY);
+        fs[1].reset(686f, floorY);
+        fs[0].spawnT = fs[1].spawnT = 0f;
+        fs[0].shield = 100f;
+        fs[0].giveWeapon(Weapons.FIST);
+        fs[1].giveWeapon(Weapons.PICKAXE);
+        fs[1].cooldown = 0f;
+        fs[1].facing = -1;
+        game.pointerDown(1, sAx, sAy);
+        game.pointerMove(1, sAx, sAy + 75f); // P1 holds energy shield raised
+        step(2);
+        assertTrue("P1 shield raised", fs[0].shieldOn);
+        fs[1].startAttack();
+        step(18);
+        game.pointerUp(1, sAx, sAy);
+        assertTrue("War Pickaxe cracks > 28 shield points in a single blow (left=" + fs[0].shield + ")",
+                fs[0].shield < 72f);
+
+        // 5. UMBRELLA: canopy air-glide caps terminal fall speed <= 216 px/s + gust vault launches upward
+        fs[0].reset(700f, floorY - 260f);
+        fs[0].spawnT = 0f;
+        fs[0].onGround = false;
+        fs[0].giveWeapon(Weapons.UMBRELLA);
+        fs[0].abilityT = 0f;
+        assertTrue("Battle Parasolgust vault launches fighter skyward",
+                game.debugUseAbility(0, 1f, -0.2f) && fs[0].vy < -500f);
+        step(48);
+        assertTrue("Battle Parasol canopy caps airborne descent <= 216 vy (got " + fs[0].vy + ")",
+                fs[0].vy <= 216f);
+
+        // 6. SCEPTER: dark-matter orb pulls rival inward toward vortex
+        fs[0].reset(520f, floorY);
+        fs[1].reset(820f, floorY);
+        fs[1].health = 100f;
+        fs[0].spawnT = fs[1].spawnT = 0f;
+        fs[0].giveWeapon(Weapons.SCEPTER);
+        Projectile orb = new Projectile(Weapons.SCEPTER, 0, 740f, floorY - 8f, 760f, 0f);
+        float preFoeX = fs[1].x;
+        game.debugAddShot(orb);
+        step(5);
+        assertTrue("Void Scepter orb tugs enemy inward before/on impact", fs[1].x < preFoeX || fs[1].health < 100f);
+    }
+
+    @Test
+    public void mirrorAndBlindHpModifiersWorkEndToEnd() {
+        boot();
+        assertEquals(10, Game.MODIFIER_COUNT);
+
+        // 1. MOD_MIRROR (8): both fighters start with identical weapon and mirror-swap together at 10s
+        game.debugSetBattleModifier(Game.MOD_MIRROR);
+        game.debugStartMatch(1, 0);
+        game.debugStartFight();
+        game.debugSuppressPickups();
+        Fighter p1 = game.debugFighter(0);
+        Fighter p2 = game.debugFighter(1);
+        int startWep = p1.weapon;
+        assertEquals("Mirror Match starts both fighters with identical weapon", startWep, p2.weapon);
+        step(605); // > 10.0s
+        assertEquals("Mirror Match swaps both fighters to the same new weapon", p1.weapon, p2.weapon);
+        assertTrue("Mirror Match advances away from initial weapon", p1.weapon != startWep);
+
+        // 2. MOD_NO_HP_BAR (9): conceals overhead & HUD health bars while drawing cleanly
+        game.debugSetBattleModifier(Game.MOD_NO_HP_BAR);
+        game.debugStartMatch(1, 0);
+        game.debugStartFight();
+        assertTrue(game.debugFighter(0).hideHealthBar && game.debugFighter(1).hideHealthBar);
+        game.debugFighter(0).health = 45f;
+        game.draw(canvas);
+        game.debugSetBattleModifier(0);
     }
 
 }

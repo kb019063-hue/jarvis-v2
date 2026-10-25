@@ -499,6 +499,54 @@ public final class Shots {
         }
         shot(pb, dir, "party-4p-brawl");
 
+        // Phase 11 showcase 1: Live SUMO KOOUT on Sumo Shrine (Knockback % HUD, conveyors, Flail vs Battle Parasol)
+        Game ko = game(pw, ph);
+        call(ko, "debugConfigureKoout", new Class<?>[] { int.class }, 2);
+        call(ko, "debugStartMatch", new Class<?>[] { int.class, int.class }, action("M_KOOUT"), 15); // Sumo Shrine
+        call(ko, "debugStartFight", new Class<?>[] {});
+        Fighter koA = (Fighter) invoke(ko, "debugFighter", new Class<?>[] { int.class }, 0);
+        Fighter koB = (Fighter) invoke(ko, "debugFighter", new Class<?>[] { int.class }, 1);
+        float sumoFloor = Maps.ALL[15].platforms.get(0).r.top - Fighter.FEET;
+        koA.reset(910f, sumoFloor);
+        koB.reset(1160f, sumoFloor - 95f);
+        koA.kooutMode = koB.kooutMode = true;
+        koA.kooutDamage = 64f;
+        koB.kooutDamage = 188f;
+        koA.spawnT = koB.spawnT = 0f;
+        koA.giveWeapon(Weapons.FLAIL);
+        koB.giveWeapon(Weapons.UMBRELLA);
+        koA.facing = 1;
+        koB.facing = -1;
+        koB.onGround = false;
+        koB.vy = 190f;
+        for (int t = 0; t < 6; t++) {
+            koA.input(0.4f, 1f, -0.1f, false, t == 0, false);
+            ko.tick(1f / 60f);
+        }
+        shot(ko, dir, "koout-sumo");
+
+        // Phase 11 showcase 2: Kinetic Arena (Factory Belt conveyors + moving bridge + Laser Gun vs Void Scepter)
+        Game kb = game(pw, ph);
+        call(kb, "debugSetBattleModifier", new Class<?>[] { int.class }, 8); // MOD_MIRROR
+        call(kb, "debugStartMatch", new Class<?>[] { int.class, int.class }, 1, 12); // Factory Belt
+        call(kb, "debugStartFight", new Class<?>[] {});
+        Fighter kbA = (Fighter) invoke(kb, "debugFighter", new Class<?>[] { int.class }, 0);
+        Fighter kbB = (Fighter) invoke(kb, "debugFighter", new Class<?>[] { int.class }, 1);
+        kbA.reset(560f, 725f - Fighter.FEET);
+        kbB.reset(1220f, 725f - Fighter.FEET);
+        kbA.spawnT = kbB.spawnT = 0f;
+        kbA.giveWeapon(Weapons.LASER_GUN);
+        kbB.giveWeapon(Weapons.SCEPTER);
+        kbA.facing = 1;
+        kbB.facing = -1;
+        kbA.abilityT = kbB.abilityT = 0f;
+        call(kb, "debugUseAbility", new Class<?>[] { int.class, float.class, float.class }, 0, 1f, 0f);
+        call(kb, "debugUseAbility", new Class<?>[] { int.class, float.class, float.class }, 1, -1f, 0f);
+        for (int t = 0; t < 5; t++) {
+            kb.tick(1f / 60f);
+        }
+        shot(kb, dir, "kinetic-factory-belt");
+
         System.out.println("done");
     }
 }

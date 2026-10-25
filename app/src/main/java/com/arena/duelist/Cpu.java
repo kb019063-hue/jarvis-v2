@@ -111,8 +111,10 @@ public final class Cpu {
         if (ranged && tier >= 1) {
             float leadScale = tier == 1 ? 0.35f : (tier == 2 ? 0.72f : 1.0f);
             float projSpeed = me.weapon == Weapons.BOMB ? 560f
+                    : (me.weapon == Weapons.SCEPTER ? 680f
                     : (me.weapon == Weapons.BOW ? 760f
-                    : (me.weapon == Weapons.CHAIN_HOOK ? 740f : 820f));
+                    : (me.weapon == Weapons.CHAIN_HOOK ? 740f
+                    : (me.weapon == Weapons.LASER_GUN ? 1650f : 820f))));
             float tFlight = Math.min(0.45f, dist / projSpeed) * leadScale;
             aimDx += foe.vx * tFlight;
             aimDy += foe.vy * tFlight * 0.35f;
@@ -339,6 +341,9 @@ public final class Cpu {
     private boolean safeStep(Fighter me, Maps.Arena arena, float direction) {
         if (Math.abs(direction) < 0.01f) return true;
         float x = me.x + Math.signum(direction) * 90f;
+        if (me.kooutMode && (x <= arena.bounds.left + 44f || x >= arena.bounds.right - 44f)) {
+            return false;
+        }
         for (Maps.Platform p : arena.platforms) {
             if (x >= p.r.left + 20f && x <= p.r.right - 20f
                     && Math.abs(p.r.top - (me.y + Fighter.FEET)) < 40f) return true;
@@ -347,7 +352,7 @@ public final class Cpu {
     }
 
     boolean skillSafe(Fighter me, Maps.Arena arena) {
-        if (me.weapon == Weapons.CROSSBOW) {
+        if (me.weapon == Weapons.CROSSBOW || me.weapon == Weapons.LASER_GUN) {
             return Math.abs(aimY) < 0.30f && safeStep(me, arena, -aimX);
         }
         boolean dash = me.weapon == Weapons.FIST || me.weapon == Weapons.SWORD
@@ -355,7 +360,8 @@ public final class Cpu {
                 || me.weapon == Weapons.KATANA || me.weapon == Weapons.GAUNTLETS
                 || me.weapon == Weapons.BLINK_DAGGER || me.weapon == Weapons.SCYTHE
                 || me.weapon == Weapons.HOVER_BOOTS || me.weapon == Weapons.TRIDENT
-                || me.weapon == Weapons.PORTAL_GUN;
+                || me.weapon == Weapons.PORTAL_GUN || me.weapon == Weapons.FLAIL
+                || me.weapon == Weapons.UMBRELLA;
         return !dash || (Math.abs(aimY) < 0.30f && safeStep(me, arena, aimX));
     }
 
@@ -380,7 +386,8 @@ public final class Cpu {
                 || me.weapon == Weapons.BOW || me.weapon == Weapons.PISTOL
                 || me.weapon == Weapons.WAND || me.weapon == Weapons.ICE_STAFF
                 || me.weapon == Weapons.SHURIKEN || me.weapon == Weapons.CROSSBOW
-                || me.weapon == Weapons.PORTAL_GUN) ? 380f : 235f;
+                || me.weapon == Weapons.PORTAL_GUN || me.weapon == Weapons.LASER_GUN
+                || me.weapon == Weapons.CARDS || me.weapon == Weapons.SCEPTER) ? 380f : 235f;
         if (dist > maxSkillDist) {
             return false;
         }
@@ -610,6 +617,10 @@ public final class Cpu {
 
     /** True when a horizontal position leads into a hazard on this level. */
     private boolean hazardDanger(Fighter me, Maps.Arena arena, float x, float margin) {
+        if (me.kooutMode && (x <= arena.bounds.left + 30f + margin * 0.35f
+                || x >= arena.bounds.right - 30f - margin * 0.35f)) {
+            return true;
+        }
         float feet = me.y + Fighter.FEET;
         for (int i = 0; i < arena.hazards.size(); i++) {
             Maps.Hazard h = arena.hazards.get(i);

@@ -14,10 +14,65 @@ public final class Maps {
     public static final class Platform {
         public final RectF r;
         public final int style; // 0 stone, 1 wood, 2 metal, 3 crystal
+        public final float baseX, baseY, w, h;
+        public final float ampX, ampY, freq, phase;
+        public float dx, dy;
 
         public Platform(float x, float y, float w, float h, int style) {
+            this(x, y, w, h, style, 0f, 0f, 0f, 0f);
+        }
+
+        public Platform(float x, float y, float w, float h, int style,
+                        float ampX, float ampY, float freq, float phase) {
             this.r = new RectF(x, y, x + w, y + h);
             this.style = style;
+            this.baseX = x;
+            this.baseY = y;
+            this.w = w;
+            this.h = h;
+            this.ampX = ampX;
+            this.ampY = ampY;
+            this.freq = freq;
+            this.phase = phase;
+        }
+
+        public boolean isMoving() {
+            return ampX != 0f || ampY != 0f;
+        }
+
+        public void resetMotion() {
+            r.set(baseX, baseY, baseX + w, baseY + h);
+            dx = 0f;
+            dy = 0f;
+        }
+
+        public void stepMotion(float time) {
+            if (!isMoving()) {
+                dx = 0f;
+                dy = 0f;
+                return;
+            }
+            float s = (float) Math.sin(time * freq + phase);
+            float nx = baseX + ampX * s;
+            float ny = baseY + ampY * s;
+            dx = nx - r.left;
+            dy = ny - r.top;
+            r.set(nx, ny, nx + w, ny + h);
+        }
+    }
+
+    /** Motorized surface belt that slides grounded fighters and barrels horizontally. */
+    public static final class Conveyor {
+        public final float x;
+        public final float y;
+        public final float w;
+        public final float speed; // px/s: negative = left, positive = right
+
+        public Conveyor(float x, float y, float w, float speed) {
+            this.x = x;
+            this.y = y;
+            this.w = w;
+            this.speed = speed;
         }
     }
 
@@ -66,6 +121,7 @@ public final class Maps {
         public final ArrayList<Platform> platforms = new ArrayList<Platform>();
         public final ArrayList<Hazard> hazards = new ArrayList<Hazard>();
         public final ArrayList<JumpPad> pads = new ArrayList<JumpPad>();
+        public final ArrayList<Conveyor> conveyors = new ArrayList<Conveyor>();
         public final ArrayList<float[]> barrelSpawns = new ArrayList<float[]>();
         public final float spawnAy, spawnBy;
         public final float spawnAx, spawnBx;
@@ -88,6 +144,29 @@ public final class Maps {
         Arena add(float x, float y, float w, float h, int style) {
             platforms.add(new Platform(x, y, w, h, style));
             return this;
+        }
+
+        Arena addMoving(float x, float y, float w, float h, int style,
+                        float ampX, float ampY, float freq, float phase) {
+            platforms.add(new Platform(x, y, w, h, style, ampX, ampY, freq, phase));
+            return this;
+        }
+
+        Arena belt(float x, float topY, float w, float speed) {
+            conveyors.add(new Conveyor(x, topY, w, speed));
+            return this;
+        }
+
+        public void resetMotion() {
+            for (int i = 0, n = platforms.size(); i < n; i++) {
+                platforms.get(i).resetMotion();
+            }
+        }
+
+        public void stepMotion(float time) {
+            for (int i = 0, n = platforms.size(); i < n; i++) {
+                platforms.get(i).stepMotion(time);
+            }
         }
 
         Arena haz(float x, float y, float w, float h, int type) {
@@ -141,6 +220,7 @@ public final class Maps {
         a.platforms.clear();
         a.hazards.clear();
         a.pads.clear();
+        a.conveyors.clear();
         a.barrelSpawns.clear();
         // Platform 0 is always the guaranteed spawn floor so fighters never spawn over void.
         a.add(200, 820, 1800, 180, 2);
@@ -344,7 +424,49 @@ public final class Maps {
                     .add(1660, 720, 360, 20, 2).add(1080, 580, 240, 20, 2)
                     .haz(0, 900, 180, 160, HAZ_LAVA).haz(2220, 900, 180, 160, HAZ_SPIKES)
                     .pad(800, 860, 72).pad(1600, 860, 72)
-                    .barrel(560, 720).barrel(1840, 720)
+                    .barrel(560, 720).barrel(1840, 720),
+            new Arena("Factory Belt", 0xFF121622, 0xFF34252F, 0xFF232836, 0xFFFFB703, 0xFF3E4658,
+                    2400, 1060, 912, 1488, 830)
+                    .add(180, 860, 2040, 200, 2)
+                    .add(340, 725, 360, 20, 2)
+                    .addMoving(1020, 725, 360, 20, 2, 55f, 0f, 1.35f, 0f)
+                    .add(1700, 725, 360, 20, 2)
+                    .add(1080, 590, 240, 20, 2)
+                    .belt(210, 860, 320, -185f).belt(1870, 860, 320, 185f)
+                    .belt(350, 725, 340, -195f).belt(1710, 725, 340, 195f)
+                    .haz(0, 900, 180, 160, HAZ_LAVA).haz(2220, 900, 180, 160, HAZ_LAVA)
+                    .pad(760, 860, 70).pad(1640, 860, 70)
+                    .barrel(1200, 590),
+            new Arena("Pendulum Rift", 0xFF0B0720, 0xFF2B1854, 0xFF1F1638, 0xFF64DFDF, 0xFF3E276B,
+                    2300, 1050, 874, 1426, 820)
+                    .add(220, 850, 1860, 200, 3)
+                    .addMoving(360, 725, 320, 20, 3, 42f, 14f, 1.45f, 0f)
+                    .addMoving(990, 725, 320, 20, 3, 0f, 14f, 1.65f, 1.57f)
+                    .addMoving(1620, 725, 320, 20, 3, 42f, 14f, 1.45f, 3.14f)
+                    .addMoving(1030, 600, 240, 20, 3, 48f, 0f, 1.25f, 0.8f)
+                    .haz(0, 890, 220, 160, HAZ_SPIKES).haz(2080, 890, 220, 160, HAZ_SPIKES)
+                    .pad(760, 850, 70).pad(1540, 850, 70)
+                    .barrel(1150, 600),
+            new Arena("Neon Pinball", 0xFF090418, 0xFF2E0B3F, 0xFF1A102B, 0xFFFF4DA6, 0xFF3D1A52,
+                    2200, 1020, 836, 1364, 800)
+                    .add(140, 830, 1920, 190, 2)
+                    .add(260, 700, 340, 20, 2)
+                    .addMoving(920, 700, 360, 20, 2, 50f, 0f, 1.70f, 0f)
+                    .add(1600, 700, 340, 20, 2)
+                    .add(980, 570, 240, 20, 3)
+                    .belt(270, 700, 320, 220f).belt(1610, 700, 320, -220f)
+                    .haz(0, 870, 140, 150, HAZ_LAVA).haz(2060, 870, 140, 150, HAZ_LAVA)
+                    .pad(260, 830, 72).pad(700, 830, 72).pad(1428, 830, 72).pad(1868, 830, 72)
+                    .barrel(1100, 570),
+            new Arena("Sumo Shrine", 0xFF1F0C18, 0xFF6E2534, 0xFF3B231E, 0xFFFFD166, 0xFF8C2F39,
+                    2100, 1020, 830, 1270, 800)
+                    .add(330, 830, 1440, 190, 1)
+                    .addMoving(500, 695, 280, 20, 1, 0f, 8f, 1.30f, 0f)
+                    .add(910, 695, 280, 20, 1)
+                    .addMoving(1320, 695, 280, 20, 1, 0f, 8f, 1.30f, 3.14f)
+                    .add(960, 565, 180, 20, 1)
+                    .belt(350, 830, 210, -155f).belt(1540, 830, 210, 155f)
+                    .haz(0, 880, 330, 140, HAZ_WATER).haz(1770, 880, 330, 140, HAZ_WATER)
         };
     }
 

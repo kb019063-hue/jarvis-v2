@@ -19,6 +19,8 @@ public final class Projectile {
     /** Boomerangs survive a hit: cap them to one hit per pass, two per throw. */
     public int hitCount;
     public boolean hitThisPass;
+    /** Tracks last fighter pierced by a laser lance so one beam hits each rival at most once. */
+    public int lastHitId = -1;
     /** True after a melee weapon has deflected/parried this projectile. */
     public boolean deflected;
 
@@ -36,10 +38,13 @@ public final class Projectile {
         this.knock = d.knock;
         this.color = d.color;
         this.special = d.special;
-        this.r = special == 1 ? 16f : (special == 7 ? 12f : (special == 4 ? 11f : (special >= 5 ? 10f : 9f)));
-        this.life = special == 4 ? 0.55f : 4f; // seconds, not frames: behaviour must not change with FPS
+        this.r = special == 1 ? 16f
+                : (special == 7 || special == 9 ? 12f
+                : (special == 4 ? 11f : (special >= 5 ? 10f : 9f)));
+        this.life = special == 4 ? 0.55f
+                : (special == 8 ? 1.4f : (special == 9 ? 2.6f : 4f)); // seconds, not frames: behaviour must not change with FPS
         this.angle = (float) Math.atan2(vy, vx);
-        this.spin = (special == 3 || special == 7) ? 26f : 0f;
+        this.spin = weapon == Weapons.CARDS ? 34f : ((special == 3 || special == 7) ? 26f : 0f);
     }
 
     public void update(float dt) {
@@ -58,13 +63,16 @@ public final class Projectile {
             vy += 70f * dt;
         } else if (weapon == Weapons.CHAIN_HOOK) {
             vy += 95f * dt;
+        } else if (weapon == Weapons.CARDS) {
+            vy += 35f * dt;
         }
         x += vx * dt;
         y += vy * dt;
         if (spin != 0f) {
             angle += spin * dt;
         } else if (weapon == Weapons.BOW || weapon == Weapons.KUNAI || weapon == Weapons.CROSSBOW
-                || weapon == Weapons.CHAIN_HOOK || weapon == Weapons.ICE_STAFF) {
+                || weapon == Weapons.CHAIN_HOOK || weapon == Weapons.ICE_STAFF
+                || weapon == Weapons.LASER_GUN) {
             angle = (float) Math.atan2(vy, vx);
         }
         life -= dt;

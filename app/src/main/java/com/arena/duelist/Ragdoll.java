@@ -26,6 +26,8 @@ public final class Ragdoll {
     public static final int KNEE_R = 9;
     public static final int FOOT_R = 10;
     public static final int N = 11;
+    /** True in Sumo KOOUT mode so knocked-down ragdolls fly through side blast zones. */
+    public boolean openSideBounds;
 
     /** Drawn bones (the last two entries are hidden braces). */
     private static final int DRAW_BONES = 10;
@@ -225,15 +227,17 @@ public final class Ragdoll {
             }
         }
 
-        float left = arena.bounds.left + 4f;
-        float right = arena.bounds.right - 4f;
-        for (int i = 0; i < N; i++) {
-            if (x[i] < left) {
-                x[i] = left;
-                px[i] = x[i];
-            } else if (x[i] > right) {
-                x[i] = right;
-                px[i] = x[i];
+        if (!openSideBounds) {
+            float left = arena.bounds.left + 4f;
+            float right = arena.bounds.right - 4f;
+            for (int i = 0; i < N; i++) {
+                if (x[i] < left) {
+                    x[i] = left;
+                    px[i] = x[i];
+                } else if (x[i] > right) {
+                    x[i] = right;
+                    px[i] = x[i];
+                }
             }
         }
 
