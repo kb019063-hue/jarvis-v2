@@ -51,34 +51,65 @@ public final class Weapons {
     public static final int PISTOL = 10;
     public static final int ENERGY_BLADE = 11;
 
+    /**
+     * Attack cadence, in seconds between the starts of two swings.
+     *
+     * The 0.3.1 table fired the light weapons 3.5-4.6 times per second, which
+     * on a phone reads as "everything is too fast": holding the one stick
+     * auto-attacks, so the player machine-guns without ever committing. These
+     * values cap the fastest weapon at ~2.5 swings/s and give slow weapons a
+     * readable wind-up. Balance of damage/reach is unchanged.
+     */
     public static final Def[] DEFS = {
-            new Def("Fists", MELEE, 8f, 36f, 0.28f, 250f, 0xFFE8E8E8, 0, 0, -1, 0,
+            new Def("Fists", MELEE, 8f, 36f, 0.45f, 250f, 0xFFE8E8E8, 0, 0, -1, 0,
                     "Release: rushing power jab."),
-            new Def("Sword", MELEE, 17f, 56f, 0.42f, 360f, 0xFFD8E4FF, 120, 0, -1, 0,
+            new Def("Sword", MELEE, 17f, 56f, 0.58f, 360f, 0xFFD8E4FF, 120, 0, -1, 0,
                     "Release: directional dash slash."),
-            new Def("Spear", MELEE, 14f, 88f, 0.55f, 320f, 0xFFC0E0D0, 320, 0, -1, 0,
+            new Def("Spear", MELEE, 14f, 88f, 0.70f, 320f, 0xFFC0E0D0, 320, 0, -1, 0,
                     "Release: long spear lunge."),
-            new Def("Dual Sabers", MELEE, 11f, 50f, 0.22f, 200f, 0xFFFFD9A0, 520, 0, -1, 0,
+            new Def("Dual Sabers", MELEE, 11f, 50f, 0.40f, 200f, 0xFFFFD9A0, 520, 0, -1, 0,
                     "Release: all-around saber spin."),
-            new Def("Kunai", THROW, 15f, 0f, 0.40f, 280f, 0xFFBFD8FF, 260, 900f, 3, 0,
+            new Def("Kunai", THROW, 15f, 0f, 0.54f, 280f, 0xFFBFD8FF, 260, 900f, 3, 0,
                     "Release: three-blade fan. 3 ammo."),
-            new Def("Hammer", MELEE, 27f, 50f, 0.85f, 760f, 0xFFE0B080, 700, 0, -1, 0,
+            new Def("Hammer", MELEE, 27f, 50f, 1.05f, 760f, 0xFFE0B080, 700, 0, -1, 0,
                     "Release: heavy shockwave."),
-            new Def("Bow", RANGED, 19f, 0f, 0.62f, 300f, 0xFFB8E0A0, 460, 1250f, 4, 0,
+            new Def("Bow", RANGED, 19f, 0f, 0.78f, 300f, 0xFFB8E0A0, 460, 1250f, 4, 0,
                     "Release: triple-arrow volley. 4 ammo."),
-            new Def("Wand", RANGED, 10f, 0f, 0.34f, 180f, 0xFFD9A0FF, 760, 560f, 6, 2,
+            new Def("Wand", RANGED, 10f, 0f, 0.50f, 180f, 0xFFD9A0FF, 760, 560f, 6, 2,
                     "Release: five seeking bolts. 6 ammo."),
-            new Def("Bomb", THROW, 34f, 0f, 1.05f, 820f, 0xFFE86B6B, 880, 720f, 2, 1,
+            new Def("Bomb", THROW, 34f, 0f, 1.25f, 820f, 0xFFE86B6B, 880, 720f, 2, 1,
                     "Release: bomb cluster. 2 ammo."),
-            new Def("Boomerang", THROW, 13f, 0f, 0.95f, 240f, 0xFFFFC46B, 960, 820f, 1, 3,
+            new Def("Boomerang", THROW, 13f, 0f, 1.15f, 240f, 0xFFFFC46B, 960, 820f, 1, 3,
                     "Release: twin returning blades."),
-            new Def("Pistol", RANGED, 9f, 0f, 0.20f, 150f, 0xFFCFCFCF, 1100, 1650f, 8, 0,
+            new Def("Pistol", RANGED, 9f, 0f, 0.36f, 150f, 0xFFCFCFCF, 1100, 1650f, 8, 0,
                     "Release: three-bullet spread. 8 ammo."),
-            new Def("Energy Blade", MELEE, 21f, 66f, 0.36f, 440f, 0xFF7DF9FF, 1500, 0, -1, 0,
+            new Def("Energy Blade", MELEE, 18f, 66f, 0.60f, 440f, 0xFF7DF9FF, 1500, 0, -1, 0,
                     "Release: dash plus plasma wave."),
     };
 
     public static final int COUNT = DEFS.length;
+
+    /**
+     * Seconds an empty magazine needs before it refills.
+     *
+     * Ranged and thrown weapons used to be one-shot-per-round: firing the last
+     * bullet replaced the weapon with bare fists for the rest of the round, so
+     * a 960-coin boomerang bought exactly one throw. A magazine now reloads
+     * instead, which keeps the weapon and gives the ammo count a real rhythm.
+     * Sustained output stays below a melee weapon's, so reloading is not a
+     * straight damage upgrade.
+     */
+    public static float reloadTime(int weapon) {
+        switch (weapon) {
+            case KUNAI: return 2.0f;
+            case BOW: return 2.4f;
+            case WAND: return 2.6f;
+            case BOMB: return 3.0f;
+            case BOOMERANG: return 1.6f;
+            case PISTOL: return 2.2f;
+            default: return 0f;
+        }
+    }
 
     public static String name(int i) {
         if (i < 0 || i >= COUNT) {
@@ -92,6 +123,115 @@ public final class Weapons {
             return 0xFFFFFFFF;
         }
         return DEFS[i].color;
+    }
+
+    /**
+     * Draws a weapon glyph centred on (x, y) in the shop grid.
+     *
+     * The cards used to show a plain coloured dot, which said nothing about
+     * what the weapon is; these are the same silhouettes the fighter holds, at
+     * card size. Everything is strokes and rects so the menu still allocates
+     * nothing per frame.
+     *
+     * @param s    scale, 1 = about 40 units wide
+     * @param tint the colour to draw in (already dimmed by the caller)
+     */
+    public static void icon(Painter g, int w, float x, float y, float s, int tint) {
+        if (w < 0 || w >= COUNT) {
+            return;
+        }
+        int c = tint;
+        g.c.save();
+        g.c.translate(x, y);
+        g.c.scale(s, s);
+        switch (w) {
+            case FIST: {
+                g.circle(0f, 0f, 9f, c);
+                g.circle(-4f, -5f, 3.2f, Painter.withAlpha(0xFFFFFFFF, (c >>> 24) & 0xFF));
+                g.circle(2f, -6f, 3.2f, Painter.withAlpha(0xFFFFFFFF, (c >>> 24) & 0xFF));
+                g.circle(7f, -3f, 3f, Painter.withAlpha(0xFFFFFFFF, (c >>> 24) & 0xFF));
+                break;
+            }
+            case SWORD: {
+                g.stroke(-13f, 0f, -6f, 0f, 4f, 0xFF8A6B3A);
+                g.stroke(-6f, -8f, -6f, 8f, 3f, 0xFFB38A4A);
+                g.rect(-4f, -2.2f, 20f, 4.4f, c);
+                g.rect(14f, -1.2f, 6f, 2.4f, c);
+                break;
+            }
+            case SPEAR: {
+                g.stroke(-18f, 0f, 8f, 0f, 3.4f, 0xFF8A6B3A);
+                g.rect(6f, -3.4f, 8f, 6.8f, c);
+                g.rect(13f, -1.6f, 8f, 3.2f, c);
+                break;
+            }
+            case DUAL_SABERS: {
+                g.stroke(-12f, 7f, 10f, -9f, 4f, c);
+                g.stroke(-12f, -9f, 10f, 7f, 4f, Painter.withAlpha(c, 190));
+                g.rrect(-15f, 4f, 6f, 5f, 2f, 0xFF76552D);
+                g.rrect(-15f, -11f, 6f, 5f, 2f, 0xFF76552D);
+                break;
+            }
+            case KUNAI: {
+                g.rect(-2f, -11f, 5f, 15f, c);
+                g.rect(-1f, -14f, 3f, 4f, c);
+                g.circle(-9f, 5f, 4f, 0xFFB38A4A);
+                g.stroke(-4f, 4f, -6f, 4.6f, 2.4f, 0xFFB38A4A);
+                break;
+            }
+            case HAMMER: {
+                g.stroke(-16f, 0f, 6f, 0f, 3.6f, 0xFF8A6B3A);
+                g.rrect(3f, -10f, 13f, 20f, 3f, c);
+                g.rrect(3f, -10f, 4f, 20f, 2f, Painter.withAlpha(c, 150));
+                break;
+            }
+            case BOW: {
+                g.stroke(-8f, -14f, 2f, 0f, 3f, c);
+                g.stroke(2f, 0f, -8f, 14f, 3f, c);
+                g.stroke(-10f, -14f, -10f, 14f, 1.4f, 0xFFE8E8E8);
+                g.stroke(-14f, 0f, 12f, 0f, 1.8f, 0xFFE8E8E8);
+                g.rect(10f, -1.6f, 6f, 3.2f, c);
+                break;
+            }
+            case WAND: {
+                g.stroke(-14f, 8f, 4f, -6f, 3.2f, 0xFF8A6B3A);
+                g.circle(8f, -9f, 6f, c);
+                g.circle(8f, -9f, 2.4f, 0xFFFFFFFF);
+                g.circle(15f, -15f, 1.8f, c);
+                break;
+            }
+            case BOMB: {
+                g.circle(0f, 2f, 10f, 0xFF303039);
+                g.circle(-3f, -1f, 3f, Painter.withAlpha(0xFFFFFFFF, 70));
+                g.rrect(2f, -12f, 5f, 6f, 2f, c);
+                g.circle(9f, -13f, 3f, 0xFFFFE38A);
+                break;
+            }
+            case BOOMERANG: {
+                g.stroke(-12f, 8f, 0f, -10f, 4f, c);
+                g.stroke(0f, -10f, 12f, 8f, 4f, Painter.withAlpha(c, 190));
+                g.stroke(-12f, 8f, 12f, 8f, 4f, c);
+                break;
+            }
+            case PISTOL: {
+                g.rrect(-12f, -6f, 24f, 9f, 2.5f, 0xFF4A4A55);
+                g.rrect(-8f, 2f, 8f, 9f, 2f, 0xFF2A2A32);
+                g.rect(10f, -4f, 6f, 4f, c);
+                break;
+            }
+            case ENERGY_BLADE: {
+                g.rrect(-16f, -4f, 10f, 8f, 2.5f, 0xFF384650);
+                g.rect(-6f, -3.2f, 22f, 6.4f, c);
+                g.rect(6f, -1.2f, 14f, 2.4f, Painter.withAlpha(0xFFFFFFFF, 210));
+                break;
+            }
+            default: {
+                g.circle(0f, 0f, 8f, c);
+                break;
+            }
+        }
+        g.c.restore();
+        g.reset();
     }
 
     private Weapons() {

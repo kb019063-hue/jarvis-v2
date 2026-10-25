@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Run one verification probe, e.g.
+#   tools/headless/probe Harness
+#   tools/headless/probe Soak 100
+#   tools/headless/probe Shots /tmp/shots 1600 720
+set -eu
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+TC="${DUELIST_TOOLCHAIN:-$HOME/.toolchain}"
+[ -d "$TC/harness" ] || { echo "build first: tools/headless/build.sh" >&2; exit 1; }
+exec "$TC/java/bin/java" -cp "$TC/stubs/classes:$TC/game:$TC/harness" "$@"

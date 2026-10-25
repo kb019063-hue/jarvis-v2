@@ -2,6 +2,7 @@ package com.arena.duelist;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
 import android.content.Context;
@@ -164,8 +165,51 @@ public class SmokeTest {
         assertTrue("screenshots should be written", shotsWritten >= 3);
     }
 
+    /** Action constants are private to Game; read them the way a test can. */
+    private static int action(String name) {
+        try {
+            java.lang.reflect.Field f = Game.class.getDeclaredField(name);
+            f.setAccessible(true);
+            return f.getInt(null);
+        } catch (Exception e) {
+            throw new RuntimeException(e);
+        }
+    }
+
+    /**
+     * Taps the live hitbox of an action instead of a hard-coded pixel.
+     *
+     * The menus are laid out from the window size, so pixel taps broke every
+     * time a button moved. This still drives the production path: the button
+     * centre comes from the hitbox the draw pass just built.
+     */
+    private boolean tapAction(String name) {
+        return tapAction(action(name));
+    }
+
+    /** Taps a weapon card in the picker: card 0 is Fists, card 1 the Sword. */
+    private boolean tapWeaponCard(int weapon) {
+        return tapAction(action("A_WEAPON_BASE") + weapon);
+    }
+
+    private boolean tapAction(int actionId) {
+        game.draw(canvas);
+        float[] p = game.debugBtnCenter(actionId);
+        if (p == null) {
+            return false;
+        }
+        // The surface can be resized under the menus, so the scale comes from
+        // the bitmap being drawn rather than from the default window size.
+        float k = bmp.getHeight() / 540f;
+        game.pointerDown(9, p[0] * k, p[1] * k);
+        game.pointerUp(9, p[0] * k, p[1] * k);
+        game.tick(1f / 60f);
+        game.draw(canvas);
+        return true;
+    }
+
     private void tap(float vx, float vy) {
-        float k = SCREEN_H / 540f;
+        float k = bmp.getHeight() / 540f;
         game.pointerDown(9, vx * k, vy * k);
         game.pointerUp(9, vx * k, vy * k);
         game.tick(1f / 60f);
@@ -175,69 +219,198 @@ public class SmokeTest {
     @Test
     public void menusAreReachable() {
         boot();
-        // title -> QUICK FIGHT -> arena picker
-        tap(1020, 154);
-        shot("10-arena-picker");
-        // pick first arena
-        tap(210, 166);
-        assertEquals("arena pick starts a match", 5, game.debugScreen());
+        // title -> weapon picker -> arena grid
+        assertTrue("the title offers 1 PLAYER", tapAction("A_QUICK"));
+        shot("10-weapon-picker");
+        assertEquals("1 PLAYER opens the weapon picker", 8, game.debugScreen());
+        assertTrue("the picker offers CHOOSE ARENA", tapAction("A_LOADOUT_NEXT"));
+        shot("10b-arena-picker");
+        assertEquals("CHOOSE ARENA opens the arena grid", 1, game.debugScreen());
+        // pick an arena, then start: the grid shows the loadout before the fight
+        assertTrue(tapAction("A_MAP_BASE"));
+        assertEquals("picking an arena stays on the grid", 1, game.debugScreen());
+        assertTrue(tapAction("A_START_MATCH"));
+        assertEquals("START begins the match", 5, game.debugScreen());
 
+        // the shop is the same grid, reached from the title
         boot();
-        tap(1020, 390);       // ARSENAL
+        assertTrue(tapAction("A_ARSENAL"));
         shot("11-arsenal");
-        // Sword costs 120; the player starts with 250 coins. The first tap must
-        // only arm the purchase, the second must actually spend.
+        // Sword costs 120; the player starts with 250 coins. Selecting a card
+        // must not spend anything: only BUY does.
         int coinsBefore = game.profile.coins;
-        tap(458, 166);
+        assertTrue(tapWeaponCard(Weapons.SWORD));
         shot("12-arsenal-after-tap");
-        assertEquals("one tap must not spend coins", coinsBefore, game.profile.coins);
-        assertTrue("one tap must not unlock", !game.profile.unlocked(1));
-        tap(458, 166);
-        assertEquals("second tap spends the price", coinsBefore - 120, game.profile.coins);
-        assertTrue("second tap unlocks the sword", game.profile.unlocked(1));
+        assertEquals("selecting a card must not spend coins", coinsBefore, game.profile.coins);
+        assertFalse("selecting a card must not unlock", game.profile.unlocked(Weapons.SWORD));
+        assertTrue("the starter is always owned", game.profile.unlocked(Weapons.FIST));
+        assertTrue("the BUY button appears for a locked card", tapAction("A_WEAPON_BUY"));
+        assertEquals("BUY spends the price", coinsBefore - 120, game.profile.coins);
+        assertTrue("BUY unlocks the sword", game.profile.unlocked(Weapons.SWORD));
         Profile reloaded = new Profile(RuntimeEnvironment.getApplication());
         assertEquals("newly bought starter must survive an app restart", 1, reloaded.starter);
         shot("20-arsenal-bought");
 
         boot();
-        tap(1020, 494);       // SETTINGS
+        tapAction("A_SETTINGS");
         shot("13-settings");
         tap(200, 147);        // flip gravity
         tap(200, 190);        // flip instant KO (row moved with the compact layout)
         tap(320, 399);        // CPU difficulty cycles
 
         boot();
-        tap(1020, 442);       // CUSTOMIZE
+        tapAction("A_STYLE");
         tap(282, 150);        // pick a body colour
         tap(362, 284);        // pick hair
         tap(186, 284);        // spiky hair
         shot("14-customize");
 
         boot();
-        tap(826, 494);        // "?" how to play (was 786: six units outside the button)
+        tapAction("A_HOW");
         shot("15-how-to-play");
 
         boot();
-        tap(1020, 334);       // BOSS TOURNAMENT
-        assertEquals("boss mode opens the arena picker", 1, game.debugScreen());
+        assertTrue("the title offers BOSS", tapAction("A_BOSS"));
+        assertEquals("boss mode opens the weapon picker first", 8, game.debugScreen());
+        tapAction("A_LOADOUT_NEXT");
+        assertEquals("boss mode then opens the arena picker", 1, game.debugScreen());
         shot("21-boss-arena-picker");
-        tap(210, 166);
-        assertEquals("choosing an arena starts the boss tournament", 5, game.debugScreen());
+        tapAction("A_MAP_BASE");
+        assertTrue(tapAction("A_START_MATCH"));
+        assertEquals("START begins the boss tournament", 5, game.debugScreen());
         assertEquals("the tournament starts with Ironclad", "IRONCLAD", game.debugFighter(1).name);
+    }
+
+    /** The weapon picker every mode passes through, and the buying done there. */
+    @Test
+    public void everyModeGoesThroughTheWeaponPicker() {
+        String[] modes = { "A_QUICK", "A_LOCAL", "A_SURVIVAL", "A_BOSS" };
+        for (String mode : modes) {
+            boot();
+            assertTrue("the title offers " + mode, tapAction(mode));
+            assertEquals(mode + " must open the weapon picker", 8, game.debugScreen());
+            // every weapon is listed, owned or not, which is how the shop works
+            game.draw(canvas);
+            int cards = 0;
+            for (int i = 0; i < Weapons.COUNT; i++) {
+                if (game.debugBtnCenter(200 + i) != null) {
+                    cards++;
+                }
+            }
+            assertEquals(mode + " must list the whole arsenal", Weapons.COUNT, cards);
+            // and the way out leads to the arenas
+            assertTrue(tapAction("A_LOADOUT_NEXT"));
+            assertEquals(mode + " must go on to the arena picker", 1, game.debugScreen());
+        }
+        // football skips the picker: its fighters always use fists
+        boot();
+        tapAction("A_FOOTBALL_CPU");
+        assertEquals("football starts straight away", 5, game.debugScreen());
+    }
+
+    @Test
+    public void weaponPickerBuysTheCarriedWeapon() {
+        boot();
+        tapAction("A_QUICK");
+        int coins = game.profile.coins;
+
+        // the sword is locked and costs 120: select it, then buy from the strip
+        assertTrue(tapWeaponCard(Weapons.SWORD));
+        assertEquals("selecting a card is free", coins, game.profile.coins);
+        assertTrue(tapAction("A_WEAPON_BUY"));
+        assertEquals("the price is charged once", coins - 120, game.profile.coins);
+        assertEquals("the bought weapon is equipped", 1, game.profile.starter);
+
+        // an owned weapon offers EQUIP, never a second charge
+        tapWeaponCard(Weapons.SWORD);             // select the sword again
+        assertFalse("owned cards have no BUY", tapAction("A_WEAPON_BUY"));
+        assertEquals("an owned weapon cannot be bought twice", coins - 120, game.profile.coins);
+
+        // the hammer costs 700 and cannot be afforded with what is left
+        game.debugSelectWeapon(Weapons.HAMMER);
+        int before = game.profile.coins;
+        tapAction("A_WEAPON_BUY");
+        assertEquals("an unaffordable weapon charges nothing", before, game.profile.coins);
+        assertFalse("and stays locked", game.profile.unlocked(Weapons.HAMMER));
+    }
+
+    @Test
+    public void everyWindowShapeCanStartFromTheArenaGrid() {
+        // The arena grid used to draw START MATCH only inside the wide window's
+        // sidebar, so a narrow window could choose a weapon and an arena and
+        // then had no way to begin. The activity is locked to landscape, so
+        // these are the shapes it can really be handed: 20:9, 5:3, 4:3 and the
+        // square split-screen window, which is the narrowest design width.
+        int[][] sizes = { { 1600, 720 }, { 800, 480 }, { 960, 720 }, { 720, 720 } };
+        boot();
+        for (int[] size : sizes) {
+            game.resize(size[0], size[1]);
+            bmp = Bitmap.createBitmap(size[0], size[1], Bitmap.Config.ARGB_8888);
+            canvas = new Canvas(bmp);
+            game.draw(canvas);
+            assertTrue("title is live at " + size[0] + "x" + size[1], tapAction("A_QUICK"));
+            if (size[0] == 720) {
+                shot("25-narrow-weapon-picker");
+            }
+            assertTrue("the picker leads on at " + size[0] + "x" + size[1],
+                    tapAction("A_LOADOUT_NEXT"));
+            assertEquals("arena grid at " + size[0] + "x" + size[1], 1, game.debugScreen());
+            game.draw(canvas);
+            assertNotNull("a way back to the picker at " + size[0] + "x" + size[1],
+                    game.debugBtnCenter(action("A_TO_LOADOUT")));
+            assertNotNull("a way to start at " + size[0] + "x" + size[1],
+                    game.debugBtnCenter(action("A_START_MATCH")));
+            if (size[0] == 720) {
+                // the narrow path is the one the fixed bug lived in
+                shot("25-narrow-arena-picker");
+            }
+            assertTrue("START works at " + size[0] + "x" + size[1], tapAction("A_START_MATCH"));
+            assertEquals("a match begins at " + size[0] + "x" + size[1], 5, game.debugScreen());
+            game.backPressed();
+            game.backPressed();
+        }
+        game.resize(SCREEN_W, SCREEN_H);
+        bmp = Bitmap.createBitmap(SCREEN_W, SCREEN_H, Bitmap.Config.ARGB_8888);
+        canvas = new Canvas(bmp);
+    }
+
+    @Test
+    public void repeatedDrawsKeepTheMenuHitboxesWorking() {
+        // Draw used to allocate a Painter, its three Paints, a Path per hair and
+        // blade, and a Btn + RectF for every menu button, every frame. Those are
+        // pooled now; this checks the pool did not break hit-testing.
+        boot();
+        for (int i = 0; i < 40; i++) {
+            game.draw(canvas);
+        }
+        assertTrue("a button must still be live after repeated draws", tapAction("A_QUICK"));
+        assertEquals("QUICK opens the weapon picker", 8, game.debugScreen());
+        assertTrue("and the picker is still live too", tapAction("A_LOADOUT_NEXT"));
+        tapAction("A_MAP_BASE");
+        assertTrue("the grid is live too", tapAction("A_START_MATCH"));
+        assertEquals("and must still start the match", 5, game.debugScreen());
     }
 
     @Test
     public void androidBackClearsStaleMenuHitboxes() {
         boot();
-        tap(1020, 390); // Arsenal
+        tapAction("A_ARSENAL");
         int coins = game.profile.coins;
+        // Before the next draw, tapping where a card was used to hit an
+        // invisible hitbox and arm a purchase on the title screen. The grid
+        // moves with the window, so the card's live centre is captured while
+        // the arsenal is still up instead of being guessed at.
+        float[] swordCard = game.debugBtnCenter(action("A_WEAPON_BASE") + Weapons.SWORD);
+        assertNotNull("the sword card has a hitbox", swordCard);
         assertTrue("Back should leave the arsenal", game.backPressed());
         assertEquals("Back should return to the title", 0, game.debugScreen());
-        // Before the next draw, this used to hit the invisible Sword card and
-        // arm a purchase while the player was already back on the title screen.
-        tap(458, 166);
+        float k2 = SCREEN_H / 540f;
+        game.pointerDown(9, swordCard[0] * k2, swordCard[1] * k2);
+        game.pointerUp(9, swordCard[0] * k2, swordCard[1] * k2);
+        game.tick(1f / 60f);
         assertEquals("stale arsenal hitboxes must not spend coins", coins, game.profile.coins);
-        assertFalse("stale arsenal hitboxes must not unlock weapons", game.profile.unlocked(1));
+        assertFalse("stale arsenal hitboxes must not unlock weapons",
+                game.profile.unlocked(Weapons.SWORD));
         assertEquals("the stale tap must not navigate away from title", 0, game.debugScreen());
     }
 
@@ -281,12 +454,17 @@ public class SmokeTest {
     }
 
     @Test
-    public void gravityOffStopsFighterAcceleration() {
+    public void gravityOffUsesGentleFallInsteadOfFullGravity() {
+        // True zero gravity was unplayable with a one-stick scheme: nothing
+        // pulled a jumping fighter back down, so one jump carried it out of the
+        // arena and the match could never finish. Gravity OFF is now a floaty
+        // low-G drift - clearly weaker than the 1900 px/s^2 default.
         Fighter f = new Fighter(0, "TEST", 300f, 220f, false);
         f.spawnT = 0f;
         f.onGround = false;
         f.update(1f / 60f, Maps.ALL[0], false, false);
-        assertEquals("zero-G should not add downward velocity", 0f, f.vy, 0.001f);
+        assertTrue("gravity OFF must still exert a gentle downward pull", f.vy > 0f);
+        assertTrue("gravity OFF must be far weaker than normal gravity", f.vy < 12f);
     }
 
     @Test
@@ -391,8 +569,12 @@ public class SmokeTest {
     @Test
     public void crouchKeepsFeetOnThePlatform() {
         Maps.Arena arena = Maps.ALL[3];
-        Fighter f = new Fighter(0, "TEST", 500f, 590f, false);
-        f.reset(500f, 590f);
+        // Stand on the arena's own floor: the old hard-coded 590 was written
+        // for the 640-top maps and left the fighter falling once the arenas
+        // were rebuilt in 0.3.9.
+        float floorY = arena.platforms.get(0).r.top - Fighter.FEET;
+        Fighter f = new Fighter(0, "TEST", 500f, floorY, false);
+        f.reset(500f, floorY);
         f.spawnT = 0f;
         f.shieldHeld = true;
         f.update(1f / 60f, arena, true, false);
@@ -442,6 +624,220 @@ public class SmokeTest {
         assertTrue("the body should recover to its pose, was " + game.debugPoseError(1),
                 game.debugPoseError(1) < 6f);
         assertTrue("limp must decay to zero", game.debugLimp(1) < 0.01f);
+    }
+
+    @Test
+    public void everyRangedMagazineReloadsInsteadOfBecomingFists() {
+        // 0.3.3 and earlier stripped the weapon when the last round fired, so a
+        // 960-coin boomerang was one throw and then bare fists for the round.
+        for (int w = 0; w < Weapons.COUNT; w++) {
+            if (Weapons.DEFS[w].type == Weapons.MELEE) continue;
+            boot();
+            game.debugStartMatch(1, 0);
+            game.debugStartFight();
+            Fighter p = game.debugFighter(0);
+            p.reset(400, 610);
+            p.spawnT = 0f;
+            p.giveWeapon(w);
+            int guard = 0;
+            while (p.ammo > 0 && guard++ < 1200) {
+                p.input(0f, 1f, 0f, false, true, false);
+                game.tick(1f / 60f);
+            }
+            assertEquals(Weapons.name(w) + " must still be equipped when dry",
+                    w, p.weapon);
+            assertEquals(Weapons.name(w) + " should be empty", 0, p.ammo);
+            float reload = Weapons.reloadTime(w);
+            assertTrue(Weapons.name(w) + " needs a reload time", reload > 0f);
+            int frames = 0;
+            while (p.ammo == 0 && frames++ < 600) {
+                game.tick(1f / 60f);
+            }
+            assertEquals(Weapons.name(w) + " should reload a full magazine",
+                    Weapons.DEFS[w].ammo, p.ammo);
+            assertTrue(Weapons.name(w) + " reloaded in " + frames + " frames, expected about "
+                            + (int) (reload * 60), Math.abs(frames - reload * 60) < 24);
+        }
+    }
+
+    @Test
+    public void emptyMagazineCannotStartASwing() {
+        boot();
+        game.debugStartMatch(1, 0);
+        game.debugStartFight();
+        Fighter p = game.debugFighter(0);
+        p.reset(400, 610);
+        p.spawnT = 0f;
+        p.giveWeapon(Weapons.BOOMERANG);
+        p.ammo = 0;
+        p.reloadT = Weapons.reloadTime(Weapons.BOOMERANG);
+        for (int i = 0; i < 10; i++) {
+            p.input(0f, 1f, 0f, false, true, false);
+            game.tick(1f / 60f);
+        }
+        assertFalse("an empty weapon must not swing", p.attacking);
+        assertEquals("an empty weapon must not spawn shots", 0, game.debugShotCount());
+    }
+
+    @Test
+    public void weaponDropNeedsADeliberateDownPress() {
+        // Walking over a drop used to replace your weapon with no input at all,
+        // so a bought weapon could silently become a worse one.
+        boot();
+        game.debugStartMatch(0, 0);
+        game.debugStartFight();
+        Fighter p = game.debugFighter(0);
+        Fighter cpu = game.debugFighter(1);
+        cpu.cpu = false; // keep the AI from claiming the drop first
+        // Stand on the arena's own floor: 590 was written for the 640-top maps
+        // and leaves both fighters in the air on the rebuilt 800-top arenas.
+        float floor = Maps.ALL[0].platforms.get(0).r.top;
+        cpu.reset(120, floor - Fighter.FEET);
+        p.reset(620, floor - Fighter.FEET);
+        p.spawnT = cpu.spawnT = 0f;
+        p.giveWeapon(Weapons.SWORD);
+        game.debugAddPickup(Weapons.PISTOL, 620f, floor - 12f);
+        assertEquals("the drop should exist", 1, game.debugPickupCount());
+
+        step(10);
+        assertEquals("walking over a drop must not swap the weapon",
+                Weapons.SWORD, p.weapon);
+        assertEquals("the drop must still be there", 1, game.debugPickupCount());
+
+        // press DOWN: the swap becomes deliberate
+        game.pointerDown(1, 200f, 300f);
+        game.pointerMove(1, 200f, 420f);
+        step(2);
+        assertEquals("pressing DOWN on a drop should swap", Weapons.PISTOL, p.weapon);
+        assertEquals("the old weapon is left on the floor", 1, game.debugPickupCount());
+        assertEquals("the drop on the floor is the old weapon",
+                Weapons.SWORD, game.debugPickupWeapon(0));
+
+        // holding DOWN must not immediately swap back
+        step(60);
+        assertEquals("holding DOWN must not ping-pong the swap", Weapons.PISTOL, p.weapon);
+    }
+
+    @Test
+    public void cpuStartsArmedInMostMatches() {
+        // An unarmed CPU re-arms from drops only about half the time, so a 45%
+        // unarmed start rate meant many fights with an opponent that owns no
+        // weapon at all. Measured over 200 seeds, the floor is 10%.
+        int unarmed = 0;
+        for (int i = 1; i <= 200; i++) {
+            boot();
+            game.debugSeed(i * 7919L);
+            game.debugStartMatch(0, 0);
+            if (game.debugFighter(1).weapon == Weapons.FIST) {
+                unarmed++;
+            }
+        }
+        assertTrue("the CPU starts unarmed in " + unarmed + "/200 matches; most fights "
+                + "should feature a weapon", unarmed <= 40);
+        assertTrue("the CPU should still be unarmed sometimes", unarmed >= 1);
+    }
+
+    @Test
+    public void noMeleeWeaponOutclassesTheRoster() {
+        // Fastest neutral kill was the Energy Blade at 40 dps, far ahead of the
+        // next melee weapon. No melee weapon may exceed 1.1x the best of the
+        // others, so one purchase never wins the game on its own.
+        for (int w = 0; w < Weapons.COUNT; w++) {
+            Weapons.Def d = Weapons.DEFS[w];
+            if (d.type != Weapons.MELEE) continue;
+            float dps = d.damage / d.cooldown;
+            assertTrue(Weapons.name(w) + " deals " + dps + " dps, above the 31 dps ceiling",
+                    dps <= 31f);
+        }
+        float blade = Weapons.DEFS[Weapons.ENERGY_BLADE].damage / Weapons.DEFS[Weapons.ENERGY_BLADE].cooldown;
+        float sword = Weapons.DEFS[Weapons.SWORD].damage / Weapons.DEFS[Weapons.SWORD].cooldown;
+        assertTrue("the flagship weapon should be strong but not dominant ("
+                        + blade + " vs " + sword + " dps)",
+                blade < sword * 1.10f);
+    }
+
+    @Test
+    public void winStreakPaysBonusCoins() {
+        // The streak counter was incremented, saved and displayed on the menu
+        // but never paid anything.
+        boot();
+        game.profile.streak = 3;         // this win becomes the fourth in a row
+        int before = game.profile.coins;
+        game.debugStartMatch(0, 0);
+        game.debugSetRoundWins(1, 0);    // one round already won: this K.O. ends the match
+        game.debugStartFight();
+        Fighter cpu = game.debugFighter(1);
+        cpu.kill(0);
+        for (int i = 0; i < 240; i++) {
+            game.tick(1f / 60f);
+        }
+        assertEquals("a win should be recorded", 4, game.profile.streak);
+        assertEquals("coins = base 70 + streak bonus 30", before + 70 + 30, game.profile.coins);
+    }
+
+    @Test
+    public void winStreakBonusIsCapped() {
+        boot();
+        game.profile.streak = 20;
+        int before = game.profile.coins;
+        game.debugStartMatch(0, 0);
+        game.debugSetRoundWins(1, 0);
+        game.debugStartFight();
+        game.debugFighter(1).kill(0);
+        for (int i = 0; i < 240; i++) {
+            game.tick(1f / 60f);
+        }
+        assertEquals("the streak bonus caps at 50", before + 70 + 50, game.profile.coins);
+    }
+
+    @Test
+    public void attackTempoStaysHuman() {
+        // Holding the one stick auto-attacks, so the weapon cooldown is the
+        // game's real tempo. 0.3.1 fired the light weapons 3.5-4.6 times a
+        // second and the whole game read as "too fast".
+        Maps.Arena arena = Maps.ALL[0];
+        for (int w = 0; w < Weapons.COUNT; w++) {
+            Fighter f = new Fighter(0, "P1", 300f, 610f, false);
+            f.spawnT = 0f;
+            f.giveWeapon(w);
+            int swings = 0;
+            boolean was = false;
+            for (int i = 0; i < 600; i++) {
+                f.input(0f, 1f, 0f, false, true, false);
+                f.update(1f / 60f, arena, true, false);
+                if (f.attacking && !was) swings++;
+                was = f.attacking;
+            }
+            assertTrue(Weapons.name(w) + " attacks more than three times per second ("
+                    + swings + " swings in ten seconds)", swings <= 30);
+            assertTrue(Weapons.name(w) + " barely attacks at all (" + swings + " swings)",
+                    swings >= 6);
+        }
+    }
+
+    @Test
+    public void everyMeleeSwingHasReadableWindUp() {
+        Maps.Arena arena = Maps.ALL[0];
+        for (int w = 0; w < Weapons.COUNT; w++) {
+            if (Weapons.DEFS[w].type != Weapons.MELEE) continue;
+            Fighter f = new Fighter(0, "P1", 300f, 610f, false);
+            f.spawnT = 0f;
+            f.giveWeapon(w);
+            f.cooldown = 0f; // a swap starts ready; hold the stick like a player
+            int start = -1;
+            int hit = -1;
+            for (int i = 0; i < 240 && hit < 0; i++) {
+                f.input(0f, 1f, 0f, false, true, false);
+                f.update(1f / 60f, arena, true, false);
+                if (start < 0 && f.attacking) start = i;
+                if (start >= 0 && f.meleeActive()) hit = i;
+            }
+            assertTrue(Weapons.name(w) + " never opens a hit window", hit >= 0);
+            int windup = hit - start;
+            assertTrue("a " + Weapons.name(w) + " hit lands only " + windup
+                    + " frame(s) after the input; every swing needs a readable wind-up",
+                    windup >= 4);
+        }
     }
 
     @Test
@@ -502,6 +898,24 @@ public class SmokeTest {
         }
         cpu.damage(8f, 250f, -90f, false);
         assertTrue("the fourth jab breaks poise", cpu.down);
+    }
+
+    @Test
+    public void downedFighterTakesHalfDamage() {
+        boot();
+        game.debugStartMatch(0, 0);
+        game.debugStartFight();
+        Fighter cpu = game.debugFighter(1);
+        cpu.maxHealth = cpu.health = 100f;
+        // 40 damage with 600 knockback breaks poise outright.
+        cpu.damage(40f, 600f, -120f, false);
+        assertTrue("a heavy hit should knock the fighter down", cpu.down);
+        float before = cpu.health;
+        cpu.hurtT = 0f;
+        cpu.iframes = 0f;
+        cpu.damage(20f, 0f, 0f, true);
+        assertEquals("a downed fighter takes half damage while helpless",
+                10f, before - cpu.health, 0.01f);
     }
 
     @Test
@@ -598,16 +1012,20 @@ public class SmokeTest {
 
     @Test
     public void fighterCanJumpThroughAndLandOnThinPlatform() {
-        Fighter f = new Fighter(1, "CPU", 1020f, 610f, true);
+        // Rooftop Dusk in 0.3.9: the 660 ledge under the fighter runs
+        // 940..1260, and the thin top ledge sits at 520 spanning 1020..1180.
+        // Start on the lower ledge and jump straight up through the top one.
+        Fighter f = new Fighter(1, "CPU", 1100f, 630f, true);
         f.spawnT = 0f;
         f.onGround = true;
         f.jump();
         for (int i = 0; i < 120; i++) {
             f.update(1f / 60f, Maps.ALL[0], true, true);
         }
-        assertTrue("fighter should land on the ledge above the first-map spawn", f.onGround);
-        assertEquals("Rooftop Dusk upper ledge must be physically reachable",
-                440f, f.y, 2f);
+        assertTrue("fighter should land on the thin ledge above the lower one", f.onGround);
+        // f.y is the foot position: standing on a 520-top ledge means y = 490.
+        assertEquals("Rooftop Dusk top ledge must be physically reachable",
+                490f, f.y, 2f);
     }
 
     @Test
@@ -811,8 +1229,9 @@ public class SmokeTest {
         boot();
         game.profile.voice = false;
         host.announcements = 0;
-        tap(1020, 390); // Arsenal
-        tap(175, 166);  // equip Fists: normally announces the weapon name
+        tapAction("A_ARSENAL");
+        // selecting a card announces its name unless voice is off
+        assertTrue(tapAction("A_WEAPON_BASE"));
         assertEquals("voice-off must suppress UI announcements", 0, host.announcements);
         game.debugStartMatch(0, 0);
         assertEquals("voice-off must suppress Ready", 0, host.announcements);
@@ -1000,15 +1419,14 @@ public class SmokeTest {
     public void footballMenusAndLocalMultitouchRender() {
         boot();
         float scale = SCREEN_H / 540f;
-        game.pointerDown(1, 150f * scale, 310f * scale);
+        assertTrue("the title offers football vs CPU", tapAction("A_FOOTBALL_CPU"));
         assertEquals(5, game.debugScreen());
         assertTrue(game.debugFighter(1).cpu);
         step(190);
         shot("23-football-cpu");
         game.backPressed();
         game.backPressed();
-        game.draw(canvas);
-        game.pointerDown(2, 150f * scale, 365f * scale);
+        assertTrue("the title offers local football", tapAction("A_FOOTBALL_LOCAL"));
         assertEquals(5, game.debugScreen());
         assertFalse(game.debugFighter(1).cpu);
         game.debugStartFight();

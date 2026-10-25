@@ -6,3 +6,9 @@ local.properties
 captures/
 .externalNativeBuild/
 .cxx/
+
+# local reference art from web research, never committed
+image-search/
+
+# a toolchain created inside the repo by mistake; never commit binaries
+.toolchain/

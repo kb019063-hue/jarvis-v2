@@ -1,0 +1,152 @@
+# prompt.md — standing brief for AI agents working on Stick Duelist
+
+You are continuing a long-running recreation of **Supreme Duelist Stickman**
+(`com.Neurononfire.SupremeDuelist`, Neron's Brother). Read this before touching
+anything. It is the accumulated judgement of the previous sessions, including the
+mistakes; ignoring it means re-paying for them.
+
+---
+
+## 1. What this project is
+
+An Android game written from scratch in plain Java + Canvas (no engine, no game
+framework), with the original as the fidelity target: one joystick where release
+casts the weapon skill, ragdoll knockouts, coins and weapon unlocks, the arena
+and mode structure, the menu. Current release is **0.3.12**, `versionCode 16`.
+14 source files, ~7,400 lines in `app/src/main/java/com/arena/duelist`.
+
+Shipped so far: 12 weapons, 10 arenas plus a football stadium, 6 modes (1P, 2P,
+survival, boss tournament, football vs CPU, 2P football), shields, ragdolls,
+weapon-specific poses, a shop/picker, persistent profile, and a menu arranged
+like the original's.
+
+The real game has 66 weapons and 46 maps. **Content volume is deliberately
+behind the systems.** Do not treat the gap as a bug; it is the schedule.
+
+## 2. The one rule: evidence, not assertion
+
+The user has been burned by confident summaries. Every claim in a report must be
+backed by a command whose output you can show.
+
+- **"It works"** means a probe ran and printed `failures=0`, or CI went green on
+  the exact commit.
+- **"It is impossible"** means you read `docs/HEADLESS.md`, ran
+  `tools/headless/bootstrap.sh` and `tools/headless/build.sh`, and *that* failed.
+  Two previous agents declared the build impossible without doing this. It takes
+  six seconds. Do not be the third.
+- **Never** describe a screenshot you have not opened, a test you have not run,
+  or a bug you have not reproduced.
+- When you discover an earlier claim was wrong, say so explicitly and correct the
+  document that contains it. The user values corrections more than consistency.
+
+## 3. How to verify anything
+
+```bash
+tools/headless/bootstrap.sh    # once per sandbox, seconds when caches are warm
+tools/headless/build.sh        # ~6 s; five stages, see docs/HEADLESS.md
+tools/headless/battery         # ~24 s; 25 probes
+tools/headless/probe PickerFlow
+tools/headless/probe Shots /tmp/shots 1600 720 && python3 tools/verify/render_menu.py /tmp/shots
+```
+
+Expected output is tabulated in `docs/HEADLESS.md`. If a number differs from that
+table, the engine changed — find out why before writing anything down.
+
+**The offline battery is necessary but not sufficient.** It cannot run the
+Robolectric suite. In 0.3.12 four Robolectric tests failed in CI while every
+probe was green, because they encoded menu assumptions the rewrite invalidated.
+So: probes locally, then **push and read the CI result**. A round is not finished
+until CI is green on the branch head.
+
+CI mechanics: `.github/workflows/android.yml` runs Gradle + tests. On a non-PR
+push it also commits refreshed screenshots as `docs: refresh screenshots [skip ci]`,
+so the branch head can be a bot commit that was never tested. Push an empty
+commit to get it tested; `gh workflow run` is not permitted.
+
+## 4. Frozen decisions — do not relitigate
+
+- **CPU aggression is intentionally frozen.** `Cpu.java` never sets
+  `shield = true`. The user said: *"Leave that cpu aggression for now. We will
+  tackle that when we introduce difficulties."* Balance work that depends on CPU
+  strength waits for the difficulty pass.
+- **Shields are settled.** Absorb 85 %, regen 22/s after 2.5 s, break 0.45 s,
+  guard break staggers longer than a hit. Do not "improve" this unprompted.
+- **Only BUY spends coins.** Tapping a weapon card selects; it must never charge.
+  This replaced an arm-then-confirm flow that billed stray second taps.
+- **Football fighters always use fists** and skip the weapon picker.
+- **Quality and cleanup before new content.** Every round so far has spent most of
+  its effort on correctness; keep that ratio.
+- **One issue at a time, finished with evidence.** The user works down a list and
+  does not want to be re-asked between items.
+
+## 5. Where things are
+
+| Path | What |
+|---|---|
+| `app/src/main/java/com/arena/duelist/Game.java` | the whole game loop, all screens, input, camera (~3,400 lines). The centre of gravity. |
+| `Fighter.java` | movement, attacks, poses, hit reactions |
+| `Ragdoll.java` | 11-joint Verlet body, knockdowns, recovery |
+| `Weapons.java` | the 12 weapon definitions (`DEFS`, costs, damage, reach, cooldown) |
+| `Maps.java` | arenas as platform lists + palette |
+| `Profile.java` | coins, unlocks, settings, records (SharedPreferences) |
+| `Painter.java` | the drawing helper; every draw call goes through it |
+| `Cpu.java` | the bot; frozen until difficulties |
+| `Football.java` | ball physics and goals |
+| `tools/verify/*.java` | 32 headless probes |
+| `tools/headless/` | bootstrap, build script, stub library, JUnit fakes, `probe`, `battery` |
+| `docs/IMPLEMENTATION-0.3.N.md` | one note per round: what changed and the evidence |
+| `docs/HEADLESS.md` | how to build and test without Android |
+| `docs/screenshots/` | CI-rendered frames, committed by the bot |
+
+## 6. Traps that have already cost time
+
+- **Hitboxes only exist after a draw.** `debugBtnCenter` and `uiBtns` are empty
+  until `g.draw(canvas)` runs. Draw, then tap. Probes that skip this silently do
+  nothing and report success.
+- **Taps are surface pixels.** Virtual units × `(surfaceHeight / 540f)`. Scaling
+  by a hard-coded 720 breaks the moment a test resizes the window — that exact bug
+  failed CI.
+- **Action ids are offsets, not weapons.** `A_WEAPON_BASE` (200) is **card 0,
+  Fists**. The sword is `A_WEAPON_BASE + Weapons.SWORD`. Two tests got this wrong
+  and asserted a purchase that never happened.
+- **The design space is 540 units tall.** `viewW = pixelWidth / (pixelHeight/540)`,
+  so a 720×720 window is `viewW = 540`. Layout breakpoints are on `viewW`, and the
+  narrow paths are real — the arena grid used to have no START button below
+  `viewW < 900`.
+- **`python str.replace` silently does nothing when the anchor text drifted.**
+  Re-read the region after a failed expectation instead of assuming the edit
+  landed. This has produced wrong "fixes" more than once.
+- **The match game's `canvas` is global in `Draw.java`.** A second `Game` needs
+  its own canvas and its own `Method`, or the screen never changes.
+- **`git fetch` can leave the branch stale** while the working files are newer —
+  the sandbox sometimes re-clones. Compare `git write-tree` with the remote tree;
+  `git reset --hard` to the remote tip rather than merging half-states.
+- **The workspace is reset between sessions.** `~/.toolchain` disappears; that is
+  expected, and `bootstrap.sh` restores it. Committed work survives; anything in
+  `/tmp` does not.
+
+## 7. Conventions
+
+- **Every round**: bump `versionCode`/`versionName` in `app/build.gradle`, add
+  `docs/IMPLEMENTATION-0.3.N.md` with the change and the evidence table, update
+  README where behaviour changed, regenerate screenshots, run the battery, commit,
+  push, watch CI.
+- **Commit messages** state the defect and the evidence, not the activity. "tests:
+  scale taps by the live surface" beats "update tests".
+- **Documentation is prose with numbers.** No bullet-point marketing. If a claim
+  needs a caveat, write the caveat.
+- **No fabricated imagery.** Screenshots are produced by the code, never drawn by
+  hand or generated.
+- **Keep generated artifacts and third-party reference art out of git**
+  (`image-search/` is ignored for this reason).
+
+## 8. Telling the user bad news
+
+Lead with the correction, then the cause, then the fix — as in:
+
+> Correction: I said the tests compiled, and they did, but four of them fail in
+> CI. They still assumed the old menu: ... The fix is ... CI is now green.
+
+Do not bury a failure under progress. Do not claim a clean round if any probe,
+test, or workflow is red. If something is genuinely blocked, say what you tried
+and what the output was.

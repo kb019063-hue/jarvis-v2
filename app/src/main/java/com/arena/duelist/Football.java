@@ -52,6 +52,25 @@ public final class Football {
                 x = WIDTH - RADIUS;
                 vx = -Math.abs(vx) * 0.8f;
             }
+            // Resolve the ball against every player without letting the array
+            // order decide the outcome. Writing the separation and the kick
+            // inside the loop made index 1 the last writer: whenever both
+            // fighters touched the ball in the same substep the ball left along
+            // P2's aim, whichever side P2 was standing on (measured). The
+            // separation, the rebound and the kick are gathered first and
+            // applied once, so only the geometry decides.
+            //
+            // One player on the ball kicks it exactly like before. Two players
+            // on the ball are contesting it: it is carried by how deep it sits
+            // inside each of them, so the player winning the shove moves it and
+            // a dead heat holds it still instead of handing it to one side. A
+            // kick timer never decides a contest.
+            float vx0 = vx, vy0 = vy;
+            float pushX = 0f, pushY = 0f, impulseX = 0f, impulseY = 0f;
+            float wantVx = 0f, wantWeight = 0f;
+            float singleVx = 0f, singleVy = 0f;
+            boolean singleKicks = false;
+            int touchers = 0, touchMask = 0;
             for (int i = 0; i < players.length; i++) {
                 Fighter f = players[i];
                 float cx = f.x;
@@ -62,18 +81,44 @@ public final class Football {
                 if (distance >= minDistance) continue;
                 float nx = distance > 0.001f ? dx / distance : (i == 0 ? 1f : -1f);
                 float ny = distance > 0.001f ? dy / distance : 0f;
-                x = cx + nx * minDistance;
-                y = cy + ny * minDistance;
-                float normalSpeed = (vx - f.vx) * nx + (vy - f.vy) * ny;
+                float penetration = Math.max(0.0001f, minDistance - distance);
+                touchers++;
+                touchMask |= 1 << i;
+                pushX += nx * penetration;
+                pushY += ny * penetration;
+                float normalSpeed = (vx0 - f.vx) * nx + (vy0 - f.vy) * ny;
                 if (normalSpeed < 0f) {
-                    vx -= 1.6f * normalSpeed * nx;
-                    vy -= 1.6f * normalSpeed * ny;
+                    impulseX -= 1.6f * normalSpeed * nx;
+                    impulseY -= 1.6f * normalSpeed * ny;
                 }
-                if (kickTimers[i] <= 0f) {
-                    float dir = Math.abs(f.aimX) > 0.2f ? Math.signum(f.aimX) : f.facing;
-                    vx = dir * (480f + Math.min(200f, Math.abs(f.vx) * 0.5f));
-                    vy = -260f + Math.min(0f, f.aimY) * 250f;
+                float dir = Math.abs(f.aimX) > 0.2f ? Math.signum(f.aimX) : f.facing;
+                float kickVx = dir * (480f + Math.min(200f, Math.abs(f.vx) * 0.5f));
+                float kickVy = -260f + Math.min(0f, f.aimY) * 250f;
+                wantVx += kickVx * penetration;
+                wantWeight += penetration;
+                if (touchers == 1 && kickTimers[i] <= 0f) {
+                    singleKicks = true;
+                    singleVx = kickVx;
+                    singleVy = kickVy;
                     kickTimers[i] = 0.24f;
+                }
+            }
+            if (touchers > 0) {
+                x += pushX / touchers;
+                y += pushY / touchers;
+            }
+            vx = vx0 + impulseX;
+            vy = vy0 + impulseY;
+            if (touchers == 1 && singleKicks) {
+                vx = singleVx;
+                vy = singleVy;
+            } else if (touchers >= 2) {
+                // Contested: the horizontal shove is what the two players are
+                // fighting over. The vertical hop of a clean kick is not
+                // re-applied here, or a scrum would keep the ball airborne.
+                vx = wantVx / wantWeight;
+                for (int i = 0; i < players.length; i++) {
+                    if ((touchMask & (1 << i)) != 0) kickTimers[i] = 0.24f;
                 }
             }
             vx = Math.max(-1400f, Math.min(1400f, vx));

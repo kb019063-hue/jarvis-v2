@@ -2,9 +2,9 @@
 
 A native Android 2D stick-fighting game inspired by Neron's Brother's *Supreme Duelist Stickman*, built with original Java code and Canvas artwork.
 
-**Scope:** this is an independent, incomplete recreation—not a port and not feature-parity with the original. The current build has 12 weapons, 10 arenas and five mode families (six CPU/local entries). The larger content roster, 3–4 player party play, additional minigames, map editor and Wi-Fi multiplayer are still absent. See [the current review](docs/REVIEW.md) for the exact boundary.
+**Scope:** this is an independent, incomplete recreation—not a port and not feature-parity with the original. The current build has 12 weapons, 10 arenas and five mode families (six CPU/local entries). The larger content roster, 3–4 player party play, additional minigames, map editor and Wi-Fi multiplayer are still absent. See [the fidelity audit](docs/FIDELITY-AUDIT.md) for the exact boundary.
 
-**Install v0.3.1:** download the APK from the [latest release](https://github.com/kb019063-hue/jarvis-v2/releases/latest) and side-load it on Android 7.0 or newer (allow unknown sources). Landscape, touch-only and offline. Releases are debug-signed test builds, not store-ready production packages.
+**Install (latest test build):** download the APK from the [latest release](https://github.com/kb019063-hue/jarvis-v2/releases/latest) and side-load it on Android 7.0 or newer (allow unknown sources). Landscape, touch-only and offline. Releases are debug-signed test builds, not store-ready production packages.
 
 <p align="center"><img src="assets/icon_512.png" width="180" alt="Stick Duelist icon"></p>
 
@@ -16,7 +16,8 @@ The Robolectric suite renders real game frames to PNG on every CI push; these ar
 |---|---|
 | ![Title](docs/screenshots/01-title.png) | ![Local duel](docs/screenshots/05-local-duel.png) |
 | ![Countdown](docs/screenshots/02-quick-fight.png) | ![K.O.](docs/screenshots/03-hit-and-hud.png) |
-| ![Arena picker](docs/screenshots/10-arena-picker.png) | ![Arsenal](docs/screenshots/11-arsenal.png) |
+| ![Weapon picker](docs/screenshots/10-weapon-picker.png) | ![Arena picker](docs/screenshots/10b-arena-picker.png) |
+| ![Arsenal](docs/screenshots/11-arsenal.png) | ![Settings](docs/screenshots/13-settings.png) |
 | ![Lava Core](docs/screenshots/08-lava-core.png) | ![How to play](docs/screenshots/15-how-to-play.png) |
 | ![Knockdown](docs/screenshots/18-knockdown.png) | ![Recovered](docs/screenshots/19-recovered.png) |
 | ![Football CPU](docs/screenshots/23-football-cpu.png) | ![Football local](docs/screenshots/24-football-local.png) |
@@ -51,11 +52,11 @@ There are **no separate attack, jump or defend buttons**. Each fighter uses one 
 - Directional melee knockback, projectile combat, shields, hit-stop, shake, sparks, dust and damage text.
 - Fixed 60 Hz game simulation, timestep-aware ragdoll integration and second-based projectile lifetimes.
 - CPU engagement at physical weapon range, ranged fire while repositioning, committed platform routes, hazard retreats and four attack cadences.
-- Thin ledges are one-way platforms; the jump impulse can clear the arenas' 170 px rises.
+- Thin ledges are one-way platforms; the jump impulse can clear the arenas' 170 px rises — every tier is a single 120–140 px step, so no ledge needs a precision jump.
 
 ### Football (new in 0.3.0)
 
-Select **Football · VS CPU** or **Football · 2 Players** directly from the title screen.
+Select **FOOTBALL** or **2P BALL** from the title screen; football skips the weapon picker because its fighters always use fists.
 
 - Dedicated enclosed stadium, physical bouncing/rolling ball, goal nets and full-pitch camera.
 - First to **three goals** wins. Goals require the entire ball to cross the line below the crossbar.
@@ -87,7 +88,7 @@ Basic ranged attacks consume their displayed ammo. Skills use their own cooldown
 
 ### Arenas (10)
 
-Rooftop Dusk, Neon Alley, Lava Core, Sky Temple, Frozen Lake, Bamboo Grove, Orbital Deck, Volcano Rim, Dojo Night and Chaos Pit. All ten now have an uninterrupted fighting floor between the spawns, with optional side ledges and themed backdrops. Lava/spike hazards are confined to the outer edges of the hazardous arenas, not holes across the central fighting route.
+Rooftop Dusk, Neon Alley, Lava Core, Sky Temple, Frozen Lake, Bamboo Grove, Orbital Deck, Volcano Rim, Dojo Night and Chaos Pit. Rebuilt in 0.3.9: **1,900–2,400 px wide, 940–1,080 tall, 51 platforms across three tiers**, with a floor that runs under the whole fighting area and lava/spike hazards confined to the outer flanks. Every tier is one 140 px jump from the one below, every upper platform is verified reachable by a real jump probe, and no hazard or hole touches the spawn lane. The camera zooms out to keep both fighters framed when they separate and stops at "whole arena visible".
 
 ### Modes
 
@@ -97,13 +98,279 @@ Rooftop Dusk, Neon Alley, Lava Core, Sky Temple, Frozen Lake, Bamboo Grove, Orbi
 - **Local Duel:** two players on one device with the same one-stick control scheme.
 - **Survival:** successive enemies, wave rewards, healing and increasing difficulty. A mutual K.O. is a player defeat, not a free wave.
 - **Boss Tournament:** five custom boss fights with themed names, colors, weapons and rising health; earn a reward for each clean takedown, recover between fights, and win by defeating all five. This is an original implementation, not a reproduction of the original game's boss content.
+- **Win streak bonus:** each consecutive win after the first pays +10 coins, capped at +50, shown on the result screen.
 
 ### Meta and accessibility
 
-- Coins, two-tap weapon purchases, persistent starter selection, body colours and hair styles.
-- Gravity, instant-KO hazard and energy-shield house rules.
+- Coins, a shop-style weapon picker on the way into every match (buy with the BUY button, never by tapping a card), persistent starter selection, body colours and hair styles.
+- Gravity, instant-KO hazard and energy-shield house rules. With the shield rule on, holding DOWN blocks 85 % of damage; the shield recharges after a short pause and a broken one comes back within a few seconds.
 - Sound effects and a voice announcer with independent switches; disabling Voice suppresses match and UI speech.
 - Persistent records and settings through `SharedPreferences`.
+
+## The menu in 0.3.12
+
+The title screen now follows the original's layout: a logo plate with its ribbon
+across the top, the three primary modes as big coloured buttons down the middle
+with their own icons, the extra modes as a row of chips underneath, and the
+utilities in the bottom corners — sound on the left, the shop on the right, the
+coin balance beside it. The two sparring silhouettes moved to the outside edges
+where the original keeps its fighters.
+
+**Every mode now passes through the weapon picker.** Picking 1 PLAYER, 2 PLAYERS,
+SURVIVAL or BOSS opens the arsenal first; the arena grid comes after it, and its
+side panel shows the weapon you are taking in with **CHANGE WEAPON** and
+**START MATCH**. The whole arsenal is listed whether it is owned or not, which is
+what makes the picker the shop:
+
+| | |
+|---|---|
+| Owned card | drawn in the weapon's colour, with EQUIPPED or OWNED under it |
+| Locked card | greyed, padlock in the corner, price tag with the coin icon |
+| Detail strip | icon, name, description, damage, reach, cooldown, and the price |
+| **BUY n** | the only control that spends coins; it charges once, unlocks and equips |
+| **EQUIP** | for an owned weapon that is not equipped |
+| **CHOOSE ARENA** | carries the loadout on to the arena grid |
+
+Two changes in the purchase rules came with it:
+
+- **A card tap can never cost coins.** The old screen armed a purchase on the
+  first tap and spent on the second; now the card only selects and the BUY button
+  spends, so a mis-tap is never a purchase.
+- **The whole roster is visible before the fight.** Selecting a weapon used to be
+  a separate screen you had to remember to visit; now the mode button takes you
+  through it, and the arena grid shows what you are carrying.
+
+Arrow list of what moved: the old title's "QUICK FIGHT / LOCAL DUEL / SURVIVAL /
+BOSS TOURNAMENT / ARSENAL / CUSTOMIZE / SETTINGS / ?" column is gone; those
+actions are now the three mode buttons, the mode chips, the ARSENAL bar, and the
+gear/person/question icons.
+
+The screenshots in `docs/screenshots` are rendered by the Robolectric suite in
+CI — the same draw code the phone runs, through Android's real canvas. A second,
+faster renderer (`tools/verify/Shots.java` through
+`tools/verify/render_menu.py`) rasterises the same draw commands with Pillow for
+iteration, and the two were checked against each other.
+
+Two layout bugs were found by probing every window shape rather than the
+reference size: the arena grid drew its START button only inside the wide
+window's sidebar, so a 4:3 or split-screen window could not begin a match at all;
+and the title's footer overlapped its icon row at the square size. Both are
+fixed and both are now asserted at every shape the activity can be handed.
+
+Details: [docs/IMPLEMENTATION-0.3.12.md](docs/IMPLEMENTATION-0.3.12.md).
+
+## The long soak in 0.3.11
+
+0.3.10 was signed off on a 300-match sweep. 0.3.11 plays **3,000 complete
+matches** — 500 in each of the six modes — with a bot that grips the stick,
+walks, jumps, attacks and casts its release skill, checking six invariants on
+every frame of every match.
+
+```
+matches=3000  stalls=0  exceptions=0  NaN=0
+outcomes: 853 wins, 2147 losses, 0 draws (sum 3000)
+coins: 250 -> 120275 (paid 120025 across the run)
+peak per match: shots 7, drops 1, corpses 2; longest match 75 s
+checks=6 failures=0
+```
+
+Two defects survived the volume, both fixed:
+
+| Defect | Evidence | Fix |
+|---|---|---|
+| The stick could not be grabbed during the 3-2-1 countdown — a thumb that landed early did nothing until the player lifted and pressed again | a 2P football probe left both fighters frozen at their spawn points for a whole match | grabbing is allowed in any phase; movement, attacks, jumps and shots still wait for the bell |
+| A 50/50 football contest **always** went to player 2: the ball's separation and kick were written inside the player loop, so index 1 was the last writer | with the same picture and every side swapped, the ball left along P2's aim both times | resolution is gathered and applied once, so only the geometry decides; one player on the ball kicks exactly as before, two players is a shove that a dead heat traps and the release skill can break |
+
+And one correction to my own earlier numbers: the 0.3.10 soak's football win
+rates were a bot artefact — the bot jumped only for player 1, and it released
+the stick at its base, which casts nothing. Corrected, single-player football is
+a statement about my bot and the CPU's football attack (frozen until the
+difficulty pass), not about the physics; two-player football, where both sides
+run the same bot, is exactly 250/250.
+
+Details: [docs/IMPLEMENTATION-0.3.11.md](docs/IMPLEMENTATION-0.3.11.md).
+
+## The bug hunt in 0.3.10
+
+Before adding more content the whole game was audited: every mode played to its
+result screen, every screen walked by tapping real hitboxes, ten window shapes,
+every persisted field, four frame rates and a 57,600-frame input monkey.
+
+Three defects survived, all fixed:
+
+| Defect | Evidence | Fix |
+|---|---|---|
+| Menus ran off narrow windows: the title's `?` button at x = -24, settings buttons 110 units past the right edge, 5 of 8 colour swatches off screen | 22 failing hitbox checks in `LayoutAudit` | layouts now compute from `viewW` like the arena grid already did; **80/80 checks pass** |
+| Hit-stop froze the match clock, so a "90 s" round ran longer, and by more at low frame rates | 0.3-0.9 s drift over 10 s of fighting between 30 and 144 fps | clock ticks on wall time at the top of `stepMatch`; **exactly 80.00 s at every rate** |
+| One per-frame allocation survived 0.3.8: a `boolean[2]` allocated every frame in `updatePickups` | not visible to the Path/RectF/Paint counter | now a reused field |
+
+The audit also confirmed clean behaviour for scoring (a match pays once),
+draws (six drawn rounds end the match), survival waves, all five bosses,
+football termination, pause/resume input, purchase charging and persistence.
+Numbers and the four probe mistakes I made and corrected:
+[docs/IMPLEMENTATION-0.3.10.md](docs/IMPLEMENTATION-0.3.10.md).
+
+## Maps and camera in 0.3.9
+
+The ten arenas were 1,300–1,500 px wide with three surfaces and two tiers, and
+the camera could never zoom in because the whole map already fit on screen —
+so every match looked the same and the maps felt cramped. They are now
+1,900–2,400 px wide with **three tiers and 51 platforms**, and the camera frames
+the pair instead of the room:
+
+| At 1600 × 720 | 0.3.8 | 0.3.9 |
+|---|---|---|
+| Zoom, fighters on opposite edges | 0.71–0.81 | **0.46–0.58** |
+| Visible world width | 1,478–1,696 px | **2,065–2,609 px** |
+| Both fighters on screen | 10/10 arenas | 10/10 |
+| Whole arena always visible | yes — always | only when the map fits |
+
+The zoom floor is the trick: the camera widens until the arena fills the frame
+and then stops, so separation zooms out exactly as far as the map allows. Pan
+is clamped to the arena bounds, and in close combat the camera sits at the 1.45
+ceiling with no fighter ever clipped (0 of ~69,000 sampled fighter-frames).
+Backdrops now repeat to each arena's own width instead of stopping at 1,500 px.
+
+Bigger maps also exposed a CPU routing loop that the old three-platform maps
+hid: the next-platform chooser flipped its choice whenever the CPU crossed the
+opponent's x, so it paced between two ledges forever. It is now a breadth-first
+search over the platform graph — `Stall` went 4/300 → **0/300** and the
+oscillation jumps (up to 45 a match) went to zero. No aggression, reaction or
+accuracy constant changed. Numbers and the exact scope:
+[docs/IMPLEMENTATION-0.3.9.md](docs/IMPLEMENTATION-0.3.9.md).
+
+## Draw allocations in 0.3.8
+
+Every frame used to build new `Path`, `RectF` and `Paint` objects: a blade path
+and hair path per fighter, an arc rect and paint, a whole `Painter` with three
+`Paint`s, a `Btn` + `RectF` per menu button, and a path per background hill or
+spike. Measured with counters in the harness graphics stubs:
+
+| Scenario | before | after |
+|---|---|---|
+| Title screen | 13.0 objects/frame | **0** |
+| Duel, Dojo Night | 15.0 | **0** |
+| Duel, spike arena | 47.0 | **0** |
+
+Everything is pooled behind reusable scratch objects, and
+`tools/verify/Draw.java` fails if the count ever climbs again. Numbers:
+[docs/IMPLEMENTATION-0.3.8.md](docs/IMPLEMENTATION-0.3.8.md).
+
+## The shield in 0.3.7
+
+Holding DOWN blocks 85 % of incoming damage while the shield lasts, but the
+shield cost 1.8 points per point of damage — a sword shattered it in four hits,
+a bomb in two — and once spent it never came back for the rest of the round.
+
+- **1.0 shield points per point of damage:** a sword takes 6 hits, a bomb 3, a
+  pistol 12. It still shrinks per hit, as in the original.
+- **Recharge:** 22 points per second after 2.5 s without a blocked hit; a
+  broken shield can be raised again at 35 % (measured 4.1 s after the break).
+- **Guard break:** 0.45 s stagger. The old code asked for 0.7 s and then
+  overwrote it with the ordinary 0.22 s hit-stun, so the punish never happened.
+- Blocked hits still deal 15 % chip damage, so a shield cannot stall a match.
+
+Holding the shield against a sword-wielding CPU now survives 9.0 s instead of
+7.4 s. Numbers: [docs/IMPLEMENTATION-0.3.7.md](docs/IMPLEMENTATION-0.3.7.md).
+
+## Matches always end in 0.3.6
+
+Some matches could not finish. Football had no match clock — a goal was the
+only exit — so two passive local players sat at 0–0 indefinitely (measured:
+still running at 300 s). Duel rounds had no time limit either, and a round only
+ends in a K.O., so two evenly matched idle players looped forever.
+
+- **Football:** a 120 s match clock. At 0:00 the score decides, a tie is a draw.
+- **Duel:** a 90 s round clock. The fighter with more remaining health takes the
+  round; within 2 % it is a draw. A `MAX_ROUNDS` cap guarantees termination.
+- **Draws** pay 25 coins and leave wins, losses and streak untouched.
+- The clock is drawn in the HUD and turns red under 10 s.
+
+The road-map item that led here, "the economy is too slow", was **retracted**:
+24 simulated matches give a 27.2 s average match, 70 coins, 9,257 coins/hour,
+and the full 7,580-coin roster in 105 matches (~0.8 hours of play). No reward
+value changed. Numbers: [docs/IMPLEMENTATION-0.3.6.md](docs/IMPLEMENTATION-0.3.6.md).
+
+## Weapon balance in 0.3.5
+
+The earlier "the wand is the outlier" conclusion was measured against an idle
+opponent, which flatters homing weapons and punishes melee. Against an
+engaged-but-evasive target the wand is the second *slowest* ranged weapon — and
+the real outlier is the Energy Blade.
+
+- **Energy Blade**: 21 dmg / 0.52 s (40.4 dps, 38 % ahead of every other melee
+  weapon) → 18 dmg / 0.60 s (30.0 dps). Still the strongest melee weapon, just
+  not by a third. 6.1 s → 7.1 s time-to-kill.
+- **The CPU started unarmed in 44 % of matches** (131/300 measured), and an
+  unarmed CPU re-arms from drops only 58 % of the time. Unarmed starts are now
+  10 %, so most fights feature an actual weapon.
+
+A test now enforces a 31 dps ceiling on melee weapons so neither can silently
+regress. Numbers: [docs/IMPLEMENTATION-0.3.5.md](docs/IMPLEMENTATION-0.3.5.md).
+
+## Weapon handling in 0.3.4
+
+Ranged and thrown weapons deleted themselves: firing the last round replaced
+the weapon with bare fists for the rest of the round, so a 960-coin boomerang
+was **one throw** (0.2 s of held fire) and a 1,100-coin pistol was 2.7 s.
+
+- **Magazines reload.** 1.6 s (boomerang) to 3.0 s (bomb) after the last round;
+  the weapon is never taken away, the HUD shows `reload`, and an empty magazine
+  cannot swing.
+- **Drops need a deliberate press.** Walking over one used to swap your weapon
+  with no input. Stand on it and **push DOWN** instead; the weapon you were
+  carrying is left on the floor, so a swap is reversible.
+- Sustained damage stays below melee, and time-to-kill barely moved, so this
+  fixes the handling without making ranged weapons dominant.
+
+Numbers and method: [docs/IMPLEMENTATION-0.3.4.md](docs/IMPLEMENTATION-0.3.4.md).
+
+## Game tempo in 0.3.3
+
+The game was reported as "too fast — the AI, my attacks, everything". It was not
+a clock bug (the loop is a fixed 60 Hz accumulator driven by measured time); the
+tempo really was high. Holding the one stick auto-attacks, so the weapon cooldown
+is the game's speed, and the light weapons fired 3.5–4.6 times a second with a
+50 ms wind-up.
+
+- Attack cadence roughly halved: pistol 4.6 → 2.7/s, dual sabers 4.3 → 2.5/s,
+  fists 3.5 → 2.2/s. Damage, reach and knockback are unchanged.
+- Every swing now has a readable wind-up (50 → 100 ms before a hit is live).
+- Walk speed 360 → 320 px/s and gentler acceleration for less twitch.
+- The jump is deliberately untouched, so the 170 px platform routes still work.
+
+Full numbers and method: [docs/IMPLEMENTATION-0.3.3.md](docs/IMPLEMENTATION-0.3.3.md).
+
+## Playability fixes in 0.3.2
+
+An independent review of 0.3.1 found five defects, two of them match-breaking.
+All five are fixed in this build; the measurements are in
+[docs/IMPLEMENTATION-0.3.2.md](docs/IMPLEMENTATION-0.3.2.md) and the
+content/fidelity boundary is documented in
+[docs/FIDELITY-AUDIT.md](docs/FIDELITY-AUDIT.md).
+
+- **CPU ledge stall (critical).** The platform router rejected any drop that did
+  not move the CPU horizontally toward the opponent, so on a side ledge it
+  stood still and the round never ended. 31 of 120 seeded matches stalled;
+  now 0 of 600.
+- **Gravity OFF (critical).** The house rule removed gravity entirely, so one
+  jump carried the fighter 1363 px above the arena and it never came down.
+  It is now a floaty low-gravity rule (450 px/s² with air damping and a sky
+  clamp): a full jump peaks 177 px and lands.
+- **Hazard avoidance.** Lava beneath a solid floor no longer counts as lethal
+  for a grounded CPU.
+- **Knockback was cancelled.** The walk controller overwrote the shove within
+  two frames, so hit impulses and dash releases did almost nothing. Hits now
+  hold a 0.2 s impulse window that brakes at 1200 px/s²: fist 11→24 px,
+  sword dash reach 119→238 px.
+- **Stun locked steering.** Being hit now slows movement to 45 % instead of
+  freezing it for the whole hurt window.
+- **Downed fighters take half damage** while recovering, so a knockdown is a
+  punish rather than an automatic kill.
+
+Verified in CI ([run 40100593158](https://github.com/kb019063-hue/jarvis-v2/actions/runs/40100593158)):
+84 tests pass, the APK assembles, and the regenerated screenshots are from the
+new build.
 
 ## Playability fixes in 0.3.1
 
@@ -128,20 +395,45 @@ See [the playability notes](docs/IMPLEMENTATION-0.3.1.md). This remains a test b
 
 ## Validation
 
-The repository currently contains **58 authored Robolectric tests across three suites**. Coverage includes CPU damage/engagement on every map, close-range melee and ranged combat, continuous arena floors, non-repeating corpse cleanup, K.O. camera stability, viewport framing, football scoring, kickoff/result flow, CPU/local menu access and independent two-stick input, ball timing and power kicks, projectile event ordering, interruption pause, real touch release, weapon-specific attack wind-up/recovery, swept melee contact, crouch floor alignment, every weapon skill, double-K.O. and Survival outcomes, five-boss tournament progression/rewards and mutual-K.O. handling, purchase persistence, countdown lockout, voice gating, projectile timing, ragdoll timing across frame rates, thin-ledge traversal, first-map CPU survival/engagement, CPU opening survival in every hazard arena, menu transitions and rendering every arena/weapon combination.
+The repository currently contains **84 authored Robolectric tests across three suites**. Coverage includes CPU damage/engagement on every map, close-range melee and ranged combat, continuous arena floors, non-repeating corpse cleanup, K.O. camera stability, viewport framing, football scoring, kickoff/result flow, CPU/local menu access and independent two-stick input, ball timing and power kicks, projectile event ordering, interruption pause, real touch release, weapon-specific attack wind-up/recovery, swept melee contact, crouch floor alignment, every weapon skill, double-K.O. and Survival outcomes, five-boss tournament progression/rewards and mutual-K.O. handling, purchase persistence, countdown lockout, voice gating, projectile timing, ragdoll timing across frame rates, thin-ledge traversal, weapon dps ceiling, CPU arming rate, magazine reloads, deliberate weapon pickups, attack-tempo and wind-up limits, match clocks and drawn matches, football contest fairness (a contested ball stays neutral, the player left on it wins it, a lone touch is still a full kick), the win-streak bonus, shield durability and recharge, draw-path allocation, downed-fighter damage reduction, ledge descent to an opponent below, gravity-off containment, light-hit knockback, seeded matches reaching a result, first-map CPU survival/engagement, CPU opening survival in every hazard arena, menu transitions and rendering every arena/weapon combination.
 
 Android CI runs both `assembleDebug` and `testDebugUnitTest`, publishes the rendered screenshots and uploads an installable APK. A green build is not a substitute for physical-device gameplay testing; touch feel, performance and full original-game parity remain separate validation tasks.
 
-## Build
+## Build and test
 
-Requires JDK 17 and the Android SDK (compileSdk 34):
+There are two build paths, and the fast one does not need Android at all.
+
+**Headless (no Gradle, no SDK, no device) — about 6 s to build, 24 s to test:**
+
+```bash
+tools/headless/bootstrap.sh   # once per fresh checkout: fetches a JRE, javac and android.jar
+tools/headless/build.sh       # five stages: stubs, API check, game, probes, test typecheck
+tools/headless/battery        # 25 probes against the real engine
+```
+
+That compiles the game with a 32-file `android.*` stub layer, checks it also
+compiles against the real API 29 `android.jar`, builds all 32 probes in
+`tools/verify`, and typechecks the Robolectric sources. Screenshots can be
+rasterised without a device:
+
+```bash
+tools/headless/probe Shots /tmp/shots 1600 720
+python3 tools/verify/render_menu.py /tmp/shots
+```
+
+`docs/HEADLESS.md` is the full procedure, including why `javac` 1.8 has to be run
+out of `tools.jar` with `android.jar` as its boot classpath, what each stage
+proves, and what this path cannot do (run Robolectric, build an APK). `prompt.md`
+is the standing brief for future contributors.
+
+**Android build — JDK 17 and the Android SDK (compileSdk 34):**
 
 ```bash
 gradle assembleDebug
 gradle testDebugUnitTest
 ```
 
-No Gradle wrapper is committed. CI installs Gradle 8.7 and the SDK, then publishes `stick-duelist-<run>.apk`. The application metadata is currently `versionCode 5`, `versionName 0.3.1`.
+No Gradle wrapper is committed. CI installs Gradle 8.7 and the SDK, then publishes `stick-duelist-<run>.apk`. The application metadata is currently `versionCode 16`, `versionName 0.3.12`.
 
 ## Structure
 
@@ -161,7 +453,9 @@ app/src/main/java/com/arena/duelist/
   Painter.java        Canvas drawing helpers
   SoundFx.java        on-device synthesized sound effects
   Profile.java        coins, unlocks, settings and records
-app/src/test/java/com/arena/duelist/SmokeTest.java
+app/src/test/java/com/arena/duelist/    Robolectric suites (run in CI)
+tools/verify/                          32 headless probes
+tools/headless/                        bootstrap, build, stubs, JUnit fakes, battery
 ```
 
 ## Remaining parity work
