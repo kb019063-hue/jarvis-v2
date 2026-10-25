@@ -45,14 +45,16 @@ places the sandbox allows:
 
 | What | Where from | Size |
 |---|---|---|
-| JRE 25 (Temurin) | the `jdk4py` wheel on PyPI | ~50 MB |
+| JRE 25 (Temurin) | the `jdk4py` wheel on PyPI | 104 MB |
 | `javac` 1.8.0_131 | the `dataslope-tools-jar` npm package, `package/tools.jar` | 18 MB |
 | `android.jar` (API 29) | `Sable/android-platforms` on GitHub, sparse checkout of `android-29/` | 21 MB |
 
-Everything lands in `~/.toolchain` (override with `DUELIST_TOOLCHAIN`). The
-whole thing is 38 MB. **Nothing in `~/.toolchain` is committed**, and the sandbox
-may be reset between sessions, so re-running `bootstrap.sh` is normal and takes
-seconds when the pip/npm caches are warm.
+`~/.toolchain` (override with `DUELIST_TOOLCHAIN`) holds `tools.jar`,
+`android.jar`, `java` and the build outputs: 39 MB. `java` is a symlink to the
+JRE the wheel installed into site-packages, which is the other 104 MB. **Nothing
+in `~/.toolchain` is committed**, and the sandbox may be reset between sessions,
+so re-running `bootstrap.sh` is normal and takes a few seconds when the pip and
+npm caches are warm (about a minute cold).
 
 ## Why this looks impossible, and what the actual answer is
 
