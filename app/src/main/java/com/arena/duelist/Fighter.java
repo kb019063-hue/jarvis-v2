@@ -25,6 +25,7 @@ public final class Fighter {
     public static final float CROUCH_HEAD = 18f;
     public static final float HEAD_RADIUS = 8.5f;
     public static final float HEIGHT = 64f;
+    public static final int HAIR_COUNT = 8;
 
     public final int id;
     public String name;
@@ -59,8 +60,21 @@ public final class Fighter {
     public static final float SHIELD_RESTORE = 0.35f;
     /** Counts down after every blocked hit; the shield only recharges at zero. */
     float shieldDelay;
+    /** Brief flare timer when the raised energy shield absorbs an impact. */
+    public float shieldHitT;
+    /** Cooldown between passive held-blade bullet deflections. */
+    public float passiveBlockCd;
     /** True from a guard break until the shield has recharged enough to raise. */
     public boolean shieldBroken;
+    /** Athletic ledge-climb (mantle) state when catching a platform lip. */
+    private static final float MANTLE_DUR = 0.16f;
+    public float mantleT;
+    private float mantleCooldown;
+    private float mantleStartX, mantleStartY;
+    private float mantleEdgeX, mantleEdgeY;
+    private float mantleTargetX, mantleTargetY;
+    public boolean ledgeClimbed;
+    public int groundStyle;
 
     public int weapon = Weapons.FIST;
     public int ammo = -1;
@@ -75,6 +89,25 @@ public final class Fighter {
     public float aimX = 1f, aimY = 0f;
     /** World-space weapon direction, shared by drawing and hit detection. */
     public float weaponAngle;
+    /** Off-hand saber angle when dual-wielding Dual Sabers. */
+    public float offHandWeaponAngle;
+    /** Live rotational stick-whip state: lets players swing/parry anytime. */
+    public float whipOffset;
+    public float whipVel;
+    public float bladeAngVel;
+    public float whipSlashT;
+    public float whipHitCd;
+    private float prevBaseAim;
+    private boolean hasPrevBaseAim;
+    private float prevRenderedAngle;
+    private int punchHand;
+    /** 5-sample preallocated ring buffer for zero-allocation blade slash ribbons. */
+    private static final int TRAIL_CAP = 5;
+    private final float[] trailHandX = new float[TRAIL_CAP];
+    private final float[] trailHandY = new float[TRAIL_CAP];
+    private final float[] trailTipX = new float[TRAIL_CAP];
+    private final float[] trailTipY = new float[TRAIL_CAP];
+    private int trailCount;
     /** Previous rendered weapon segment, used to sweep fast melee swings. */
     float prevWeaponHandX, prevWeaponHandY, prevWeaponTipX, prevWeaponTipY;
     boolean prevWeaponPoseValid;
@@ -97,6 +130,13 @@ public final class Fighter {
     public float spawnT = 1f;
     public float anim;
     public float walkPhase;
+    public float landSquashT;
+    private static final int SCARF_NODES = 5;
+    private final float[] scarfX = new float[SCARF_NODES];
+    private final float[] scarfY = new float[SCARF_NODES];
+    private final float[] scarfPx = new float[SCARF_NODES];
+    private final float[] scarfPy = new float[SCARF_NODES];
+    private boolean scarfInit;
 
     public boolean dead;
     /** True while the physics body, not the arcade pose, is in charge. */
@@ -270,9 +310,21 @@ public final class Fighter {
         }
     }
 
-    public void damage(float amount, float kx, float ky, boolean ignoreShield) {
+    /** Orient the fighter horizontally (+1 right, -1 left) with matching aim/pose. */
+    public void faceDirection(int dir) {
+        facing = dir < 0 ? -1 : 1;
+        aimX = facing;
+        aimY = 0f;
+        weaponAngle = facing >= 0 ? 0f : (float) Math.PI;
+    }
+
+    public float damage(float amount, float kx, float ky, boolean ignoreShield) {
+        return damage(amount, kx, ky, ignoreShield, 1f);
+    }
+
+    public float damage(float amount, float kx, float ky, boolean ignoreShield, float poiseScale) {
         if (dead || iframes > 0f) {
-            return;
+            return 0f;
         }
         float dmg = amount;
         // A downed fighter is already on the floor and cannot block, so a
@@ -283,8 +335,9 @@ public final class Fighter {
         }
         if (!ignoreShield && shieldOn && shield > 0) {
             shield -= dmg * SHIELD_PER_DAMAGE;
-            dmg *= 0.15f;
+            dmg *= 0.06f;
             shieldDelay = SHIELD_REGEN_DELAY;
+            shieldHitT = 0.24f;
             if (shield <= 0) {
                 shield = 0;
                 shieldOn = false;
@@ -292,8 +345,26 @@ public final class Fighter {
                 // A guard break staggers, but it is no longer a death sentence:
                 // at 0.7 s the shield broke and you ate the follow-up for free.
                 stun(0.45f);
+            } else {
+                // Shield held firm: keep shieldOn active (no hurtT lockout!) and
+                // brace against knockback so rapid gunfire cannot bypass the shield.
+                health -= dmg;
+                vx += kx * 0.22f;
+                vy += Math.max(0f, ky * 0.10f);
+                wobX -= kx * 0.003f;
+                impulseT = Math.max(impulseT, 0.10f);
+                limp = Math.min(0.16f, limp + 0.06f);
+                if (body != null) {
+                    body.kick(kx * 0.25f, 0f);
+                }
+                if (health <= 0f) {
+                    health = 0f;
+                    kill(kx * 0.4f);
+                }
+                return dmg;
             }
         }
+        mantleT = 0f;
         health -= dmg;
         vx += kx;
         vy += ky;
@@ -318,7 +389,7 @@ public final class Fighter {
         // Poise: heavy weapons put you on the floor at once, light ones after a
         // couple of clean hits. Already-down fighters just take the damage.
         if (!down) {
-            poise += dmg * (1f + Math.abs(kx) / 500f);
+            poise += dmg * (1f + Math.abs(kx) / 500f) * poiseScale;
             poiseT = POISE_HOLD;
             if (poise >= POISE_MAX) {
                 poise = 0f;
@@ -330,6 +401,7 @@ public final class Fighter {
             health = 0f;
             kill(kx * 0.6f);
         }
+        return dmg;
     }
 
     /** Go limp: the live body is handed to the ragdoll, then recovers by itself. */
@@ -400,6 +472,7 @@ public final class Fighter {
         Weapons.Def d = Weapons.DEFS[weapon];
         attacking = true;
         firedThisSwing = false;
+        punchHand = 1 - punchHand;
         // A swing must be readable. The old 0.18 s floor made the fastest
         // weapons land their hit window three frames after the input, which is
         // why close combat felt instant and unreactable.
@@ -428,6 +501,69 @@ public final class Fighter {
     public boolean meleeActive() {
         return attacking && Weapons.DEFS[weapon].type == Weapons.MELEE
                 && attackT < attackDur * 0.70f && attackT > attackDur * 0.30f;
+    }
+
+    /** True while the player is physically whipping a melee weapon with the stick. */
+    public boolean whipSwinging() {
+        return !dead && !down && !shieldOn
+                && Weapons.DEFS[weapon].type == Weapons.MELEE && weapon != Weapons.FIST
+                && (whipSlashT > 0f || Math.abs(bladeAngVel) >= 4.5f);
+    }
+
+    /** True when either an attack swing or a live stick-whip can parry/deflect shots. */
+    public boolean activeBladeParry() {
+        if (dead || down || shieldOn
+                || Weapons.DEFS[weapon].type != Weapons.MELEE || weapon == Weapons.FIST) {
+            return false;
+        }
+        return (attacking && attackT > attackDur * 0.10f && attackT < attackDur * 0.92f)
+                || whipSwinging();
+    }
+
+    /** Fast manual stick-whip can connect kinetic strikes even between auto-swings. */
+    public boolean whipMeleeActive() {
+        return !attacking && whipHitCd <= 0f && whipSlashT > 0.03f
+                && Math.abs(bladeAngVel) >= 7.8f
+                && Weapons.DEFS[weapon].type == Weapons.MELEE && weapon != Weapons.FIST
+                && !shieldOn;
+    }
+
+    /** Sweeps the held melee weapon decisively downward across the torso/legs. */
+    public void triggerDownwardSlash() {
+        if (dead || down || Weapons.DEFS[weapon].type != Weapons.MELEE || weapon == Weapons.FIST) {
+            return;
+        }
+        float dir = facing >= 0 ? 1f : -1f;
+        whipVel = dir * 16.5f;
+        whipSlashT = Math.max(whipSlashT, 0.20f);
+    }
+
+    public float offHandX() {
+        return body != null ? body.x[Ragdoll.HAND_L] : poseX[Ragdoll.HAND_L];
+    }
+
+    public float offHandY() {
+        return body != null ? body.y[Ragdoll.HAND_L] : poseY[Ragdoll.HAND_L];
+    }
+
+    public float offTipX() {
+        float reach = weapon == Weapons.DUAL_SABERS ? 46f : 0f;
+        return offHandX() + (float) Math.cos(offHandWeaponAngle) * reach;
+    }
+
+    public float offTipY() {
+        float reach = weapon == Weapons.DUAL_SABERS ? 46f : 0f;
+        return offHandY() + (float) Math.sin(offHandWeaponAngle) * reach;
+    }
+
+    static float shortestAngleDelta(float from, float to) {
+        float d = (to - from) % ((float) Math.PI * 2f);
+        if (d > (float) Math.PI) {
+            d -= (float) Math.PI * 2f;
+        } else if (d < -(float) Math.PI) {
+            d += (float) Math.PI * 2f;
+        }
+        return d;
     }
 
     /** Current physical weapon tip, used by the melee contact test. */
@@ -472,6 +608,24 @@ public final class Fighter {
         if (hurtT > 0) {
             hurtT -= dt;
         }
+        if (shieldHitT > 0f) {
+            shieldHitT = Math.max(0f, shieldHitT - dt);
+        }
+        if (passiveBlockCd > 0f) {
+            passiveBlockCd = Math.max(0f, passiveBlockCd - dt);
+        }
+        if (mantleCooldown > 0f) {
+            mantleCooldown = Math.max(0f, mantleCooldown - dt);
+        }
+        if (whipSlashT > 0f) {
+            whipSlashT = Math.max(0f, whipSlashT - dt);
+        }
+        if (whipHitCd > 0f) {
+            whipHitCd = Math.max(0f, whipHitCd - dt);
+        }
+        if (landSquashT > 0f) {
+            landSquashT = Math.max(0f, landSquashT - dt);
+        }
         if (iframes > 0f) {
             iframes -= dt;
         }
@@ -495,6 +649,7 @@ public final class Fighter {
             jumpQueued = false;
             attacking = false;
             shieldOn = false;
+            stepScarf(dt);
             return;
         }
 
@@ -510,6 +665,37 @@ public final class Fighter {
         wobX += wobVx * dt;
         wobY += wobVy * dt;
 
+        // Live stick-driven weapon whip: rotating or flicking the joystick
+        // physically swings blades and polearms even when not attacking or near AI.
+        float aimLenNow = (float) Math.sqrt(aimX * aimX + aimY * aimY);
+        float rawAim = aimLenNow < 0.2f
+                ? (facing >= 0 ? 0f : (float) Math.PI)
+                : (float) Math.atan2(aimY, aimX);
+        if (hasPrevBaseAim && inputAllowed && dt > 0.0001f) {
+            float dAim = shortestAngleDelta(prevBaseAim, rawAim);
+            if (Math.abs(dAim) > 0.025f && Weapons.DEFS[weapon].type == Weapons.MELEE
+                    && weapon != Weapons.FIST) {
+                float inertia = weapon == Weapons.HAMMER ? 1.32f
+                        : (weapon == Weapons.SPEAR ? 0.92f : 1.10f);
+                whipVel = Math.max(-28f, Math.min(28f,
+                        whipVel + (dAim / Math.max(dt, 0.008f)) * 0.42f * inertia));
+                if (Math.abs(dAim) > 0.14f || Math.abs(whipVel) > 5.0f) {
+                    whipSlashT = Math.max(whipSlashT, 0.18f);
+                }
+            }
+        }
+        prevBaseAim = rawAim;
+        hasPrevBaseAim = true;
+
+        float whipStiff = weapon == Weapons.HAMMER ? 115f
+                : (weapon == Weapons.SPEAR ? 185f : 155f);
+        float whipDamp = weapon == Weapons.HAMMER ? 11.5f : 15.5f;
+        whipVel += (-whipOffset * whipStiff - whipVel * whipDamp) * dt;
+        whipOffset = Math.max(-1.15f, Math.min(1.15f, whipOffset + whipVel * dt));
+        if (attacking || shieldOn || !inputAllowed) {
+            whipOffset *= 0.65f;
+        }
+
         if (!inputAllowed) {
             // Countdowns and round-end sequences simulate gravity and bodies, but
             // never accept queued actions or carry movement over from combat.
@@ -521,7 +707,7 @@ public final class Fighter {
             firedThisSwing = false;
             crouch = false;
         }
-        boolean canAct = inputAllowed && hurtT <= 0f && spawnT <= 0f;
+        boolean canAct = inputAllowed && hurtT <= 0f && spawnT <= 0f && mantleT <= 0f;
         // Being hit slows you down but must not freeze you completely: the old
         // rule blocked movement for the whole 0.22s recoil, so a fast weapon
         // could chain hits and keep a player from ever walking away.
@@ -531,6 +717,15 @@ public final class Fighter {
         if (attackQueued) {
             attackQueued = false;
             startAttack();
+        }
+        if (attacking) {
+            // Allow immediately cancelling the recovery tail of an attack into
+            // the energy shield so reactive gun/melee defense feels responsive.
+            if (shieldAllowed && shieldHeld && canAct && shield > 0 && !shieldBroken
+                    && attackT < attackDur * 0.58f) {
+                attacking = false;
+                swingBoost = 0f;
+            }
         }
         if (attacking) {
             attackT -= dt;
@@ -568,6 +763,35 @@ public final class Fighter {
         // makes the fighter bend down (crouch) instead.
         crouch = !shieldAllowed && shieldHeld && canAct && onGround;
 
+        // Athletic ledge vault: when a fighter catches a platform lip, haul up
+        // onto the platform instead of bouncing off into void/hazards.
+        if (mantleT > 0f) {
+            mantleT = Math.max(0f, mantleT - dt);
+            float u = 1f - (mantleT / MANTLE_DUR);
+            float uy = 1f - (1f - u) * (1f - u);
+            float ux = u * u * (3f - 2f * u);
+            x = mantleStartX + (mantleTargetX - mantleStartX) * ux;
+            y = mantleStartY + (mantleTargetY - mantleStartY) * uy;
+            vx = 0f;
+            vy = 0f;
+            prevBottom = y + FEET;
+            prevTop = y - headExtent();
+            if (mantleT <= 0f) {
+                x = mantleTargetX;
+                y = mantleTargetY;
+                onGround = true;
+                coyote = 0.1f;
+                mantleCooldown = 0.28f;
+                landed = true;
+                landSquashT = 0.12f;
+            } else {
+                onGround = false;
+            }
+            updateBody(dt, arena, gravityOn);
+            stepScarf(dt);
+            return;
+        }
+
         // Horizontal movement
         float target = canMove ? moveX : 0f;
         if (hurtT > 0f) {
@@ -585,8 +809,9 @@ public final class Fighter {
         // Trimming the top speed and the ground acceleration takes the
         // twitchiness out of close combat without touching the jump: platform
         // reach depends on the jump impulse, not on walking speed.
-        float accel = onGround ? 2700f : 1600f;
-        float maxSpeed = 320f;
+        boolean icyFloor = onGround && arena != null && "Frozen Lake".equals(arena.name);
+        float accel = onGround ? (icyFloor ? 1150f : 2700f) : 1600f;
+        float maxSpeed = 320f * weaponSpeedScale();
         float desired = target * maxSpeed;
         // A hit's knockback (and a release-skill dash) sets vx directly. Braking
         // those at the walk acceleration erased a 250 px/s hit in about 11 px,
@@ -594,7 +819,7 @@ public final class Fighter {
         // active - and for anything faster than a walk - the controller bleeds
         // the external velocity slowly instead of stamping it out.
         boolean impulse = impulseT > 0f || Math.abs(vx) > maxSpeed;
-        float rate = impulse ? IMPULSE_BRAKE : accel;
+        float rate = impulse ? (icyFloor ? 620f : IMPULSE_BRAKE) : accel;
         if (vx < desired) {
             vx = Math.min(desired, vx + rate * dt);
         } else if (vx > desired) {
@@ -637,6 +862,7 @@ public final class Fighter {
         y += vy * dt;
 
         boolean wasGround = onGround;
+        float preCollideVy = vy;
         onGround = false;
         collide(arena, dt);
         if (!gravityOn && y - headExtent() < arena.bounds.top) {
@@ -657,6 +883,7 @@ public final class Fighter {
         }
         if (onGround && !wasGround) {
             landed = true; // Game turns this into a dust puff
+            landSquashT = Math.min(0.20f, 0.08f + Math.max(0f, preCollideVy) / 5200f);
         }
 
         if (x < arena.bounds.left + HALF_W) {
@@ -669,6 +896,110 @@ public final class Fighter {
         }
 
         updateBody(dt, arena, gravityOn);
+
+        float curAng = currentWeaponAngle();
+        if (dt > 0.0001f) {
+            bladeAngVel = shortestAngleDelta(prevRenderedAngle, curAng) / Math.max(dt, 0.006f);
+        }
+        prevRenderedAngle = curAng;
+        updateSlashTrail();
+        stepScarf(dt);
+    }
+
+    /**
+     * Zero-allocation Verlet secondary motion for flowing ninja headbands,
+     * knight plumes, royal scarves, and martial-arts belt sashes.
+     */
+    public void stepScarf(float dt) {
+        if (dt <= 0f) {
+            return;
+        }
+        float cdt = Math.min(dt, 0.04f);
+        if (body == null) {
+            poseNow();
+        }
+        float[] jx = body != null ? body.x : poseX;
+        float[] jy = body != null ? body.y : poseY;
+        boolean headRibbon = (hair == 2 || hair == 5 || hair == 7);
+        int sign = facing >= 0 ? 1 : -1;
+        float ax = headRibbon
+                ? jx[Ragdoll.HEAD] - sign * 6.4f
+                : jx[Ragdoll.HIPS] - sign * 3.4f;
+        float ay = headRibbon
+                ? jy[Ragdoll.HEAD] - (hair == 5 ? 9.2f : (hair == 7 ? 1.5f : 2.8f))
+                : jy[Ragdoll.HIPS] + 1.4f;
+        float segLen = headRibbon ? 5.6f : 4.2f;
+
+        if (!scarfInit
+                || Math.abs(ax - scarfX[0]) > 90f
+                || Math.abs(ay - scarfY[0]) > 90f) {
+            for (int k = 0; k < SCARF_NODES; k++) {
+                scarfX[k] = ax - sign * k * segLen * 0.9f;
+                scarfY[k] = ay + k * 1.4f;
+                scarfPx[k] = scarfX[k];
+                scarfPy[k] = scarfY[k];
+            }
+            scarfInit = true;
+            return;
+        }
+
+        scarfX[0] = ax;
+        scarfY[0] = ay;
+        scarfPx[0] = ax;
+        scarfPy[0] = ay;
+
+        float phaseSeed = anim * 9.2f + id * 1.8f;
+        float windX = -vx * 0.45f - sign * (headRibbon ? 34f : 18f);
+        float windY = (headRibbon ? 26f : 52f) - vy * 0.25f;
+        for (int k = 1; k < SCARF_NODES; k++) {
+            float vxNode = (scarfX[k] - scarfPx[k]) * 0.84f;
+            float vyNode = (scarfY[k] - scarfPy[k]) * 0.84f;
+            scarfPx[k] = scarfX[k];
+            scarfPy[k] = scarfY[k];
+            float flutter = (float) Math.sin(phaseSeed - k * 1.15f) * (headRibbon ? 28f : 16f);
+            scarfX[k] += vxNode + (windX + flutter * 0.35f) * cdt;
+            scarfY[k] += vyNode + (windY + flutter) * cdt;
+        }
+
+        for (int pass = 0; pass < 2; pass++) {
+            scarfX[0] = ax;
+            scarfY[0] = ay;
+            for (int k = 1; k < SCARF_NODES; k++) {
+                float dx = scarfX[k] - scarfX[k - 1];
+                float dy = scarfY[k] - scarfY[k - 1];
+                float d = (float) Math.sqrt(dx * dx + dy * dy);
+                if (d > 0.001f) {
+                    float scale = segLen / d;
+                    scarfX[k] = scarfX[k - 1] + dx * scale;
+                    scarfY[k] = scarfY[k - 1] + dy * scale;
+                }
+            }
+        }
+    }
+
+    private void updateSlashTrail() {
+        boolean showTrail = !dead && !down && !shieldOn
+                && Weapons.DEFS[weapon].type == Weapons.MELEE && weapon != Weapons.FIST
+                && ((attacking && attackT > attackDur * 0.16f && attackT < attackDur * 0.86f)
+                || whipSwinging());
+        if (!showTrail) {
+            if (trailCount > 0) {
+                trailCount--;
+            }
+            return;
+        }
+        int n = Math.min(trailCount, TRAIL_CAP - 1);
+        for (int i = n; i > 0; i--) {
+            trailHandX[i] = trailHandX[i - 1];
+            trailHandY[i] = trailHandY[i - 1];
+            trailTipX[i] = trailTipX[i - 1];
+            trailTipY[i] = trailTipY[i - 1];
+        }
+        trailHandX[0] = handX();
+        trailHandY[0] = handY();
+        trailTipX[0] = tipX();
+        trailTipY[0] = tipY();
+        trailCount = Math.min(TRAIL_CAP, trailCount + 1);
     }
 
     /** Steps the active ragdoll for a standing fighter: physics + pose muscle. */
@@ -692,25 +1023,25 @@ public final class Fighter {
      * old pose line up when muscle is at full strength.
      */
     private void poseNow() {
-        float squash = (crouch && onGround && !dead) ? 0.72f : 1f;
+        float landDip = landSquashT > 0f
+                ? (float) Math.sin((landSquashT / 0.20f) * Math.PI) * 0.14f : 0f;
+        float squash = ((crouch && onGround && !dead) ? 0.72f : 1f) - landDip;
         float stride = Math.min(1f, Math.abs(vx) / 240f);
+        float breath = (!dead && !down)
+                ? (float) Math.sin(anim * 2.7f + walkPhase * 0.35f) : 0f;
         float bob = onGround && !dead
-                ? Math.abs((float) Math.sin(walkPhase * 2f)) * 2.1f * stride : 0f;
+                ? Math.abs((float) Math.sin(walkPhase * 2f)) * 2.5f * stride
+                - breath * 1.1f * (1f - stride)
+                : 0f;
+        float sign = facing >= 0 ? 1f : -1f;
         float neckY = -20f - bob * 0.7f;
         float hipY = 6f - bob * 0.3f;
         float shoulderY = neckY + 7f;
         float armLen = 24f;
 
-        float legSwing = (float) Math.sin(walkPhase) * (onGround ? 15f : 6f) * stride;
-        float legSwing2 = (float) Math.sin(walkPhase + (float) Math.PI)
-                * (onGround ? 15f : 6f) * stride;
-        if (!onGround && !dead) {
-            legSwing = -10f;
-            legSwing2 = 8f;
-        }
-
-        float lean = Math.max(-1f, Math.min(1f, vx / 360f)) * 3.5f;
-        float shoulderX = lean + (float) Math.sin(walkPhase) * 1.2f * stride;
+        float lean = Math.max(-1f, Math.min(1f, vx / 320f)) * 4.8f
+                + sign * (1f - stride) * 1.0f;
+        float shoulderX = lean + (float) Math.sin(walkPhase) * 1.4f * stride;
         float aimLength = (float) Math.sqrt(aimX * aimX + aimY * aimY);
         float baseAngle = aimLength < 0.2f
                 ? (facing >= 0 ? 0f : (float) Math.PI)
@@ -719,32 +1050,42 @@ public final class Fighter {
 
         float handXr;
         float handYr;
+        float handXl;
+        float handYl;
         float attackLean = 0f;
+        float strikeAmt = 0f;
+        float windupAmt = 0f;
         if (shieldOn) {
-            handXr = shoulderX + (float) Math.cos(baseAngle) * 16f;
-            handYr = shoulderY + 4f + (float) Math.sin(baseAngle) * 12f;
+            handXr = shoulderX + (float) Math.cos(baseAngle) * 14f;
+            handYr = shoulderY + 4f + (float) Math.sin(baseAngle) * 11f;
         } else if (attacking) {
             float progress = 1f - Math.max(0f, Math.min(1f, attackT / attackDur));
             float windup = 1f - smoothstep(0f, 0.24f, progress);
             float strike = smoothstep(0.18f, 0.50f, progress);
             float follow = 1f - smoothstep(0.58f, 1f, progress);
-            float sign = facing >= 0 ? 1f : -1f;
+            windupAmt = windup;
+            strikeAmt = strike * follow;
             float offset;
 
             if (Weapons.DEFS[weapon].type != Weapons.MELEE) {
-                // Ranged attacks still show a readable aim with a small recoil.
-                offset = -sign * 0.12f * windup;
-                armLen += -3f * windup + 2f * strike * follow;
+                // Ranged attacks show realistic bow-draw / recoil / throw motion.
+                offset = weapon == Weapons.BOW ? 0f : (-sign * 0.14f * windup);
+                armLen += weapon == Weapons.BOW ? -1f
+                        : (-4f * windup + 3f * strike * follow);
             } else {
                 switch (weapon) {
                     case Weapons.FIST:
                         offset = sign * (-0.10f * windup + 0.10f * strike * follow);
-                        armLen += -5f * windup + 13f * strike * follow;
+                        if (punchHand == 0) {
+                            armLen += -5f * windup + 13f * strike * follow;
+                        } else {
+                            armLen = 14f;
+                        }
                         attackLean = sign * (0.35f * strike * follow - 0.14f * windup);
                         break;
                     case Weapons.SPEAR:
                         offset = sign * (-0.06f * windup + 0.06f * strike * follow);
-                        armLen += -8f * windup + 19f * strike * follow;
+                        armLen += -11f * windup + 16f * strike * follow;
                         attackLean = sign * (0.72f * strike * follow - 0.24f * windup);
                         break;
                     case Weapons.DUAL_SABERS:
@@ -754,17 +1095,17 @@ public final class Fighter {
                         break;
                     case Weapons.HAMMER:
                         offset = sign * (-1.08f * windup + 1.48f * strike * follow);
-                        armLen += -3f * windup + 4f * strike * follow;
+                        armLen += -5f * windup + 2f * strike * follow;
                         attackLean = sign * (0.55f * strike * follow - 0.20f * windup);
                         break;
                     case Weapons.ENERGY_BLADE:
                         offset = sign * (-0.92f * windup + 1.38f * strike * follow);
-                        armLen += -2f * windup + 5f * strike * follow;
+                        armLen += -3f * windup + 4f * strike * follow;
                         attackLean = sign * 0.42f * strike * follow;
                         break;
                     default: // Sword and other melee weapons: wind up, slash, recover
                         offset = sign * (-0.82f * windup + 1.28f * strike * follow);
-                        armLen += -2f * windup + 5f * strike * follow;
+                        armLen += -3f * windup + 4f * strike * follow;
                         attackLean = sign * 0.36f * strike * follow;
                         break;
                 }
@@ -775,26 +1116,134 @@ public final class Fighter {
             handXr = shoulderX + armLen * (float) Math.cos(weaponAngle);
             handYr = shoulderY + armLen * (float) Math.sin(weaponAngle);
         } else {
-            handXr = shoulderX + armLen * 0.76f * (float) Math.cos(baseAngle);
-            handYr = shoulderY + 9f + armLen * 0.76f * (float) Math.sin(baseAngle);
+            // Free-aim / stick-whip stance: weapon responds directly to stick
+            // rotation and downward sweeps even when not attacking or near AI.
+            float carrySway = (Weapons.DEFS[weapon].type == Weapons.MELEE && weapon != Weapons.FIST)
+                    ? (float) Math.sin(anim * 2.8f + walkPhase * 0.5f) * 0.042f : (breath * 0.02f * sign);
+            weaponAngle = baseAngle + whipOffset + carrySway;
+            float whipReach = Math.min(5f, Math.abs(whipVel) * 0.22f);
+            float holdDist = weapon == Weapons.SPEAR ? 13f
+                    : (weapon == Weapons.HAMMER ? 14f
+                    : (weapon == Weapons.PISTOL ? 19f
+                    : (weapon == Weapons.BOW ? 19.5f : (armLen * 0.76f + whipReach))));
+            float holdDrop = (weapon == Weapons.PISTOL || weapon == Weapons.BOW) ? 3.5f
+                    : (whipSlashT > 0f ? 4f : 7.5f - breath * 0.55f);
+            handXr = shoulderX + holdDist * (float) Math.cos(weaponAngle);
+            handYr = shoulderY + holdDrop + holdDist * (float) Math.sin(weaponAngle);
         }
 
-        float nkX = wobX + lean * 1.35f + attackLean * 0.32f;
-        float nkY = neckY + wobY;
+        float gazeX = Math.max(-1f, Math.min(1f, aimX)) * 1.1f;
+        float gazeY = Math.max(-1f, Math.min(1f, aimY)) * 0.9f;
+        float nkX = wobX + lean * 1.25f + attackLean * 0.35f + gazeX;
+        float nkY = neckY + wobY + gazeY;
         pose(Ragdoll.HIPS, 0f, hipY, squash);
         pose(Ragdoll.CHEST, shoulderX, shoulderY, squash);
         pose(Ragdoll.HEAD, nkX, nkY - HEAD_RADIUS + 4f, squash);
 
-        float armSwing = (float) Math.sin(walkPhase + (float) Math.PI) * 6f * stride;
-        float armBob = (float) Math.cos(walkPhase + (float) Math.PI) * 1.5f * stride;
-        arm(Ragdoll.ELBOW_L, Ragdoll.HAND_L,
-                shoulderX, shoulderY,
-                shoulderX - facing * 10f + armSwing, shoulderY + 15f + armBob, squash);
-        arm(Ragdoll.ELBOW_R, Ragdoll.HAND_R,
-                shoulderX, shoulderY, handXr, handYr, squash);
+        float armSwing = (float) Math.sin(walkPhase + (float) Math.PI) * 6.5f * stride;
+        float armBob = (float) Math.cos(walkPhase + (float) Math.PI) * 1.6f * stride
+                - breath * 0.6f * (1f - stride);
+        if (mantleT > 0f) {
+            // Plant hands on the platform lip and tuck knees up during the climb.
+            float u = 1f - (mantleT / MANTLE_DUR);
+            float grip = 1f - smoothstep(0.55f, 1f, u);
+            float edgeLx = (mantleEdgeX - x) * grip + (shoulderX + facing * 10f) * (1f - grip);
+            float edgeLy = (mantleEdgeY - y) * grip + (shoulderY + 10f) * (1f - grip);
+            arm(Ragdoll.ELBOW_L, Ragdoll.HAND_L,
+                    shoulderX, shoulderY, edgeLx - facing * 3f, edgeLy, 1f);
+            arm(Ragdoll.ELBOW_R, Ragdoll.HAND_R,
+                    shoulderX, shoulderY, edgeLx + facing * 3f, edgeLy, 1f);
+            float tuck = (float) Math.sin(u * Math.PI) * 10f;
+            pose(Ragdoll.KNEE_L, facing * 7f, hipY + 8f - tuck * 0.45f, 1f);
+            pose(Ragdoll.FOOT_L, -facing * 3f, FEET - tuck, 1f);
+            pose(Ragdoll.KNEE_R, facing * 9f, hipY + 6f - tuck * 0.55f, 1f);
+            pose(Ragdoll.FOOT_R, facing * 2f, FEET - tuck * 0.85f, 1f);
+            return;
+        }
 
-        legPose(Ragdoll.KNEE_L, Ragdoll.FOOT_L, legSwing, 1, hipY, squash);
-        legPose(Ragdoll.KNEE_R, Ragdoll.FOOT_R, legSwing2, -1, hipY, squash);
+        // Weapon-specific off-hand (HAND_L) grip & stance interaction.
+        float wx = (float) Math.cos(weaponAngle);
+        float wy = (float) Math.sin(weaponAngle);
+        if (shieldOn) {
+            // Braced two-arm guard behind the projected Aegis barrier.
+            handXl = shoulderX + wx * 12f;
+            handYl = shoulderY + 2f + wy * 9f;
+            offHandWeaponAngle = weaponAngle - sign * 0.5f;
+        } else {
+            switch (weapon) {
+                case Weapons.SPEAR:
+                    // Forward grip hand guides the mid-shaft while HAND_R anchors the butt.
+                    handXl = handXr + wx * 12.5f;
+                    handYl = handYr + wy * 12.5f;
+                    break;
+                case Weapons.HAMMER:
+                    // Two-handed heavy haft grip.
+                    handXl = handXr + wx * 9.5f;
+                    handYl = handYr + wy * 9.5f;
+                    break;
+                case Weapons.SWORD:
+                case Weapons.ENERGY_BLADE:
+                    // Two-handed longsword/saber pommel grip driving slashes & parries.
+                    handXl = handXr - wx * 7.5f;
+                    handYl = handYr - wy * 7.5f + 1.5f;
+                    break;
+                case Weapons.DUAL_SABERS: {
+                    // True dual-wielding: off-hand saber slashes in a twin/crossing arc.
+                    float offSwing = attacking
+                            ? sign * (0.75f * windupAmt - 1.95f * strikeAmt)
+                            : (-sign * 0.52f - whipOffset * 0.85f);
+                    offHandWeaponAngle = baseAngle + offSwing;
+                    float lReach = attacking ? 20f : 16.5f;
+                    handXl = shoulderX + (float) Math.cos(offHandWeaponAngle) * lReach;
+                    handYl = shoulderY + 5f + (float) Math.sin(offHandWeaponAngle) * lReach;
+                    break;
+                }
+                case Weapons.BOW: {
+                    // HAND_R holds the bow riser out front; HAND_L pulls the bowstring back.
+                    float pull = attacking ? (12f * windupAmt + 3f * (1f - strikeAmt)) : 7.5f;
+                    handXl = handXr - wx * (9f + pull);
+                    handYl = handYr - wy * (9f + pull) + 1f;
+                    break;
+                }
+                case Weapons.PISTOL:
+                    // Two-handed tactical Weaver support grip underneath the pistol frame.
+                    handXl = handXr - wx * 3.2f;
+                    handYl = handYr + 2.8f;
+                    break;
+                case Weapons.FIST:
+                    // Martial-arts guard + alternating left jab / right cross.
+                    if (attacking && punchHand == 1) {
+                        float jabLen = 19f - 4f * windupAmt + 12f * strikeAmt;
+                        handXl = shoulderX + wx * jabLen;
+                        handYl = shoulderY + wy * jabLen;
+                    } else {
+                        handXl = shoulderX + sign * 11f + armSwing * 0.35f;
+                        handYl = shoulderY + 4f + armBob * 0.5f;
+                    }
+                    break;
+                default:
+                    // Balanced martial counter-arm for Kunai / Wand / Bomb / Boomerang.
+                    handXl = shoulderX - sign * 8.5f + armSwing * 0.7f;
+                    handYl = shoulderY + 9.5f + armBob;
+                    break;
+            }
+        }
+        // Keep HAND_L within natural anatomical shoulder reach so Ragdoll bones stay composed.
+        float ldx = handXl - shoulderX;
+        float ldy = handYl - shoulderY;
+        float lDist = (float) Math.sqrt(ldx * ldx + ldy * ldy);
+        if (lDist > 23f) {
+            float k = 23f / lDist;
+            handXl = shoulderX + ldx * k;
+            handYl = shoulderY + ldy * k;
+        }
+
+        arm(Ragdoll.ELBOW_L, Ragdoll.HAND_L, shoulderX, shoulderY, handXl, handYl, squash);
+        arm(Ragdoll.ELBOW_R, Ragdoll.HAND_R, shoulderX, shoulderY, handXr, handYr, squash);
+
+        float bendDir = Math.abs(vx) > 35f ? (vx >= 0f ? 1f : -1f) : sign;
+        legPose(Ragdoll.KNEE_L, Ragdoll.FOOT_L, 1, stride, sign, bendDir, hipY, squash);
+        legPose(Ragdoll.KNEE_R, Ragdoll.FOOT_R, -1, stride, sign, bendDir, hipY, squash);
     }
 
     private static float smoothstep(float a, float b, float value) {
@@ -809,19 +1258,84 @@ public final class Fighter {
     }
 
     private void arm(int elbow, int hand, float sx, float sy, float hx, float hy, float squash) {
-        float ex = sx + (hx - sx) * 0.55f;
-        float ey = sy + (hy - sy) * 0.55f;
+        // 2-bone elbow IK: bends naturally downward/back instead of telescoping flat.
+        float dx = hx - sx;
+        float dy = hy - sy;
+        float dist = (float) Math.sqrt(dx * dx + dy * dy);
+        float ex;
+        float ey;
+        if (dist < 0.5f) {
+            ex = sx - facing * 5f;
+            ey = sy + 7f;
+        } else {
+            float half = Math.min(11.2f, dist * 0.5f);
+            float bend = (float) Math.sqrt(Math.max(0f, 11.2f * 11.2f - half * half)) * 0.68f;
+            // Perpendicular that points downward (ny >= 0) so elbows never hyperextend upward.
+            float nx = -dy / dist;
+            float ny = dx / dist;
+            if (ny < 0f) {
+                nx = -nx;
+                ny = -ny;
+            }
+            ex = sx + dx * 0.5f + nx * bend;
+            ey = sy + dy * 0.5f + ny * bend;
+        }
         pose(hand, hx, hy, squash);
         pose(elbow, ex, ey, squash);
     }
 
-    private void legPose(int knee, int foot, float swing, int side, float hipY, float squash) {
-        float hipX = side * HALF_W * 0.34f;
-        float kneeX = hipX + swing * 0.55f + side * 2f;
-        float footX = kneeX + swing * 0.5f;
-        float kneeY = hipY + (FEET - hipY) * 0.52f;
+    private void legPose(int knee, int foot, int side, float stride, float sign,
+                         float bendDir, float hipY, float squash) {
+        float footX;
+        float footY;
+        if (!onGround && !dead) {
+            // Athletic airborne jump tuck on ascent, poised split on descent.
+            boolean rising = vy < -60f;
+            if (side > 0) {
+                footX = sign * (rising ? 9.2f : 8.2f);
+                footY = FEET - (rising ? 9.0f : 3.5f);
+            } else {
+                footX = -sign * (rising ? 8.6f : 7.4f);
+                footY = FEET - (rising ? 2.8f : 1.4f);
+            }
+        } else {
+            // Asymmetric martial-arts fighting stance at rest, blending into an
+            // elliptical sprint gait where the forward-swinging foot lifts clear.
+            float stanceX = side > 0 ? sign * 7.8f : -sign * 7.2f;
+            float phase = walkPhase + (side > 0 ? 0f : (float) Math.PI);
+            float runX = (float) Math.sin(phase) * 15.0f * stride;
+            float lift = Math.max(0f, (float) Math.cos(phase)) * 6.5f * stride;
+            footX = stanceX * (1f - stride * 0.65f) + runX;
+            footY = FEET - lift;
+        }
+
+        // Exact 2-bone forward knee IK matching Ragdoll's thigh (14.4) + shin (11.6)
+        // rest lengths so standing pose error stays tiny while knees flex naturally.
+        final float l1 = 14.4f;
+        final float l2 = 11.6f;
+        float dx = footX;
+        float dy = footY - hipY;
+        float d = (float) Math.sqrt(dx * dx + dy * dy);
+        if (d > 25.6f) {
+            float k = 25.6f / d;
+            dx *= k;
+            dy *= k;
+            footX = dx;
+            footY = hipY + dy;
+            d = 25.6f;
+        } else if (d < 4.0f) {
+            d = 4.0f;
+        }
+        float a = (l1 * l1 - l2 * l2 + d * d) / (2f * d);
+        float h = (float) Math.sqrt(Math.max(0f, l1 * l1 - a * a));
+        float mx = dx * (a / d);
+        float my = hipY + dy * (a / d);
+        float nx = bendDir >= 0f ? (dy / d) : (-dy / d);
+        float ny = bendDir >= 0f ? (-dx / d) : (dx / d);
+        float kneeX = mx + nx * h;
+        float kneeY = my + ny * h;
         pose(knee, kneeX, kneeY, squash);
-        pose(foot, footX, FEET, squash);
+        pose(foot, footX, footY, squash);
     }
 
     /** Set for one frame when the fighter touches down; consumed by Game. */
@@ -831,6 +1345,20 @@ public final class Fighter {
         return crouch ? CROUCH_HEAD : HEAD;
     }
 
+    private float weaponSpeedScale() {
+        switch (weapon) {
+            case Weapons.FIST:
+            case Weapons.KUNAI:
+            case Weapons.DUAL_SABERS:
+                return 1.04f;
+            case Weapons.HAMMER:
+            case Weapons.BOMB:
+                return 0.93f;
+            default:
+                return 1.0f;
+        }
+    }
+
     private void collide(Maps.Arena arena, float dt) {
         float bottom = y + FEET;
         float head = headExtent();
@@ -838,32 +1366,46 @@ public final class Fighter {
         float left = x - HALF_W;
         float right = x + HALF_W;
 
+        // Pass 1: standard landings on platform tops.
         for (int i = 0; i < arena.platforms.size(); i++) {
-            RectF r = arena.platforms.get(i).r;
+            Maps.Platform pl = arena.platforms.get(i);
+            RectF r = pl.r;
             boolean overlapX = right > r.left + 2 && left < r.right - 2;
-            // Thin ledges are one-way platforms: land from above, but allow a
-            // fighter to jump up through them. Thick ground remains solid.
-            boolean oneWay = r.height() <= 32f;
-
             if (overlapX && vy >= 0 && prevBottom <= r.top + 8 && bottom >= r.top) {
                 y = r.top - FEET;
                 vy = 0;
                 onGround = true;
+                groundStyle = pl.style;
                 prevBottom = y + FEET;
                 bottom = y + FEET;
                 top = y - head;
+            }
+        }
+
+        // Pass 2: if still airborne, check whether hands/shins catch a platform
+        // lip so jumping into or brushing an edge climbs onto it instead of
+        // falling or bouncing into hazards.
+        if (!onGround && tryGrabLedge(arena)) {
+            return;
+        }
+
+        // Pass 3: solid ceilings and deep side walls on non-one-way geometry.
+        for (int i = 0; i < arena.platforms.size(); i++) {
+            RectF r = arena.platforms.get(i).r;
+            boolean oneWay = r.height() <= 32f;
+            if (oneWay) {
                 continue;
             }
-            if (!oneWay && overlapX && vy < 0 && prevTop >= r.bottom - 8 && top <= r.bottom) {
+            boolean overlapX = right > r.left + 2 && left < r.right - 2;
+            if (overlapX && vy < 0 && prevTop >= r.bottom - 8 && top <= r.bottom) {
                 y = r.bottom + head;
                 vy = 40;
                 top = y - head;
                 bottom = y + FEET;
                 continue;
             }
-            // side walls (one-way ledges deliberately have none)
             boolean overlapY = bottom > r.top + 6 && top < r.bottom - 6;
-            if (!oneWay && overlapY) {
+            if (overlapY) {
                 if (x < r.centerX() && right > r.left && x > r.left) {
                     x = r.left - HALF_W;
                     vx = Math.min(0, vx) - 30;
@@ -875,6 +1417,100 @@ public final class Fighter {
         }
     }
 
+    private boolean tryGrabLedge(Maps.Arena arena) {
+        if (dead || down || mantleT > 0f || mantleCooldown > 0f
+                || hurtT > 0.08f || shieldHeld || vy <= -260f || vy >= 1050f) {
+            return false;
+        }
+        float bottom = y + FEET;
+        float left = x - HALF_W;
+        float right = x + HALF_W;
+        for (int i = 0; i < arena.platforms.size(); i++) {
+            Maps.Platform pl = arena.platforms.get(i);
+            RectF r = pl.r;
+            if (r.width() < 48f) {
+                continue;
+            }
+            boolean oneWay = r.height() <= 32f;
+            boolean overlapX = right > r.left + 2f && left < r.right - 2f;
+            // Knee/shin step-up when a jump nearly clears a thin one-way ledge.
+            if (oneWay && overlapX && vy >= -50f && vy <= 260f
+                    && bottom > r.top && bottom <= r.top + 20f
+                    && (Math.abs(moveX) > 0.08f || aimY < -0.20f)) {
+                float tx = Math.max(r.left + HALF_W, Math.min(r.right - HALF_W, x));
+                float ty = r.top - FEET;
+                if (hasHeadroom(arena, tx, ty, pl)) {
+                    startMantle(x, r.top, tx, ty, facing);
+                    groundStyle = pl.style;
+                    return true;
+                }
+            }
+            // Hand/torso catch on the left or right lip of any platform (elevated
+            // ledges as well as thick ground islands above lava/spikes/void).
+            if (r.top < y - HEAD - 12f || r.top > y + FEET - 2f) {
+                continue;
+            }
+            if (x <= r.left + 6f && (x + HALF_W + 13f) >= r.left) {
+                boolean wantsClimb = moveX > 0.08f || aimY < -0.25f
+                        || (vy >= 0f && (x + HALF_W + 5f) >= r.left);
+                if (wantsClimb) {
+                    float tx = Math.min(r.right - HALF_W, r.left + HALF_W + 6f);
+                    float ty = r.top - FEET;
+                    if (hasHeadroom(arena, tx, ty, pl)) {
+                        startMantle(r.left, r.top, tx, ty, 1);
+                        groundStyle = pl.style;
+                        return true;
+                    }
+                }
+            } else if (x >= r.right - 6f && (x - HALF_W - 13f) <= r.right) {
+                boolean wantsClimb = moveX < -0.08f || aimY < -0.25f
+                        || (vy >= 0f && (x - HALF_W - 5f) <= r.right);
+                if (wantsClimb) {
+                    float tx = Math.max(r.left + HALF_W, r.right - HALF_W - 6f);
+                    float ty = r.top - FEET;
+                    if (hasHeadroom(arena, tx, ty, pl)) {
+                        startMantle(r.right, r.top, tx, ty, -1);
+                        groundStyle = pl.style;
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    private boolean hasHeadroom(Maps.Arena arena, float tx, float ty, Maps.Platform target) {
+        if (ty - HEAD < arena.bounds.top) {
+            return false;
+        }
+        for (int i = 0; i < arena.platforms.size(); i++) {
+            Maps.Platform other = arena.platforms.get(i);
+            if (other == target || other.r.height() <= 32f) {
+                continue;
+            }
+            RectF r = other.r;
+            if (tx + HALF_W - 2f > r.left && tx - HALF_W + 2f < r.right
+                    && ty + FEET - 2f > r.top && ty - HEAD + 2f < r.bottom) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private void startMantle(float edgeX, float edgeY, float targetX, float targetY, int dir) {
+        mantleT = MANTLE_DUR;
+        mantleStartX = x;
+        mantleStartY = y;
+        mantleEdgeX = edgeX;
+        mantleEdgeY = edgeY;
+        mantleTargetX = targetX;
+        mantleTargetY = targetY;
+        facing = dir >= 0 ? 1 : -1;
+        vx = 0f;
+        vy = 0f;
+        ledgeClimbed = true;
+    }
+
     public void reset(float nx, float ny) {
         x = nx;
         y = ny;
@@ -883,7 +1519,13 @@ public final class Fighter {
         health = maxHealth;
         shield = maxShield;
         shieldDelay = 0f;
+        shieldHitT = 0f;
+        passiveBlockCd = 0f;
         shieldBroken = false;
+        mantleT = 0f;
+        mantleCooldown = 0f;
+        ledgeClimbed = false;
+        groundStyle = 0;
         dead = false;
         deadT = 0;
         body = null;
@@ -904,6 +1546,15 @@ public final class Fighter {
         cooldown = 0;
         abilityT = 0f;
         weaponAngle = facing >= 0 ? 0f : (float) Math.PI;
+        offHandWeaponAngle = weaponAngle - (facing >= 0 ? 0.5f : -0.5f);
+        whipOffset = 0f;
+        whipVel = 0f;
+        bladeAngVel = 0f;
+        whipSlashT = 0f;
+        whipHitCd = 0f;
+        hasPrevBaseAim = false;
+        prevRenderedAngle = weaponAngle;
+        trailCount = 0;
         prevWeaponPoseValid = false;
         hurtT = 0;
         impulseT = 0f;
@@ -924,6 +1575,8 @@ public final class Fighter {
         attackQueued = false;
         shieldHeld = false;
         landed = false;
+        landSquashT = 0f;
+        scarfInit = false;
         coyote = 0f;
         walkPhase = 0f;
         swingBoost = 0f;
@@ -946,19 +1599,23 @@ public final class Fighter {
     /** Draw the shared clean stickman model from either live or pose joints. */
     private void drawBody(Painter g) {
         int bodyColor = flashT > 0f ? 0xFFFFFFFF : color;
-        boolean ghost = spawnT > 0f && ((int) (spawnT * 20f) % 2 == 0);
+        boolean ghost = (spawnT > 0f && ((int) (spawnT * 20f) % 2 == 0))
+                || (iframes > 0f && ((int) (iframes * 20f) % 2 == 0));
         int outline = outlineColor(bodyColor);
+        float op = ghost ? (120f / 255f) : 1f;
         if (ghost) {
             g.alpha(120);
         }
-        drawSkeleton(g, body.x, body.y, bodyColor, outline);
+        drawSkeletonBase(g, body.x, body.y, bodyColor, outline);
+        g.reset();
+        drawSlashTrail(g, op);
+        drawOffHandWeapon(g, body.x[Ragdoll.HAND_L], body.y[Ragdoll.HAND_L], op);
+        drawWeapon(g, body.x[Ragdoll.HAND_R], body.y[Ragdoll.HAND_R],
+                body.x[Ragdoll.HAND_L], body.y[Ragdoll.HAND_L], op);
         if (ghost) {
             g.alpha(120);
         }
-        drawWeapon(g, body.x[Ragdoll.HAND_R], body.y[Ragdoll.HAND_R]);
-        if (ghost) {
-            g.alpha(120);
-        }
+        drawForegroundGrip(g, body.x, body.y, bodyColor, outline);
         if (shieldOn && shield > 0f) {
             drawShield(g, (body.x[Ragdoll.CHEST] + body.x[Ragdoll.HIPS]) * 0.5f,
                     (body.y[Ragdoll.CHEST] + body.y[Ragdoll.HIPS]) * 0.5f);
@@ -971,19 +1628,23 @@ public final class Fighter {
     private void drawLocal(Painter g) {
         poseNow();
         int bodyColor = flashT > 0f ? 0xFFFFFFFF : color;
-        boolean ghost = spawnT > 0f && ((int) (spawnT * 20f) % 2 == 0);
+        boolean ghost = (spawnT > 0f && ((int) (spawnT * 20f) % 2 == 0))
+                || (iframes > 0f && ((int) (iframes * 20f) % 2 == 0));
         int outline = outlineColor(bodyColor);
+        float op = ghost ? (120f / 255f) : 1f;
         if (ghost) {
             g.alpha(120);
         }
-        drawSkeleton(g, poseX, poseY, bodyColor, outline);
+        drawSkeletonBase(g, poseX, poseY, bodyColor, outline);
+        g.reset();
+        drawSlashTrail(g, op);
+        drawOffHandWeapon(g, poseX[Ragdoll.HAND_L], poseY[Ragdoll.HAND_L], op);
+        drawWeapon(g, poseX[Ragdoll.HAND_R], poseY[Ragdoll.HAND_R],
+                poseX[Ragdoll.HAND_L], poseY[Ragdoll.HAND_L], op);
         if (ghost) {
             g.alpha(120);
         }
-        drawWeapon(g, poseX[Ragdoll.HAND_R], poseY[Ragdoll.HAND_R]);
-        if (ghost) {
-            g.alpha(120);
-        }
+        drawForegroundGrip(g, poseX, poseY, bodyColor, outline);
         if (shieldOn && shield > 0f) {
             drawShield(g, (poseX[Ragdoll.CHEST] + poseX[Ragdoll.HIPS]) * 0.5f,
                     (poseY[Ragdoll.CHEST] + poseY[Ragdoll.HIPS]) * 0.5f);
@@ -992,35 +1653,128 @@ public final class Fighter {
         drawHealthBar(g, poseX[Ragdoll.HEAD], poseY[Ragdoll.HEAD]);
     }
 
-    private void drawSkeleton(Painter g, float[] jx, float[] jy, int bodyColor, int outline) {
-        bone(g, jx[Ragdoll.HIPS], jy[Ragdoll.HIPS],
-                jx[Ragdoll.KNEE_L], jy[Ragdoll.KNEE_L], 3.2f, bodyColor, outline);
-        bone(g, jx[Ragdoll.KNEE_L], jy[Ragdoll.KNEE_L],
-                jx[Ragdoll.FOOT_L], jy[Ragdoll.FOOT_L], 2.8f, bodyColor, outline);
-        bone(g, jx[Ragdoll.HIPS], jy[Ragdoll.HIPS],
-                jx[Ragdoll.KNEE_R], jy[Ragdoll.KNEE_R], 3.2f, bodyColor, outline);
-        bone(g, jx[Ragdoll.KNEE_R], jy[Ragdoll.KNEE_R],
-                jx[Ragdoll.FOOT_R], jy[Ragdoll.FOOT_R], 2.8f, bodyColor, outline);
+    private void drawSkeletonBase(Painter g, float[] jx, float[] jy, int bodyColor, int outline) {
+        if (!scarfInit) {
+            stepScarf(1f / 60f);
+        }
+        drawScarf(g, outline);
 
-        // A single stick-like spine and open joints keep the figure lightweight.
-        bone(g, jx[Ragdoll.HEAD], jy[Ragdoll.HEAD],
-                jx[Ragdoll.CHEST], jy[Ragdoll.CHEST], 3.4f, bodyColor, outline);
-        bone(g, jx[Ragdoll.CHEST], jy[Ragdoll.CHEST],
-                jx[Ragdoll.HIPS], jy[Ragdoll.HIPS], 3.4f, bodyColor, outline);
-        bone(g, jx[Ragdoll.CHEST], jy[Ragdoll.CHEST],
-                jx[Ragdoll.ELBOW_L], jy[Ragdoll.ELBOW_L], 2.8f, bodyColor, outline);
+        // Athletic legs + directional martial-arts boots.
+        bone(g, jx[Ragdoll.HIPS], jy[Ragdoll.HIPS],
+                jx[Ragdoll.KNEE_L], jy[Ragdoll.KNEE_L], 3.4f, bodyColor, outline);
+        bone(g, jx[Ragdoll.KNEE_L], jy[Ragdoll.KNEE_L],
+                jx[Ragdoll.FOOT_L], jy[Ragdoll.FOOT_L], 2.9f, bodyColor, outline);
+        bone(g, jx[Ragdoll.HIPS], jy[Ragdoll.HIPS],
+                jx[Ragdoll.KNEE_R], jy[Ragdoll.KNEE_R], 3.4f, bodyColor, outline);
+        bone(g, jx[Ragdoll.KNEE_R], jy[Ragdoll.KNEE_R],
+                jx[Ragdoll.FOOT_R], jy[Ragdoll.FOOT_R], 2.9f, bodyColor, outline);
+
+        int sign = facing >= 0 ? 1 : -1;
+        float flx = jx[Ragdoll.FOOT_L];
+        float fly = jy[Ragdoll.FOOT_L];
+        float frx = jx[Ragdoll.FOOT_R];
+        float fry = jy[Ragdoll.FOOT_R];
+        bone(g, flx - sign * 1.4f, fly, flx + sign * 4.4f, fly, 2.7f, bodyColor, outline);
+        bone(g, frx - sign * 1.4f, fry, frx + sign * 4.4f, fry, 2.7f, bodyColor, outline);
+
+        // Tapered V-torso, subtle shoulder breadth, and accented martial-arts belt.
+        float cx = jx[Ragdoll.CHEST];
+        float cy = jy[Ragdoll.CHEST];
+        float hipX = jx[Ragdoll.HIPS];
+        float hipY = jy[Ragdoll.HIPS];
+        float midX = (cx + hipX) * 0.5f;
+        float midY = (cy + hipY) * 0.5f;
+        bone(g, jx[Ragdoll.HEAD], jy[Ragdoll.HEAD], cx, cy, 3.2f, bodyColor, outline);
+        bone(g, cx, cy, midX, midY, 4.3f, bodyColor, outline);
+        bone(g, midX, midY, hipX, hipY, 3.4f, bodyColor, outline);
+        bone(g, cx - 2.4f, cy + 0.5f, cx + 2.4f, cy + 0.5f, 3.2f, bodyColor, outline);
+        g.stroke(hipX - 4.0f, hipY - 0.5f, hipX + 4.0f, hipY - 0.5f, 4.2f, outline);
+        g.stroke(hipX - 3.6f, hipY - 0.5f, hipX + 3.6f, hipY - 0.5f, 2.4f, accent);
+
+        // Off-arm sits behind the weapon shaft; lead arm wraps over in drawForegroundGrip().
+        bone(g, cx, cy,
+                jx[Ragdoll.ELBOW_L], jy[Ragdoll.ELBOW_L], 2.9f, bodyColor, outline);
         bone(g, jx[Ragdoll.ELBOW_L], jy[Ragdoll.ELBOW_L],
                 jx[Ragdoll.HAND_L], jy[Ragdoll.HAND_L], 2.7f, bodyColor, outline);
+
+        boolean fierce = attacking || whipSwinging() || shieldOn;
+        drawCharacterHeadAndGear(g, scratchPath,
+                jx[Ragdoll.HEAD], jy[Ragdoll.HEAD],
+                sign, aimX, aimY,
+                bodyColor, outline, accent, hair,
+                dead || down, hurtT > 0.02f, fierce, 1f);
+    }
+
+    private void drawScarf(Painter g, int outline) {
+        if (!scarfInit) {
+            return;
+        }
+        boolean headRibbon = (hair == 2 || hair == 5 || hair == 7);
+        int nodes = headRibbon ? SCARF_NODES : 4;
+        int ribbonCol = hair == 7 ? Painter.mix(accent, 0xFFFFD166, 0.35f) : accent;
+        int tipCol = Painter.mix(ribbonCol, 0xFFFFFFFF, 0.28f);
+        for (int k = 0; k < nodes - 1; k++) {
+            float w = (headRibbon ? 3.2f : 2.5f) - k * 0.42f;
+            g.stroke(scarfX[k], scarfY[k], scarfX[k + 1], scarfY[k + 1],
+                    w + 1.8f, outline);
+            g.stroke(scarfX[k], scarfY[k], scarfX[k + 1], scarfY[k + 1],
+                    w, k == nodes - 2 ? tipCol : ribbonCol);
+        }
+        if (hair == 2) {
+            // Twin shinobi headband streamer slightly offset above the primary tail.
+            for (int k = 0; k < 3; k++) {
+                float ox0 = scarfX[k];
+                float oy0 = scarfY[k] - k * 1.4f;
+                float ox1 = scarfX[k + 1];
+                float oy1 = scarfY[k + 1] - (k + 1) * 1.6f;
+                g.stroke(ox0, oy0, ox1, oy1, 2.2f - k * 0.3f, ribbonCol);
+            }
+        }
+    }
+
+    private void drawForegroundGrip(Painter g, float[] jx, float[] jy, int bodyColor, int outline) {
         bone(g, jx[Ragdoll.CHEST], jy[Ragdoll.CHEST],
                 jx[Ragdoll.ELBOW_R], jy[Ragdoll.ELBOW_R], 2.8f, bodyColor, outline);
         bone(g, jx[Ragdoll.ELBOW_R], jy[Ragdoll.ELBOW_R],
                 jx[Ragdoll.HAND_R], jy[Ragdoll.HAND_R], 2.7f, bodyColor, outline);
+        float fistR = weapon == Weapons.FIST ? 4.4f : 3.4f;
+        g.circle(jx[Ragdoll.HAND_L], jy[Ragdoll.HAND_L], fistR + 1.2f, outline);
+        g.circle(jx[Ragdoll.HAND_L], jy[Ragdoll.HAND_L], fistR, bodyColor);
+        g.circle(jx[Ragdoll.HAND_R], jy[Ragdoll.HAND_R], fistR + 1.2f, outline);
+        g.circle(jx[Ragdoll.HAND_R], jy[Ragdoll.HAND_R], fistR, bodyColor);
+    }
 
-        float hx = jx[Ragdoll.HEAD];
-        float hy = jy[Ragdoll.HEAD];
-        g.circle(hx, hy, HEAD_RADIUS + 1.6f, outline);
-        g.circle(hx, hy, HEAD_RADIUS, bodyColor);
-        drawHairAt(g, hx, hy);
+    /** Zero-allocation motion-blur slash ribbon drawn behind swung/whipped blades. */
+    private void drawSlashTrail(Painter g, float opacity) {
+        if (trailCount < 2 || weapon == Weapons.FIST
+                || Weapons.DEFS[weapon].type != Weapons.MELEE) {
+            return;
+        }
+        int baseCol = Weapons.DEFS[weapon].color;
+        int outerCol = Painter.mix(baseCol, 0xFFFFFFFF, 0.38f);
+        float speedFactor = Math.min(1f, Math.max(0.35f, Math.abs(bladeAngVel) / 14f));
+        for (int i = 0; i < trailCount - 1; i++) {
+            float fade = (1f - (i / (float) trailCount)) * speedFactor * opacity;
+            int a = (int) (105f * fade);
+            if (a <= 4) {
+                continue;
+            }
+            Path p = scratchPath;
+            p.reset();
+            float midX0 = trailHandX[i] + (trailTipX[i] - trailHandX[i]) * 0.35f;
+            float midY0 = trailHandY[i] + (trailTipY[i] - trailHandY[i]) * 0.35f;
+            float midX1 = trailHandX[i + 1] + (trailTipX[i + 1] - trailHandX[i + 1]) * 0.42f;
+            float midY1 = trailHandY[i + 1] + (trailTipY[i + 1] - trailHandY[i + 1]) * 0.42f;
+            p.moveTo(midX0, midY0);
+            p.lineTo(trailTipX[i], trailTipY[i]);
+            p.lineTo(trailTipX[i + 1], trailTipY[i + 1]);
+            p.lineTo(midX1, midY1);
+            p.close();
+            g.path(p, Painter.withAlpha(outerCol, a));
+            g.stroke(trailTipX[i], trailTipY[i], trailTipX[i + 1], trailTipY[i + 1],
+                    2.6f, Painter.withAlpha(0xFFFFFFFF, Math.min(210, (int) (155f * fade))));
+        }
+        g.reset();
     }
 
     private void bone(Painter g, float x1, float y1, float x2, float y2, float width,
@@ -1030,23 +1784,89 @@ public final class Fighter {
     }
 
     private void drawShield(Painter g, float cx, float cy) {
-        int a = 70 + (int) (50f * (shield / maxShield));
-        g.line.setColor(Painter.withAlpha(0xFF6FE8FF, a));
-        g.line.setStrokeWidth(3f);
-        g.c.drawCircle(cx, cy, 46f, g.line);
-        g.line.setColor(Painter.withAlpha(0xFFAFF6FF, 34));
-        g.line.setStrokeWidth(11f);
-        g.c.drawCircle(cx, cy, 46f, g.line);
+        float pct = Math.max(0f, Math.min(1f, shield / maxShield));
+        float flare = shieldHitT > 0f ? Math.min(1f, shieldHitT / 0.24f) : 0f;
+        float pulse = 0.5f + 0.5f * (float) Math.sin(anim * (pct <= 0.25f ? 16f : 7f));
+        int baseCol = pct > 0.42f ? 0xFF39ECFF
+                : (pct > 0.20f ? 0xFFFFC857 : 0xFFFF5277);
+        int rimCol = flare > 0.05f ? Painter.mix(baseCol, 0xFFFFFFFF, flare * 0.7f) : baseCol;
+
+        // 1. Translucent force-field dome fill + bright inner core so the shield
+        //    is immediately unmistakable against both dark and bright arenas.
+        int fillAlpha = (int) (46f + 22f * pct + 72f * flare + 10f * pulse);
+        g.circle(cx, cy, 47f, Painter.withAlpha(baseCol, Math.min(165, fillAlpha)));
+        g.circle(cx, cy, 34f, Painter.withAlpha(0xFFE6FFFF, (int) (18f + 44f * flare)));
+
+        // 2. Soft outer plasma bloom + crisp high-contrast primary rim.
+        g.line.setColor(Painter.withAlpha(rimCol, (int) (78f + 75f * flare + 18f * pulse)));
+        g.line.setStrokeWidth(12f);
+        g.c.drawCircle(cx, cy, 47f, g.line);
+
+        g.line.setColor(Painter.withAlpha(0xFF0A1624, 150));
+        g.line.setStrokeWidth(5.6f);
+        g.c.drawCircle(cx, cy, 47f, g.line);
+
+        g.line.setColor(Painter.withAlpha(rimCol, (int) (210f + 40f * flare)));
+        g.line.setStrokeWidth(3.4f);
+        g.c.drawCircle(cx, cy, 47f, g.line);
+
+        // 3. Directional reinforced front aegis barrier oriented toward aim/facing.
+        float dirAngle = (Math.abs(aimX) > 0.18f || Math.abs(aimY) > 0.85f)
+                ? (float) Math.atan2(aimY * 0.35f, Math.abs(aimX) < 0.15f ? facing : aimX)
+                : (facing >= 0 ? 0f : (float) Math.PI);
+        float halfSpan = 1.08f; // ~124 degree reinforced front guard arc
+        int segs = 8;
+        int frontCol = Painter.withAlpha(0xFFEBFFFF, (int) (220f + 35f * flare));
+        int innerArcCol = Painter.withAlpha(rimCol, 165);
+        float prevAx = 0f, prevAy = 0f, prevIx = 0f, prevIy = 0f;
+        for (int k = 0; k <= segs; k++) {
+            float a = dirAngle - halfSpan + (2f * halfSpan * k) / segs;
+            float cos = (float) Math.cos(a);
+            float sin = (float) Math.sin(a);
+            float ax = cx + cos * 50f;
+            float ay = cy + sin * 50f;
+            float ix = cx + cos * 41f;
+            float iy = cy + sin * 41f;
+            if (k > 0) {
+                g.stroke(prevAx, prevAy, ax, ay, 5.5f + flare * 2.5f, frontCol);
+                g.stroke(prevIx, prevIy, ix, iy, 2.2f, innerArcCol);
+            }
+            prevAx = ax;
+            prevAy = ay;
+            prevIx = ix;
+            prevIy = iy;
+        }
+
+        // 4. Orbiting energy hex-nodes around the perimeter.
+        int nodeCol = Painter.withAlpha(0xFFFFFFFF, 205);
+        for (int n = 0; n < 6; n++) {
+            float na = anim * 2.1f + n * ((float) Math.PI / 3f);
+            float nx = cx + (float) Math.cos(na) * 47f;
+            float ny = cy + (float) Math.sin(na) * 47f;
+            g.circle(nx, ny, 2.7f + flare * 1.3f, nodeCol);
+        }
     }
 
     private void drawHealthBar(Painter g, float hx, float hy) {
+        float gearLift = (hair == 1 || hair == 4 || hair == 5 || hair == 7) ? 7f : 2f;
         if (!dead && health < maxHealth) {
             float w = 44f;
-            float barY = hy - HEAD_RADIUS - 8f;
+            float barY = hy - HEAD_RADIUS - 8f - gearLift;
             g.rrect(hx - w / 2f, barY, w, 5f, 2.5f, 0x88000000);
             g.rrect(hx - w / 2f, barY, w * (health / maxHealth), 5f, 2.5f,
                     health > 50f ? 0xFF7BFF9E
                             : (health > 25f ? 0xFFFFD166 : 0xFFFF5D5D));
+        }
+        if (!dead && (shieldOn || shieldBroken || (shield < maxShield && shieldDelay > 0f))) {
+            float w = 40f;
+            float sBarY = hy - HEAD_RADIUS - (health < maxHealth ? 15f : 8f) - gearLift;
+            float pct = Math.max(0f, Math.min(1f, shield / maxShield));
+            g.rrect(hx - w / 2f, sBarY, w, 4f, 2f, 0xAA08101A);
+            int sCol = shieldBroken ? 0xFFFF5277
+                    : (pct > 0.42f ? 0xFF39ECFF : (pct > 0.20f ? 0xFFFFC857 : 0xFFFF5277));
+            if (pct > 0.01f) {
+                g.rrect(hx - w / 2f, sBarY, w * pct, 4f, 2f, sCol);
+            }
         }
     }
 
@@ -1061,113 +1881,315 @@ public final class Fighter {
         return 0.299f * r + 0.587f * gg + 0.114f * b;
     }
 
-    private void drawHairAt(Painter g, float hx, float hy) {
-        if (hair == 0) {
-            return;
-        }
-        int c = accent;
-        if (hair == 1) {
-            Path p = scratchPath;
-            p.reset();
-            p.moveTo(hx - 8f, hy - 5f);
-            p.lineTo(hx - 5f, hy - HEAD_RADIUS - 5f);
-            p.lineTo(hx, hy - HEAD_RADIUS - 1f);
-            p.lineTo(hx + 4f, hy - HEAD_RADIUS - 6f);
-            p.lineTo(hx + 8f, hy - 5f);
-            p.close();
-            g.path(p, c);
-        } else if (hair == 2) {
-            g.stroke(hx - 8f, hy - 5f, hx + 8f, hy - 5f, 3.2f, c);
+    public static void drawCharacterHeadAndGear(
+            Painter g, Path scratch,
+            float hx, float hy, int facing, float aimX, float aimY,
+            int bodyColor, int outline, int accent, int hair,
+            boolean ko, boolean hurt, boolean fierce, float alpha) {
+        int sign = facing >= 0 ? 1 : -1;
+        float r = HEAD_RADIUS;
+        int rimHi = fadeColor(0x40FFFFFF, alpha);
+        int eyeInk = luminance(bodyColor) > 0.36f
+                ? fadeColor(0xFF10141C, alpha) : fadeColor(0xFFF3F6FF, alpha);
+        int eyeSpark = fadeColor(0xFFFFFFFF, alpha);
+        int acc = fadeColor(accent, alpha);
+        int accHi = fadeColor(Painter.mix(accent, 0xFFFFFFFF, 0.36f), alpha);
+        int darkEdge = fadeColor(0xFF11141B, alpha);
+
+        // 1. Head sphere + subtle 2.5D top-front specular highlight.
+        g.circle(hx, hy, r + 1.6f, outline);
+        g.circle(hx, hy, r, bodyColor);
+        g.circle(hx + sign * 2.1f, hy - 2.6f, r * 0.46f, rimHi);
+
+        // 2. Expressive face: gaze-tracking battle eyes, hurt wince, KO X-eyes, or cyber visor.
+        float gx = Math.max(-1f, Math.min(1f, aimX)) * 1.1f;
+        float gy = Math.max(-1f, Math.min(1f, aimY)) * 0.9f;
+        float exLead = hx + sign * 4.2f + gx * 0.7f;
+        float exRear = hx + sign * 0.8f + gx * 0.7f;
+        float ey = hy - 0.5f + gy;
+        if (hair == 6) {
+            // Sleek wrap-around futuristic cyber visor across the eyes.
+            float vxL = Math.min(hx - sign * 3.0f, hx + sign * 8.2f);
+            g.rrect(vxL - 1.5f, hy - 3.2f, 11.8f, 4.8f, 2.2f, darkEdge);
+            g.rrect(vxL - 0.6f, hy - 2.4f, 10.2f, 3.2f, 1.5f, acc);
+            g.stroke(vxL + 0.8f, hy - 1.3f, vxL + 8.4f, hy - 1.3f, 1.2f, eyeSpark);
+            // Side tech ear-fin
+            g.circle(hx - sign * 3.2f, hy - 0.8f, 2.2f, darkEdge);
+            g.circle(hx - sign * 3.2f, hy - 0.8f, 1.3f, accHi);
+        } else if (ko) {
+            g.stroke(exRear - 1.4f, ey - 1.4f, exRear + 1.4f, ey + 1.4f, 1.5f, eyeInk);
+            g.stroke(exRear - 1.4f, ey + 1.4f, exRear + 1.4f, ey - 1.4f, 1.5f, eyeInk);
+            g.stroke(exLead - 1.4f, ey - 1.4f, exLead + 1.4f, ey + 1.4f, 1.5f, eyeInk);
+            g.stroke(exLead - 1.4f, ey + 1.4f, exLead + 1.4f, ey - 1.4f, 1.5f, eyeInk);
+        } else if (hurt) {
+            g.stroke(exRear - sign * 1.4f, ey - 1.3f, exRear + sign * 1.2f, ey, 1.5f, eyeInk);
+            g.stroke(exRear - sign * 1.4f, ey + 1.3f, exRear + sign * 1.2f, ey, 1.5f, eyeInk);
+            g.stroke(exLead + sign * 1.4f, ey - 1.3f, exLead - sign * 1.2f, ey, 1.5f, eyeInk);
+            g.stroke(exLead + sign * 1.4f, ey + 1.3f, exLead - sign * 1.2f, ey, 1.5f, eyeInk);
         } else {
-            g.rrect(hx - 8f, hy - HEAD_RADIUS - 2f, 16f, 5f, 2f, c);
+            g.circle(exRear, ey, 1.35f, eyeInk);
+            g.circle(exLead, ey, 1.45f, eyeInk);
+            g.circle(exLead + sign * 0.35f, ey - 0.35f, 0.55f, eyeSpark);
+            if (fierce) {
+                g.stroke(exRear - sign * 1.5f, ey - 2.6f, exLead + sign * 1.2f, ey - 1.8f,
+                        1.5f, eyeInk);
+            }
+        }
+
+        // 3. Eight distinct fighter headgear / hair silhouettes.
+        switch (hair) {
+            case 0:
+                // Classic martial artist: clean crown (paired with belt sash).
+                break;
+            case 1: {
+                // Bold swept anime spikes oriented dynamically with facing.
+                Path p = scratch;
+                p.reset();
+                p.moveTo(hx - sign * 8.6f, hy - 3.0f);
+                p.lineTo(hx - sign * 11.2f, hy - r - 2.2f);
+                p.lineTo(hx - sign * 5.2f, hy - r - 0.8f);
+                p.lineTo(hx - sign * 6.5f, hy - r - 7.8f);
+                p.lineTo(hx - sign * 0.8f, hy - r - 2.4f);
+                p.lineTo(hx + sign * 1.8f, hy - r - 8.6f);
+                p.lineTo(hx + sign * 4.4f, hy - r - 2.2f);
+                p.lineTo(hx + sign * 8.8f, hy - r - 5.6f);
+                p.lineTo(hx + sign * 7.8f, hy - 3.6f);
+                p.close();
+                g.path(p, acc);
+                g.stroke(hx - sign * 5.8f, hy - r - 6.4f, hx - sign * 1.6f, hy - r - 2.2f,
+                        1.5f, accHi);
+                g.stroke(hx + sign * 1.5f, hy - r - 7.4f, hx + sign * 3.8f, hy - r - 2.6f,
+                        1.5f, accHi);
+                break;
+            }
+            case 2: {
+                // Shinobi headband + polished metal forehead plate.
+                g.stroke(hx - 8.4f, hy - 4.4f, hx + 8.4f, hy - 4.4f, 4.6f, darkEdge);
+                g.stroke(hx - 8.0f, hy - 4.4f, hx + 8.0f, hy - 4.4f, 3.0f, acc);
+                float plateX = hx + sign * 1.2f;
+                g.rrect(plateX - 2.2f, hy - 6.2f, 6.2f, 3.5f, 1.0f,
+                        fadeColor(0xFFDCE4F2, alpha));
+                g.circle(plateX + 0.9f, hy - 4.4f, 0.8f, darkEdge);
+                break;
+            }
+            case 3: {
+                // Street-brawler cap dome + forward curved visor bill.
+                Path cap = scratch;
+                cap.reset();
+                cap.moveTo(hx - 8.8f, hy - 3.2f);
+                cap.lineTo(hx - 7.4f, hy - r - 2.6f);
+                cap.lineTo(hx + 7.4f, hy - r - 2.6f);
+                cap.lineTo(hx + 8.8f, hy - 3.2f);
+                cap.close();
+                g.path(cap, acc);
+                g.stroke(hx - sign * 8.4f, hy - 3.2f, hx + sign * 13.5f, hy - 2.6f,
+                        3.4f, darkEdge);
+                g.stroke(hx - sign * 7.8f, hy - 3.4f, hx + sign * 12.8f, hy - 2.8f,
+                        2.1f, accHi);
+                g.circle(hx, hy - r - 2.8f, 1.4f, accHi);
+                break;
+            }
+            case 4: {
+                // Wide-brimmed Samurai / Ronin Kasa bamboo hat.
+                Path hat = scratch;
+                hat.reset();
+                hat.moveTo(hx - 15.2f, hy - 2.8f);
+                hat.lineTo(hx, hy - r - 6.8f);
+                hat.lineTo(hx + 15.2f, hy - 2.8f);
+                hat.close();
+                g.path(hat, fadeColor(0xFFD8B878, alpha));
+                g.stroke(hx - 15.2f, hy - 2.8f, hx + 15.2f, hy - 2.8f, 2.6f, darkEdge);
+                g.stroke(hx - 6.8f, hy - 6.4f, hx + 6.8f, hy - 6.4f, 2.2f, acc);
+                g.stroke(hx, hy - r - 6.8f, hx - 9.0f, hy - 3.2f, 1.2f,
+                        fadeColor(0xFFF3DFA8, alpha));
+                break;
+            }
+            case 5: {
+                // Crested Gladiator / Knight steel helm with cheek guard.
+                int steel = fadeColor(0xFF9BA8BC, alpha);
+                int steelHi = fadeColor(0xFFDCE5F2, alpha);
+                Path crest = scratch;
+                crest.reset();
+                crest.moveTo(hx - sign * 6.5f, hy - r + 0.5f);
+                crest.lineTo(hx - sign * 4.5f, hy - r - 6.5f);
+                crest.lineTo(hx + sign * 5.5f, hy - r - 5.2f);
+                crest.lineTo(hx + sign * 7.2f, hy - r + 0.5f);
+                crest.close();
+                g.path(crest, acc);
+                g.rrect(hx - 9.2f, hy - r - 1.2f, 18.4f, 6.2f, 2.8f, darkEdge);
+                g.rrect(hx - 8.2f, hy - r - 0.4f, 16.4f, 4.6f, 2.2f, steel);
+                g.stroke(hx - 5.5f, hy - r + 0.8f, hx + 5.5f, hy - r + 0.8f, 1.4f, steelHi);
+                // Cheek plate on rear side
+                g.stroke(hx - sign * 5.2f, hy - 3.2f, hx - sign * 3.8f, hy + 4.4f,
+                        3.4f, steel);
+                break;
+            }
+            case 6:
+                // Cyber Visor lens already drawn over the eye band; add sleek crown trim.
+                g.stroke(hx - sign * 6.5f, hy - r + 1.0f, hx + sign * 4.5f, hy - r + 0.6f,
+                        2.4f, acc);
+                break;
+            case 7:
+            default: {
+                // Royal 3-spire Champion Crown in gold + glowing center jewel.
+                int gold = fadeColor(0xFFFFCF48, alpha);
+                int goldEdge = fadeColor(0xFF8A5A10, alpha);
+                Path crown = scratch;
+                crown.reset();
+                crown.moveTo(hx - 7.8f, hy - 4.4f);
+                crown.lineTo(hx - 8.6f, hy - r - 5.2f);
+                crown.lineTo(hx - 3.6f, hy - r - 1.2f);
+                crown.lineTo(hx, hy - r - 7.4f);
+                crown.lineTo(hx + 3.6f, hy - r - 1.2f);
+                crown.lineTo(hx + 8.6f, hy - r - 5.2f);
+                crown.lineTo(hx + 7.8f, hy - 4.4f);
+                crown.close();
+                g.path(crown, gold);
+                g.stroke(hx - 7.8f, hy - 4.6f, hx + 7.8f, hy - 4.6f, 2.4f, goldEdge);
+                g.circle(hx, hy - 6.8f, 1.8f, acc);
+                g.circle(hx, hy - r - 7.4f, 1.3f, eyeSpark);
+                break;
+            }
         }
     }
 
     /** Draws the held weapon while the jointed body is down or dead. */
     public void drawRagdollWeapon(Painter g) {
         if (body != null) {
-            drawWeapon(g, body.x[Ragdoll.HAND_R], body.y[Ragdoll.HAND_R], body.fade);
+            drawOffHandWeapon(g, body.x[Ragdoll.HAND_L], body.y[Ragdoll.HAND_L], body.fade);
+            drawWeapon(g, body.x[Ragdoll.HAND_R], body.y[Ragdoll.HAND_R],
+                    body.x[Ragdoll.HAND_L], body.y[Ragdoll.HAND_L], body.fade);
         }
     }
 
-    private void drawWeapon(Painter g, float hx, float hy) {
-        drawWeapon(g, hx, hy, 1f);
+    private void drawOffHandWeapon(Painter g, float lx, float ly, float opacity) {
+        if (weapon != Weapons.DUAL_SABERS || opacity <= 0f) {
+            return;
+        }
+        Weapons.Def d = Weapons.DEFS[weapon];
+        int rawColor = abilityT <= 0f ? d.color : Painter.mix(d.color, 0xFF4A4A55, 0.55f);
+        int c = fadeColor(Painter.mix(rawColor, 0xFFFFFFFF, 0.18f), opacity);
+        g.c.save();
+        g.c.translate(lx, ly);
+        g.c.rotate((float) Math.toDegrees(offHandWeaponAngle));
+        g.rrect(-8f, -2f, 10f, 4f, 2f, fadeColor(0xFF76552D, opacity));
+        g.rrect(0f, -4.5f, 2.2f, 9f, 1f, fadeColor(0xFFB38A4A, opacity));
+        drawBlade(g, 2f, 44f, 2.6f, c);
+        g.c.restore();
+        g.reset();
     }
 
-    private void drawWeapon(Painter g, float hx, float hy, float opacity) {
+    private void drawWeapon(Painter g, float hx, float hy, float lx, float ly, float opacity) {
         opacity = Math.max(0f, Math.min(1f, opacity));
-        if (opacity <= 0f) {
+        if (opacity <= 0f || weapon == Weapons.FIST) {
             return;
         }
         int w = weapon;
-        if (w == Weapons.FIST) {
-            g.circle(hx, hy, 4.5f, fadeColor(color, opacity));
-            return;
-        }
         Weapons.Def d = Weapons.DEFS[w];
         int rawColor = abilityT <= 0f ? d.color : Painter.mix(d.color, 0xFF4A4A55, 0.55f);
         int c = fadeColor(rawColor, opacity);
+        float wAng = currentWeaponAngle();
         g.c.save();
         g.c.translate(hx, hy);
-        float rot = (float) Math.toDegrees(currentWeaponAngle());
+        float rot = (float) Math.toDegrees(wAng);
         g.c.rotate(rot);
         switch (w) {
             case Weapons.SWORD:
-                g.rrect(-10f, -2f, 12f, 4f, 2f, fadeColor(0xFF76552D, opacity));
-                g.rrect(-1f, -5f, 2.5f, 10f, 1f, fadeColor(0xFFB38A4A, opacity));
-                drawBlade(g, 2f, d.reach - 2f, 3.2f, c);
+                // Two-handed longsword hilt (-12..+2) with pommel & crossguard.
+                g.rrect(-12f, -2f, 14f, 4f, 2f, fadeColor(0xFF76552D, opacity));
+                g.circle(-12.5f, 0f, 2.6f, fadeColor(0xFFB38A4A, opacity));
+                g.rrect(0f, -5.5f, 2.8f, 11f, 1f, fadeColor(0xFFB38A4A, opacity));
+                drawBlade(g, 2.5f, d.reach - 2.5f, 3.3f, c);
+                g.stroke(4f, 0f, d.reach - 6f, 0f, 1f, fadeColor(0x88FFFFFF, opacity));
                 break;
             case Weapons.SPEAR:
-                g.stroke(-8f, 0f, d.reach - 10f, 0f, 3f, fadeColor(0xFF8A6B3A, opacity));
-                drawBlade(g, d.reach - 13f, 13f, 4.5f, c);
+                // Balanced polearm shaft extending behind HAND_R with butt-cap & fore-grip wrap.
+                g.stroke(-20f, 0f, d.reach - 10f, 0f, 3.2f, fadeColor(0xFF8A6B3A, opacity));
+                g.rrect(-23f, -2.2f, 5f, 4.4f, 1.5f, fadeColor(0xFF9EA8B8, opacity));
+                g.rrect(8f, -2.3f, 9f, 4.6f, 1.5f, fadeColor(0xFF5A4024, opacity));
+                drawBlade(g, d.reach - 14f, 14f, 4.6f, c);
                 break;
             case Weapons.DUAL_SABERS:
-                g.rrect(-5f, -2f, 10f, 4f, 2f, fadeColor(0xFF76552D, opacity));
-                drawBlade(g, 3f, 47f, 2.7f, c);
-                g.c.save();
-                g.c.rotate(-42f);
-                drawBlade(g, 1f, 25f, 2.4f, fadeColor(Painter.mix(rawColor, 0xFFFFFFFF, 0.25f), opacity));
-                g.c.restore();
+                // Primary saber in HAND_R (off-hand saber is drawn separately in HAND_L).
+                g.rrect(-8f, -2f, 10f, 4f, 2f, fadeColor(0xFF76552D, opacity));
+                g.rrect(0f, -4.5f, 2.2f, 9f, 1f, fadeColor(0xFFB38A4A, opacity));
+                drawBlade(g, 2.5f, 46f, 2.7f, c);
                 break;
             case Weapons.KUNAI:
-                drawBlade(g, -1f, 25f, 4f, c);
+                g.line.setColor(fadeColor(0xFF9EA8B8, opacity));
+                g.line.setStrokeWidth(1.6f);
+                g.c.drawCircle(-10f, 0f, 2.6f, g.line);
                 g.rrect(-8f, -2f, 9f, 4f, 1.5f, fadeColor(0xFF76552D, opacity));
+                drawBlade(g, 0f, 24f, 4f, c);
                 break;
             case Weapons.HAMMER:
-                g.stroke(-7f, 0f, d.reach - 8f, 0f, 4f, fadeColor(0xFF8A6B3A, opacity));
-                g.rrect(d.reach - 15f, -9f, 17f, 18f, 3f,
-                        fadeColor(Painter.mix(rawColor, 0xFF000000, 0.2f), opacity));
-                g.rrect(d.reach - 13f, -7f, 12f, 14f, 2f, c);
+                // Two-handed warhammer haft with rear counterweight pommel.
+                g.stroke(-15f, 0f, d.reach - 8f, 0f, 4.2f, fadeColor(0xFF8A6B3A, opacity));
+                g.circle(-16f, 0f, 2.8f, fadeColor(0xFF68707E, opacity));
+                g.rrect(5f, -2.5f, 8f, 5f, 1.5f, fadeColor(0xFF5A4024, opacity));
+                g.rrect(d.reach - 15f, -10f, 17f, 20f, 3f,
+                        fadeColor(Painter.mix(rawColor, 0xFF000000, 0.22f), opacity));
+                g.rrect(d.reach - 13f, -8f, 12f, 16f, 2f, c);
                 break;
-            case Weapons.BOW:
-                scratchRect.set(-12f, -18f, 13f, 18f);
-                g.c.drawArc(scratchRect, -74f, 148f, false, arcPaint(c, 2.6f));
-                g.stroke(-5f, 0f, 17f, 0f, 1.4f, fadeColor(0xFFE8E8E8, opacity));
+            case Weapons.BOW: {
+                // Transform HAND_L into weapon-local coordinates so the taut string
+                // connects both bow tips directly to the archer's drawing hand!
+                float dx = lx - hx;
+                float dy = ly - hy;
+                float cos = (float) Math.cos(-wAng);
+                float sin = (float) Math.sin(-wAng);
+                float pullX = Math.max(-22f, Math.min(-4f, dx * cos - dy * sin));
+                float pullY = Math.max(-6f, Math.min(6f, dx * sin + dy * cos));
+                // Curved bow limbs (segmented chord arc for universal Canvas parity)
+                int limbCol = fadeColor(c, opacity);
+                g.stroke(-5f, -18f, 2f, -10f, 2.8f, limbCol);
+                g.stroke(2f, -10f, 4f, 0f, 3.2f, limbCol);
+                g.stroke(4f, 0f, 2f, 10f, 3.2f, limbCol);
+                g.stroke(2f, 10f, -5f, 18f, 2.8f, limbCol);
+                // Elastic bowstring pulled to HAND_L
+                int strCol = fadeColor(0xFFDDE6F0, opacity);
+                g.stroke(-5f, -18f, pullX, pullY, 1.4f, strCol);
+                g.stroke(-5f, 18f, pullX, pullY, 1.4f, strCol);
+                // Nocked arrow when loaded/drawing
+                if (!outOfAmmo() && (!attacking || !firedThisSwing)) {
+                    g.stroke(pullX, pullY, pullX + 26f, 0f, 2.2f, fadeColor(0xFFE8D8B8, opacity));
+                    drawBlade(g, pullX + 24f, 7f, 3.2f, c);
+                }
                 break;
+            }
             case Weapons.WAND:
-                g.stroke(-5f, 0f, 29f, 0f, 3.4f, fadeColor(0xFF8A6B3A, opacity));
-                g.circle(30f, 0f, 5f, c);
-                g.circle(30f, 0f, 2f, fadeColor(Painter.mix(rawColor, 0xFFFFFFFF, 0.65f), opacity));
+                g.stroke(-9f, 0f, 28f, 0f, 3.4f, fadeColor(0xFF8A6B3A, opacity));
+                g.circle(30f, 0f, 5.5f, c);
+                g.circle(30f, 0f, 2.4f, fadeColor(Painter.mix(rawColor, 0xFFFFFFFF, 0.7f), opacity));
                 break;
             case Weapons.BOMB:
-                g.circle(0f, 0f, 6f, fadeColor(0xFF303039, opacity));
-                g.rrect(4f, -5f, 9f, 10f, 2f, c);
-                g.circle(13f, -4f, 2f, fadeColor(0xFFFFE38A, opacity));
+                g.circle(3f, 0f, 6.5f, fadeColor(0xFF303039, opacity));
+                g.rrect(5f, -5f, 8f, 10f, 2f, c);
+                g.stroke(8f, -5f, 13f, -9f, 1.6f, fadeColor(0xFFD8A45A, opacity));
+                g.circle(13.5f, -9.5f, 2.3f, fadeColor(0xFFFFE38A, opacity));
                 break;
             case Weapons.BOOMERANG:
-                g.stroke(-5f, 0f, 20f, 0f, 3.2f, fadeColor(0xFF8A6B3A, opacity));
-                scratchRect.set(12f, -13f, 39f, 13f);
-                g.c.drawArc(scratchRect, -62f, 124f, false, arcPaint(c, 3.2f));
+                g.stroke(-4f, 9f, 8f, 0f, 3.8f, c);
+                g.stroke(8f, 0f, -4f, -9f, 3.8f, c);
+                g.stroke(-2f, 7f, 6f, 0f, 1.4f, fadeColor(0x88FFFFFF, opacity));
                 break;
-            case Weapons.PISTOL:
-                g.rrect(-3f, -4f, 24f, 8f, 2f, fadeColor(0xFF4A4A55, opacity));
-                g.rrect(4f, 2f, 8f, 6f, 1.5f, fadeColor(0xFF2A2A32, opacity));
-                g.rrect(17f, -2f, 8f, 3f, 1f, c);
+            case Weapons.PISTOL: {
+                // Keep grip pointing down and sights on top even when aiming left!
+                if (Math.cos(wAng) < 0.0) {
+                    g.c.scale(1f, -1f);
+                }
+                g.rrect(-4f, 0f, 7f, 9f, 1.8f, fadeColor(0xFF282C36, opacity));
+                g.rrect(-4f, -5.5f, 23f, 6.5f, 2f, fadeColor(0xFF525866, opacity));
+                g.rrect(13f, -4f, 8f, 3f, 1f, c);
+                g.rrect(-2f, -7f, 3f, 2f, 0.8f, fadeColor(0xFFDDE4F0, opacity));
                 break;
+            }
             case Weapons.ENERGY_BLADE:
-                g.rrect(-8f, -3f, 10f, 6f, 2f, fadeColor(0xFF384650, opacity));
-                drawBlade(g, 2f, d.reach - 2f, 4f, c);
-                g.stroke(3f, 0f, d.reach, 0f, 1.1f, fadeColor(0xFFE8FFFF, opacity));
+                // Two-handed emitter hilt + high-energy plasma core.
+                g.rrect(-12f, -2.8f, 14f, 5.6f, 2f, fadeColor(0xFF384650, opacity));
+                g.rrect(0f, -5f, 2.6f, 10f, 1f, fadeColor(0xFF8AA2B4, opacity));
+                drawBlade(g, 2.5f, d.reach - 2.5f, 4.2f, c);
+                g.stroke(3.5f, 0f, d.reach - 1f, 0f, 1.5f, fadeColor(0xFFE8FFFF, opacity));
                 break;
             default:
                 g.circle(0f, 0f, 4f, fadeColor(color, opacity));

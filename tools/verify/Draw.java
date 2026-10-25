@@ -38,12 +38,13 @@ public final class Draw {
     static Game g;
     static Method draw;
     static Object canvas;
-    static int[] marks = new int[3];
+    static int[] marks = new int[4];
 
     static void mark() {
         marks[0] = android.graphics.Path.ALLOCATED;
         marks[1] = android.graphics.RectF.ALLOCATED;
         marks[2] = android.graphics.Paint.ALLOCATED;
+        marks[3] = android.graphics.LinearGradient.ALLOCATED;
     }
 
     /** Runs `frames` of tick+draw and prints what that cost. */
@@ -62,9 +63,10 @@ public final class Draw {
         double paths = (android.graphics.Path.ALLOCATED - marks[0]) / (double) frames;
         double rects = (android.graphics.RectF.ALLOCATED - marks[1]) / (double) frames;
         double paints = (android.graphics.Paint.ALLOCATED - marks[2]) / (double) frames;
-        lastPerFrame = paths + rects + paints;
-        System.out.printf("%-26s Path %6.2f  RectF %6.2f  Paint %6.2f  -> %6.2f objects/frame  (%.3f ms/frame)%n",
-                label, paths, rects, paints, lastPerFrame, (double) ms / frames);
+        double grads = (android.graphics.LinearGradient.ALLOCATED - marks[3]) / (double) frames;
+        lastPerFrame = paths + rects + paints + grads;
+        System.out.printf("%-26s Path %5.2f  RectF %5.2f  Paint %5.2f  Grad %5.2f -> %6.2f objects/frame  (%.3f ms/frame)%n",
+                label, paths, rects, paints, grads, lastPerFrame, (double) ms / frames);
     }
 
     static double lastPerFrame;
@@ -130,14 +132,14 @@ public final class Draw {
         // its own canvas: the shared one belongs to the match game
         Object menuCanvas = canvasCls.getDeclaredConstructor().newInstance();
         for (int i = 0; i < 40; i++) mdraw.invoke(menu, menuCanvas);
-        // A real path through the new menus: QUICK -> buy the sword -> CHOOSE
-        // ARENA -> select an arena -> START. Tapping live hitboxes keeps this
-        // about pooling rather than about where a button happens to sit.
+        // A real path through the new Supreme Duelist lobby: QUICK -> expand P1
+        // weapon drawer -> buy the sword -> ALL MAPS -> select an arena -> START.
         tapButton(menu, menuCanvas, 1, mdraw);           // A_QUICK
         int afterTap = (Integer) invoke(menu, "debugScreen", new Class<?>[] {});
+        tapButton(menu, menuCanvas, 251, mdraw);         // A_TOGGLE_P1_WEAPONS
         tapButton(menu, menuCanvas, 201, mdraw);         // the sword card
         tapButton(menu, menuCanvas, 18, mdraw);          // A_WEAPON_BUY
-        tapButton(menu, menuCanvas, 19, mdraw);          // A_LOADOUT_NEXT
+        tapButton(menu, menuCanvas, 19, mdraw);          // A_LOADOUT_NEXT (ALL MAPS)
         int afterNext = (Integer) invoke(menu, "debugScreen", new Class<?>[] {});
         tapButton(menu, menuCanvas, 100, mdraw);         // first arena card (selects)
         tapButton(menu, menuCanvas, 28, mdraw);          // A_START_MATCH
@@ -146,8 +148,18 @@ public final class Draw {
                 afterTap == 8 && afterNext == 1 && afterArena == 5,
                 "screens " + afterTap + " / " + afterNext + " / " + afterArena);
 
-        check("the match draw path allocates nothing", duelAlloc == 0,
-                String.format("%.2f objects/frame", duelAlloc));
+        // Also benchmark the Supreme Duelist lobby with both drawers expanded: 0 allocations/frame.
+        tapButton(g, canvas, 12, draw);
+        g.backPressed();
+        g.backPressed();
+        tapButton(g, canvas, 1, draw);
+        tapButton(g, canvas, 251, draw);
+        tapButton(g, canvas, 252, draw);
+        measure("lobby, both drawers open", 1000, false);
+        double lobbyAlloc = lastPerFrame;
+
+        check("the match draw path allocates nothing", duelAlloc == 0 && lobbyAlloc == 0,
+                String.format("duel=%.2f lobby=%.2f objects/frame", duelAlloc, lobbyAlloc));
         System.out.println("checks=" + checks + " failures=" + fails);
     }
 }

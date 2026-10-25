@@ -18,6 +18,17 @@ public final class Painter {
     public final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
     public final Paint line = new Paint(Paint.ANTI_ALIAS_FLAG);
     public final Paint text = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private int alphaScale = 255;
+
+    private static final int GRAD_CACHE_SIZE = 24;
+    private final int[] gradKeyX = new int[GRAD_CACHE_SIZE];
+    private final int[] gradKeyY = new int[GRAD_CACHE_SIZE];
+    private final int[] gradKeyH = new int[GRAD_CACHE_SIZE];
+    private final int[] gradKeyTop = new int[GRAD_CACHE_SIZE];
+    private final int[] gradKeyBot = new int[GRAD_CACHE_SIZE];
+    private final LinearGradient[] gradShaders = new LinearGradient[GRAD_CACHE_SIZE];
+    private int gradCount;
+    private int gradNext;
 
     public Painter(Canvas c) {
         this.c = c;
@@ -35,6 +46,14 @@ public final class Painter {
         text.setColor(0xFFFFFFFF);
     }
 
+    private int tint(int color) {
+        if (alphaScale >= 255) {
+            return color;
+        }
+        int a = (((color >>> 24) * alphaScale) + 127) / 255;
+        return (a << 24) | (color & 0x00FFFFFF);
+    }
+
     /**
      * Points this painter at a new frame's canvas and restores exactly the
      * state a freshly constructed Painter would have. Draw used to allocate a
@@ -44,6 +63,7 @@ public final class Painter {
      */
     public void beginFrame(Canvas c) {
         this.c = c;
+        alphaScale = 255;
         p.reset();
         line.reset();
         text.reset();
@@ -56,7 +76,7 @@ public final class Painter {
 
     public void fill(int color) {
         p.setShader(null);
-        p.setColor(color);
+        p.setColor(tint(color));
     }
 
     public void fillShader(Shader s) {
@@ -64,11 +84,13 @@ public final class Painter {
     }
 
     public void alpha(int alpha) {
-        p.setAlpha(alpha);
-        line.setAlpha(alpha);
+        alphaScale = Math.max(0, Math.min(255, alpha));
+        p.setAlpha(alphaScale);
+        line.setAlpha(alphaScale);
     }
 
     public void reset() {
+        alphaScale = 255;
         p.setAlpha(255);
         line.setAlpha(255);
         p.setShader(null);
@@ -76,49 +98,49 @@ public final class Painter {
 
     public void rect(RectF r, int color) {
         p.setShader(null);
-        p.setColor(color);
+        p.setColor(tint(color));
         c.drawRect(r, p);
     }
 
     public void rect(float x, float y, float w, float h, int color) {
         p.setShader(null);
-        p.setColor(color);
+        p.setColor(tint(color));
         c.drawRect(x, y, x + w, y + h, p);
     }
 
     public void rrect(float x, float y, float w, float h, float rad, int color) {
         p.setShader(null);
-        p.setColor(color);
+        p.setColor(tint(color));
         c.drawRoundRect(x, y, x + w, y + h, rad, rad, p);
     }
 
     public void rrectStroke(float x, float y, float w, float h, float rad, float width, int color) {
-        line.setColor(color);
+        line.setColor(tint(color));
         line.setStrokeWidth(width);
         c.drawRoundRect(x, y, x + w, y + h, rad, rad, line);
     }
 
     public void oval(float cx, float cy, float rx, float ry, int color) {
         p.setShader(null);
-        p.setColor(color);
+        p.setColor(tint(color));
         ovalRect.set(cx - rx, cy - ry, cx + rx, cy + ry);
         c.drawOval(ovalRect, p);
     }
 
     public void circle(float x, float y, float r, int color) {
         p.setShader(null);
-        p.setColor(color);
+        p.setColor(tint(color));
         c.drawCircle(x, y, r, p);
     }
 
     public void stroke(float x1, float y1, float x2, float y2, float w, int color) {
-        line.setColor(color);
+        line.setColor(tint(color));
         line.setStrokeWidth(w);
         c.drawLine(x1, y1, x2, y2, line);
     }
 
     public void dot(float x, float y, float r, int color) {
-        line.setColor(color);
+        line.setColor(tint(color));
         line.setStrokeWidth(r * 2);
         line.setStrokeCap(Paint.Cap.ROUND);
         c.drawPoint(x, y, line);
@@ -126,7 +148,7 @@ public final class Painter {
 
     public void path(Path path, int color) {
         p.setShader(null);
-        p.setColor(color);
+        p.setColor(tint(color));
         c.drawPath(path, p);
     }
 
@@ -143,13 +165,13 @@ public final class Painter {
 
     public void text(String s, float x, float y, int color) {
         text.setShader(null);
-        text.setColor(color);
+        text.setColor(tint(color));
         c.drawText(s, x, y, text);
     }
 
     public void textCenter(String s, float cx, float y, int color) {
         text.setShader(null);
-        text.setColor(color);
+        text.setColor(tint(color));
         text.setTextAlign(Paint.Align.CENTER);
         c.drawText(s, cx, y, text);
         text.setTextAlign(Paint.Align.LEFT);
@@ -157,22 +179,47 @@ public final class Painter {
 
     public void textShadowCenter(String s, float cx, float y, int color, float shadow) {
         text.setTextAlign(Paint.Align.CENTER);
-        text.setColor(0x99000000);
+        text.setColor(tint(0x99000000));
         c.drawText(s, cx + shadow, y + shadow, text);
-        text.setColor(color);
+        text.setColor(tint(color));
         c.drawText(s, cx, y, text);
         text.setTextAlign(Paint.Align.LEFT);
     }
 
     public void textShadow(String s, float x, float y, int color, float shadow) {
-        text.setColor(0x99000000);
+        text.setColor(tint(0x99000000));
         c.drawText(s, x + shadow, y + shadow, text);
-        text.setColor(color);
+        text.setColor(tint(color));
         c.drawText(s, x, y, text);
     }
 
     public void gradient(float x, float y, float w, float h, int top, int bottom) {
-        p.setShader(new LinearGradient(x, y, x, y + h, top, bottom, Shader.TileMode.CLAMP));
+        int tc = tint(top);
+        int bc = tint(bottom);
+        int kx = Math.round(x * 4f);
+        int ky = Math.round(y * 4f);
+        int kh = Math.round(h * 4f);
+        LinearGradient shader = null;
+        for (int i = 0; i < gradCount; i++) {
+            if (gradKeyX[i] == kx && gradKeyY[i] == ky && gradKeyH[i] == kh
+                    && gradKeyTop[i] == tc && gradKeyBot[i] == bc) {
+                shader = gradShaders[i];
+                break;
+            }
+        }
+        if (shader == null) {
+            shader = new LinearGradient(x, y, x, y + h, tc, bc, Shader.TileMode.CLAMP);
+            int slot = gradCount < GRAD_CACHE_SIZE ? gradCount++ : gradNext;
+            gradNext = (slot + 1) % GRAD_CACHE_SIZE;
+            gradKeyX[slot] = kx;
+            gradKeyY[slot] = ky;
+            gradKeyH[slot] = kh;
+            gradKeyTop[slot] = tc;
+            gradKeyBot[slot] = bc;
+            gradShaders[slot] = shader;
+        }
+        p.setColor(0xFFFFFFFF);
+        p.setShader(shader);
         c.drawRect(x, y, x + w, y + h, p);
         p.setShader(null);
     }

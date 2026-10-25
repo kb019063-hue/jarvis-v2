@@ -70,7 +70,15 @@ public final class MainActivity extends Activity {
 
     private void initTts() {
         try {
-            tts = new TextToSpeech(this, new TextToSpeech.OnInitListener() {
+            if (tts != null) {
+                try {
+                    tts.shutdown();
+                } catch (Throwable ignored) {
+                }
+                tts = null;
+            }
+            ttsReady = false;
+            tts = new TextToSpeech(getApplicationContext(), new TextToSpeech.OnInitListener() {
                 @Override
                 public void onInit(int status) {
                     if (status == TextToSpeech.SUCCESS && tts != null) {
@@ -172,18 +180,20 @@ public final class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         super.onDestroy();
-        if (tts != null) {
+        if (instance == this) {
+            if (tts != null) {
+                try {
+                    tts.shutdown();
+                } catch (Throwable ignored) {
+                }
+            }
+            tts = null;
+            ttsReady = false;
             try {
-                tts.shutdown();
+                SoundFx.release();
             } catch (Throwable ignored) {
             }
+            instance = null;
         }
-        tts = null;
-        ttsReady = false;
-        try {
-            SoundFx.release();
-        } catch (Throwable ignored) {
-        }
-        instance = null;
     }
 }

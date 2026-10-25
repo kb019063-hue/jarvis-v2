@@ -49,9 +49,15 @@ public class Paint {
 
     public void setAntiAlias(boolean on) { antiAlias = on; }
     public boolean isAntiAlias() { return antiAlias; }
-    public void setColor(int c) { color = c; }
+    public void setColor(int c) {
+        color = c;
+        alpha = (c >>> 24) & 0xFF;
+    }
     public int getColor() { return color; }
-    public void setAlpha(int a) { alpha = a & 0xFF; }
+    public void setAlpha(int a) {
+        alpha = a & 0xFF;
+        color = (alpha << 24) | (color & 0x00FFFFFF);
+    }
     public int getAlpha() { return alpha; }
     public void setStyle(Style s) { style = s; }
     public Style getStyle() { return style; }
@@ -61,6 +67,12 @@ public class Paint {
     public Cap getStrokeCap() { return cap; }
     public void setTextSize(float s) { textSize = s; }
     public float getTextSize() { return textSize; }
+    public float measureText(String text) {
+        if (text == null || text.isEmpty()) {
+            return 0f;
+        }
+        return text.length() * textSize * (bold ? 0.62f : 0.56f);
+    }
     public void setTextAlign(Align a) { align = a; }
     public Align getTextAlign() { return align; }
     public void setShader(Shader s) { shader = s; }
@@ -74,8 +86,7 @@ public class Paint {
      * alpha applied, the way Canvas composites in the real framework.
      */
     public int effectiveColor() {
-        int a = ((color >>> 24) & 0xFF) * alpha / 255;
-        return (a << 24) | (color & 0x00FFFFFF);
+        return (alpha << 24) | (color & 0x00FFFFFF);
     }
 
     public boolean isStroke() { return style == Style.STROKE; }

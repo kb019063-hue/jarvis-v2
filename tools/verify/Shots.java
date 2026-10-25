@@ -105,27 +105,46 @@ public final class Shots {
         Game g = game(pw, ph);
         shot(g, dir, "title");
 
-        // weapon picker, reached the way a player reaches it
+        // Supreme Duelist-style matchup lobby, reached when pressing 1 PLAYER
         tap(g, action("A_QUICK"));
         shot(g, dir, "loadout");
 
-        // select a locked weapon: the BUY button appears
-        int locked = 1;                     // Sword, 120 coins: affordable at 250
+        // Cycle center map preview right to Lava Pit
+        tap(g, action("A_MAP_NEXT"));
+        tap(g, action("A_MAP_NEXT"));
+        shot(g, dir, "loadout-map-cycled");
+
+        // Expand left 1P weapon drawer beside 1P
+        tap(g, action("A_TOGGLE_P1_WEAPONS"));
+        shot(g, dir, "loadout-drawer-open");
+
+        // Select a locked weapon (Sword, 120 coins): BUY button appears in drawer footer
+        int locked = Weapons.SWORD;
         tap(g, action("A_WEAPON_BASE") + locked);
         shot(g, dir, "loadout-locked");
 
-        // buy it and look again
+        // Buy it: unlocks & equips immediately on 1P
         tap(g, action("A_WEAPON_BUY"));
         shot(g, dir, "loadout-bought");
 
-        // an unaffordable card must say so instead of spending nothing silently
-        tap(g, action("A_WEAPON_BASE") + 5);   // Hammer, 700
-        shot(g, dir, "loadout-cannot-afford");
-        tap(g, action("A_WEAPON_BASE") + 1);   // back to the bought sword
+        // Scroll down to bottom of drawer: Energy Blade (1500, most expensive) is last
+        tap(g, action("A_P1_SCROLL_DOWN"));
+        tap(g, action("A_P1_SCROLL_DOWN"));
+        tap(g, action("A_P1_SCROLL_DOWN"));
+        tap(g, action("A_WEAPON_BASE") + Weapons.ENERGY_BLADE);
+        shot(g, dir, "loadout-scrolled-end");
 
-        // on to the arena grid
+        // Close drawer and open the 10-map overview grid
+        tap(g, action("A_TOGGLE_P1_WEAPONS"));
         tap(g, action("A_LOADOUT_NEXT"));
         shot(g, dir, "maps");
+
+        // 2P lobby with both side drawers expanded simultaneously
+        Game twoP = game(pw, ph);
+        tap(twoP, action("A_LOCAL"));
+        tap(twoP, action("A_TOGGLE_P1_WEAPONS"));
+        tap(twoP, action("A_TOGGLE_P2_WEAPONS"));
+        shot(twoP, dir, "loadout-2p-both-drawers");
 
         // a wide window shows the loadout side panel; START begins the match
         Game w = game(pw, ph);
@@ -150,6 +169,175 @@ public final class Shots {
         Game j = game(pw, ph);
         tap(j, action("A_ARSENAL"));
         shot(j, dir, "shop");
+        Game k = game(pw, ph);
+        tap(k, action("A_HOW"));
+        shot(k, dir, "how");
+        Game bl = game(pw, ph);
+        tap(bl, action("A_BOSS"));
+        shot(bl, dir, "boss-loadout");
+        Game cd = game(pw, ph);
+        cd.profile.starter = Weapons.SWORD;
+        call(cd, "debugStartMatch", new Class<?>[] { int.class, int.class }, 0, 0);
+        for (int t = 0; t < 20; t++) cd.tick(1f / 60f);
+        shot(cd, dir, "duel-countdown");
+        Game fb = game(pw, ph);
+        fb.profile.skinColor = 0xFFFFE52E;
+        call(fb, "debugStartMatch", new Class<?>[] { int.class, int.class }, 5, 0);
+        for (int t = 0; t < 20; t++) fb.tick(1f / 60f);
+        shot(fb, dir, "football-yellow-skin");
+
+        // Realism showcase 1: Active high-visibility shield absorbing a Pistol volley on bright Sky Temple
+        Game sh = game(pw, ph);
+        call(sh, "debugStartMatch", new Class<?>[] { int.class, int.class }, 0, 3);
+        call(sh, "debugStartFight", new Class<?>[] {});
+        Fighter shP1 = (Fighter) invoke(sh, "debugFighter", new Class<?>[] { int.class }, 0);
+        Fighter shCpu = (Fighter) invoke(sh, "debugFighter", new Class<?>[] { int.class }, 1);
+        shCpu.cpu = false;
+        float skyFloor = Maps.ALL[3].platforms.get(0).r.top - Fighter.FEET;
+        shP1.reset(950f, skyFloor);
+        shCpu.reset(1230f, skyFloor);
+        shP1.spawnT = shCpu.spawnT = 0f;
+        shCpu.giveWeapon(Weapons.PISTOL);
+        shCpu.facing = -1;
+        float ks = ph / 540f;
+        sh.pointerDown(1, 160f * ks, 360f * ks);
+        sh.pointerMove(1, 160f * ks, 460f * ks);
+        for (int t = 0; t < 4; t++) sh.tick(1f / 60f);
+        Projectile shHit = new Projectile(Weapons.PISTOL, 1, shP1.x + 62f, shP1.y - 6f, -960f, 0f);
+        shHit.damage = Weapons.DEFS[Weapons.PISTOL].damage;
+        call(sh, "debugAddShot", new Class<?>[] { Projectile.class }, shHit);
+        sh.tick(1f / 60f);
+        Projectile shFly = new Projectile(Weapons.PISTOL, 1, shCpu.x - 60f, shCpu.y - 6f, -960f, 0f);
+        shFly.damage = Weapons.DEFS[Weapons.PISTOL].damage;
+        call(sh, "debugAddShot", new Class<?>[] { Projectile.class }, shFly);
+        sh.tick(1f / 60f);
+        shot(sh, dir, "shield-block");
+
+        // Realism showcase 2: Sword slashing & deflecting a Pistol bullet on Neon Alley
+        Game df = game(pw, ph);
+        call(df, "debugStartMatch", new Class<?>[] { int.class, int.class }, 1, 1);
+        call(df, "debugStartFight", new Class<?>[] {});
+        Fighter dfP1 = (Fighter) invoke(df, "debugFighter", new Class<?>[] { int.class }, 0);
+        Fighter dfP2 = (Fighter) invoke(df, "debugFighter", new Class<?>[] { int.class }, 1);
+        float neonFloor = Maps.ALL[1].platforms.get(0).r.top - Fighter.FEET;
+        dfP1.reset(900f, neonFloor);
+        dfP2.reset(1160f, neonFloor);
+        dfP1.spawnT = dfP2.spawnT = 0f;
+        dfP1.giveWeapon(Weapons.SWORD);
+        dfP2.giveWeapon(Weapons.PISTOL);
+        dfP1.cooldown = 0f;
+        dfP1.facing = 1;
+        dfP2.facing = -1;
+        for (int t = 0; t < 2; t++) df.tick(1f / 60f);
+        df.pointerDown(1, 140f * ks, 420f * ks);
+        df.pointerMove(1, 215f * ks, 420f * ks);
+        for (int t = 0; t < 4; t++) df.tick(1f / 60f);
+        Projectile dfBullet = new Projectile(Weapons.PISTOL, 1, dfP1.x + 42f, dfP1.y - 6f, -920f, 0f);
+        dfBullet.damage = Weapons.DEFS[Weapons.PISTOL].damage;
+        call(df, "debugAddShot", new Class<?>[] { Projectile.class }, dfBullet);
+        df.tick(1f / 60f);
+        df.tick(1f / 60f);
+        shot(df, dir, "sword-deflect");
+
+        // Realism showcase 3: Hand-planted ledge grab & vault over Lava Core's molten pit
+        Game lc = game(pw, ph);
+        call(lc, "debugStartMatch", new Class<?>[] { int.class, int.class }, 0, 2);
+        call(lc, "debugStartFight", new Class<?>[] {});
+        Fighter lcP1 = (Fighter) invoke(lc, "debugFighter", new Class<?>[] { int.class }, 0);
+        Fighter lcCpu = (Fighter) invoke(lc, "debugFighter", new Class<?>[] { int.class }, 1);
+        lcCpu.cpu = false;
+        lcP1.reset(92f, 842f);
+        lcCpu.reset(360f, 820f);
+        lcP1.spawnT = lcCpu.spawnT = 0f;
+        lcP1.onGround = false;
+        lcP1.vx = 40f;
+        lcP1.vy = 160f;
+        lc.pointerDown(1, 140f * ks, 430f * ks);
+        lc.pointerMove(1, 210f * ks, 420f * ks);
+        for (int t = 0; t < 4; t++) lc.tick(1f / 60f);
+        shot(lc, dir, "ledge-climb");
+
+        // Realism showcase 4: Downward torso chop deflecting a torso bullet + upright two-handed Pistol
+        Game td = game(pw, ph);
+        call(td, "debugStartMatch", new Class<?>[] { int.class, int.class }, 1, 8);
+        call(td, "debugStartFight", new Class<?>[] {});
+        Fighter tdP1 = (Fighter) invoke(td, "debugFighter", new Class<?>[] { int.class }, 0);
+        Fighter tdP2 = (Fighter) invoke(td, "debugFighter", new Class<?>[] { int.class }, 1);
+        float dojoFloor = Maps.ALL[8].platforms.get(0).r.top - Fighter.FEET;
+        tdP1.reset(820f, dojoFloor);
+        tdP2.reset(1080f, dojoFloor);
+        tdP1.spawnT = tdP2.spawnT = 0f;
+        tdP1.giveWeapon(Weapons.ENERGY_BLADE);
+        tdP2.giveWeapon(Weapons.PISTOL);
+        tdP1.cooldown = 0.60f;
+        tdP1.facing = 1;
+        tdP2.facing = -1;
+        for (int t = 0; t < 2; t++) td.tick(1f / 60f);
+        td.pointerDown(1, 160f * ks, 380f * ks);
+        td.pointerMove(1, 172f * ks, 462f * ks);
+        td.tick(1f / 60f);
+        td.tick(1f / 60f);
+        Projectile torsoShot = new Projectile(Weapons.PISTOL, 1, tdP1.x + 34f, tdP1.y - 3f, -920f, 0f);
+        torsoShot.damage = Weapons.DEFS[Weapons.PISTOL].damage;
+        call(td, "debugAddShot", new Class<?>[] { Projectile.class }, torsoShot);
+        td.tick(1f / 60f);
+        td.tick(1f / 60f);
+        shot(td, dir, "torso-down-deflect");
+
+        // Realism showcase 5: Two-handed Spear grip vs Two-handed drawn Bow & nocked arrow
+        Game gp = game(pw, ph);
+        call(gp, "debugStartMatch", new Class<?>[] { int.class, int.class }, 1, 3);
+        call(gp, "debugStartFight", new Class<?>[] {});
+        Fighter gpP1 = (Fighter) invoke(gp, "debugFighter", new Class<?>[] { int.class }, 0);
+        Fighter gpP2 = (Fighter) invoke(gp, "debugFighter", new Class<?>[] { int.class }, 1);
+        gpP1.reset(940f, skyFloor);
+        gpP2.reset(1180f, skyFloor);
+        gpP1.spawnT = gpP2.spawnT = 0f;
+        gpP1.giveWeapon(Weapons.SPEAR);
+        gpP2.giveWeapon(Weapons.BOW);
+        gpP1.facing = 1;
+        gpP2.facing = -1;
+        gpP2.aimX = -1f;
+        gpP2.aimY = -0.08f;
+        gp.pointerDown(1, 160f * ks, 410f * ks);
+        for (int t = 0; t < 5; t++) {
+            float a = -0.9f + t * 0.25f;
+            gp.pointerMove(1, (160f + (float) Math.cos(a) * 68f) * ks,
+                    (410f + (float) Math.sin(a) * 68f) * ks);
+            gp.tick(1f / 60f);
+        }
+        shot(gp, dir, "grip-spear-vs-bow");
+
+        // Phase 5 showcase 1: Customize screen showing all 8 headgear archetypes & zoomedRonin preview
+        Game cs = game(pw, ph);
+        cs.profile.starter = Weapons.SWORD;
+        tap(cs, action("A_STYLE"));
+        tap(cs, action("A_HAIR_BASE") + 4); // RONIN Kasa
+        for (int t = 0; t < 18; t++) cs.tick(1f / 60f);
+        shot(cs, dir, "customize-archetypes");
+
+        // Phase 5 showcase 2: Dynamic sprinting & airborne martial-arts clash (Ninja vs Overlord Crown)
+        Game cm = game(pw, ph);
+        call(cm, "debugStartMatch", new Class<?>[] { int.class, int.class }, 3, 8); // M_BOSS on Dojo
+        call(cm, "debugStartFight", new Class<?>[] {});
+        call(cm, "spawnBoss", new Class<?>[] { int.class }, 4); // THE OVERLORD (Crown + Energy Blade)
+        Fighter cmP1 = (Fighter) invoke(cm, "debugFighter", new Class<?>[] { int.class }, 0);
+        Fighter cmBoss = (Fighter) invoke(cm, "debugFighter", new Class<?>[] { int.class }, 1);
+        cmP1.reset(800f, dojoFloor);
+        cmBoss.reset(1020f, dojoFloor);
+        cmP1.spawnT = cmBoss.spawnT = 0f;
+        cmP1.hair = 2; // NINJA BAND
+        cmP1.giveWeapon(Weapons.DUAL_SABERS);
+        cmBoss.hair = 7; // ROYAL CROWN
+        cmBoss.accent = 0xFFFFCF48;
+        cmBoss.giveWeapon(Weapons.ENERGY_BLADE);
+        cm.pointerDown(1, 160f * ks, 410f * ks);
+        cm.pointerMove(1, 228f * ks, 396f * ks);
+        for (int t = 0; t < 16; t++) {
+            cm.tick(1f / 60f);
+        }
+        shot(cm, dir, "combat-archetypes-motion");
+
         System.out.println("done");
     }
 }

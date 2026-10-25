@@ -276,4 +276,24 @@ public class FootballRegressionTest {
         ball.update(1f / 60f, both);
         assertTrue("a lone touch must still be a real kick", ball.vx > 400f);
     }
+
+    @Test public void barDownShotInsideGoalMouthBouncesDownIntoGoal() {
+        Football ball = new Football();
+        ball.reset();
+        ball.x = 4f;
+        ball.y = 492.5f;
+        ball.vx = -320f;
+        ball.vy = -180f;
+        Fighter[] both = players();
+        both[0].x = 700f;
+        both[1].x = 900f;
+        int scorer = -1;
+        float maxX = -999f;
+        for (int i = 0; i < 30 && scorer < 0; i++) {
+            scorer = ball.update(1f / 60f, both);
+            maxX = Math.max(maxX, ball.x);
+        }
+        assertEquals("bar-down shot inside left goal should score for P2", 1, scorer);
+        assertTrue("ball inside goal mouth must not teleport out to RADIUS", maxX < 10f);
+    }
 }

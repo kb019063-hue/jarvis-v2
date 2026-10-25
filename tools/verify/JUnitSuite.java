@@ -1,0 +1,57 @@
+import java.io.File;
+import java.lang.reflect.*;
+
+/**
+ * Executes every @Test method in the Robolectric/JUnit suites
+ * (FootballRegressionTest, PlayabilityTest, SmokeTest) directly against the
+ * headless stubs so offline builds run all unit assertions, not just javac.
+ */
+public final class JUnitSuite {
+    private static final String[] SUITES = {
+            "com.arena.duelist.FootballRegressionTest",
+            "com.arena.duelist.PlayabilityTest",
+            "com.arena.duelist.SmokeTest",
+    };
+
+    private static void deleteTree(File f) {
+        if (f == null || !f.exists()) return;
+        if (f.isDirectory()) {
+            File[] kids = f.listFiles();
+            if (kids != null) {
+                for (File k : kids) deleteTree(k);
+            }
+        }
+        f.delete();
+    }
+
+    @SuppressWarnings("unchecked")
+    public static void main(String[] args) throws Exception {
+        Class<? extends java.lang.annotation.Annotation> testAnn =
+                (Class<? extends java.lang.annotation.Annotation>) Class.forName("org.junit.Test");
+        boolean hadBuildDir = new File("build").exists();
+        int checks = 0, fails = 0;
+        try {
+            for (String cn : SUITES) {
+                Class<?> cls = Class.forName(cn);
+                for (Method m : cls.getDeclaredMethods()) {
+                    if (!m.isAnnotationPresent(testAnn)) continue;
+                    checks++;
+                    new android.content.Context().getSharedPreferences("duelist", 0).edit().clear().apply();
+                    m.setAccessible(true);
+                    Object inst = cls.getDeclaredConstructor().newInstance();
+                    try {
+                        m.invoke(inst);
+                    } catch (InvocationTargetException e) {
+                        fails++;
+                        System.out.println("FAIL " + cn + "." + m.getName() + "  [" + e.getCause() + "]");
+                    }
+                }
+            }
+        } finally {
+            if (!hadBuildDir) {
+                deleteTree(new File("build"));
+            }
+        }
+        System.out.println("checks=" + checks + " failures=" + fails);
+    }
+}

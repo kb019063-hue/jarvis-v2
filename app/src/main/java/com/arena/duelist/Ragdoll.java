@@ -82,8 +82,8 @@ public final class Ragdoll {
         setPoint(HIPS, cx, cy + 6f);
         setPoint(CHEST, cx, cy - 13f);
         setPoint(HEAD, cx, cy - 20f - Fighter.HEAD_RADIUS + 4f);
-        setPoint(ELBOW_L, cx - f * 5.5f, cy - 4.75f);
-        setPoint(HAND_L, cx - f * 10f, cy + 2f);
+        setPoint(ELBOW_L, cx - f * 10f, cy - 8.5f);
+        setPoint(HAND_L, cx - f * 18f, cy - 4f);
         setPoint(ELBOW_R, cx + f * 10f, cy - 8.5f);
         setPoint(HAND_R, cx + f * 18f, cy - 4f);
         setPoint(KNEE_L, cx + 7.4f, cy + 18.5f);
@@ -288,11 +288,22 @@ public final class Ragdoll {
                         || y[i] < q.top - r || y[i] > q.bottom + r) {
                     continue;
                 }
+                // Thin ledges (height <= 32) are one-way platforms: land from
+                // above, never bonk from below or eject sideways mid-jump.
+                boolean oneWay = q.height() <= 32f;
                 // "resting on the surface" beats the previous-position test: a
                 // foot that sinks a pixel below the top would otherwise be
                 // ejected sideways to the platform edge and teleport metres away
                 boolean nearTop = y[i] <= q.top + 3f;
                 boolean fromAbove = py[i] + r <= q.top + 6f || nearTop;
+                if (oneWay) {
+                    if (fromAbove && y[i] >= py[i] - 0.5f) {
+                        y[i] = q.top - r;
+                        py[i] = y[i];                                  // no bounce
+                        px[i] = x[i] - (x[i] - px[i]) * 0.55f;         // ground friction
+                    }
+                    continue;
+                }
                 boolean fromBelow = py[i] - r >= q.bottom - 2f;
                 if (fromAbove) {
                     y[i] = q.top - r;
@@ -365,34 +376,17 @@ public final class Ragdoll {
             g.stroke(x[i], y[i], x[j], y[j], 5.2f, outline);
             g.stroke(x[i], y[i], x[j], y[j], 3.2f, body);
         }
-        float hx = x[HEAD];
-        float hy = y[HEAD];
-        g.circle(hx, hy, Fighter.HEAD_RADIUS + 1.6f, outline);
-        g.circle(hx, hy, Fighter.HEAD_RADIUS, body);
-        drawHair(g, hx, hy, a);
-    }
-
-    private void drawHair(Painter g, float hx, float hy, float alpha) {
-        if (hair == 0) {
-            return;
-        }
-        int c = Painter.withAlpha(accent, (int) (255f * alpha));
-        float r = Fighter.HEAD_RADIUS;
-        if (hair == 1) {
-            Path p = hairPath;
-            p.reset();
-            p.moveTo(hx - 9f, hy - r + 2f);
-            p.lineTo(hx - 4f, hy - r - 7f);
-            p.lineTo(hx + 1f, hy - r - 1f);
-            p.lineTo(hx + 6f, hy - r - 7f);
-            p.lineTo(hx + 9f, hy - r + 2f);
-            p.close();
-            g.path(p, c);
-        } else if (hair == 2) {
-            g.stroke(hx - 9f, hy - r + 1f, hx + 9f, hy - r + 1f, 3f, c);
-        } else {
-            g.rrect(hx - 9f, hy - r - 4f, 18f, 5f, 2f, c);
-        }
+        g.stroke(x[HIPS] - 3.6f, y[HIPS], x[HIPS] + 3.6f, y[HIPS], 2.4f,
+                Painter.withAlpha(accent, (int) (255f * a)));
+        g.circle(x[HAND_L], y[HAND_L], 3.5f, outline);
+        g.circle(x[HAND_L], y[HAND_L], 2.3f, body);
+        g.circle(x[HAND_R], y[HAND_R], 3.5f, outline);
+        g.circle(x[HAND_R], y[HAND_R], 2.3f, body);
+        Fighter.drawCharacterHeadAndGear(
+                g, hairPath,
+                x[HEAD], y[HEAD], facing, facing, 0f,
+                body, outline, accent, hair,
+                true, false, false, a);
     }
 
     private static float luminance(int c) {

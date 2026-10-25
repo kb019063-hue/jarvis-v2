@@ -288,19 +288,32 @@ public class SmokeTest {
         for (String mode : modes) {
             boot();
             assertTrue("the title offers " + mode, tapAction(mode));
-            assertEquals(mode + " must open the weapon picker", 8, game.debugScreen());
-            // every weapon is listed, owned or not, which is how the shop works
+            assertEquals(mode + " must open the matchup lobby", 8, game.debugScreen());
             game.draw(canvas);
-            int cards = 0;
-            for (int i = 0; i < Weapons.COUNT; i++) {
-                if (game.debugBtnCenter(200 + i) != null) {
-                    cards++;
+            assertNotNull("left/right map arrows are shown", game.debugBtnCenter(action("A_MAP_NEXT")));
+            assertNotNull("direct FIGHT button is shown", game.debugBtnCenter(action("A_START_MATCH")));
+            assertTrue(mode + " expands P1 side weapon drawer", tapAction("A_TOGGLE_P1_WEAPONS"));
+            assertTrue("drawer never covers the whole screen", game.debugP1DrawerWidth() < 300f);
+
+            boolean[] seen = new boolean[Weapons.COUNT];
+            for (int s = 0; s < 5; s++) {
+                game.draw(canvas);
+                for (int i = 0; i < Weapons.COUNT; i++) {
+                    if (game.debugBtnCenter(200 + i) != null) {
+                        seen[i] = true;
+                    }
                 }
+                tapAction("A_P1_SCROLL_DOWN");
             }
-            assertEquals(mode + " must list the whole arsenal", Weapons.COUNT, cards);
-            // and the way out leads to the arenas
+            int cards = 0;
+            for (boolean b : seen) if (b) cards++;
+            assertEquals(mode + " scrollable drawer must expose the whole arsenal", Weapons.COUNT, cards);
+            assertNotNull("Energy Blade (1500) sits at the bottom of the drawer",
+                    game.debugBtnCenter(200 + Weapons.ENERGY_BLADE));
+
+            assertTrue("collapse P1 weapon drawer", tapAction("A_TOGGLE_P1_WEAPONS"));
             assertTrue(tapAction("A_LOADOUT_NEXT"));
-            assertEquals(mode + " must go on to the arena picker", 1, game.debugScreen());
+            assertEquals(mode + " can also open the arena grid", 1, game.debugScreen());
         }
         // football skips the picker: its fighters always use fists
         boot();
@@ -312,19 +325,24 @@ public class SmokeTest {
     public void weaponPickerBuysTheCarriedWeapon() {
         boot();
         tapAction("A_QUICK");
+        assertTrue(tapAction("A_TOGGLE_P1_WEAPONS"));
         int coins = game.profile.coins;
 
-        // the sword is locked and costs 120: select it, then buy from the strip
+        // the sword is locked and costs 120: select it, then buy from the drawer footer
         assertTrue(tapWeaponCard(Weapons.SWORD));
-        assertEquals("selecting a card is free", coins, game.profile.coins);
+        assertEquals("selecting a locked row is free", coins, game.profile.coins);
         assertTrue(tapAction("A_WEAPON_BUY"));
         assertEquals("the price is charged once", coins - 120, game.profile.coins);
         assertEquals("the bought weapon is equipped", 1, game.profile.starter);
 
-        // an owned weapon offers EQUIP, never a second charge
-        tapWeaponCard(Weapons.SWORD);             // select the sword again
-        assertFalse("owned cards have no BUY", tapAction("A_WEAPON_BUY"));
+        // an owned weapon never charges twice, and tapping owned Fists equips immediately for free
+        tapWeaponCard(Weapons.SWORD);
+        assertFalse("owned rows have no BUY", tapAction("A_WEAPON_BUY"));
         assertEquals("an owned weapon cannot be bought twice", coins - 120, game.profile.coins);
+
+        assertTrue("Fists row equips immediately for free in the lobby drawer", tapWeaponCard(Weapons.FIST));
+        assertEquals("Fists is now equipped", Weapons.FIST, game.profile.starter);
+        assertEquals("switching owned weapons never spends coins", coins - 120, game.profile.coins);
 
         // the hammer costs 700 and cannot be afforded with what is left
         game.debugSelectWeapon(Weapons.HAMMER);
@@ -332,6 +350,13 @@ public class SmokeTest {
         tapAction("A_WEAPON_BUY");
         assertEquals("an unaffordable weapon charges nothing", before, game.profile.coins);
         assertFalse("and stays locked", game.profile.unlocked(Weapons.HAMMER));
+
+        // ARSENAL shop from Title also offers explicit EQUIP for owned unequipped weapons
+        game.backPressed();
+        assertTrue(tapAction("A_ARSENAL"));
+        assertTrue(tapWeaponCard(Weapons.SWORD));
+        assertTrue("ARSENAL offers EQUIP for owned unequipped Sword", tapAction("A_WEAPON_EQUIP"));
+        assertEquals("EQUIP switches starter back to Sword", Weapons.SWORD, game.profile.starter);
     }
 
     @Test
@@ -1440,6 +1465,645 @@ public class SmokeTest {
         assertTrue(game.debugFighter(1).moveX < 0f);
         shot("24-football-local");
         game.pointerCancel();
+    }
+
+    @Test
+    public void jumpingThroughOneWayLedgeKeepsRagdollAligned() {
+        Maps.Arena sky = Maps.ALL[3];
+        Fighter f = new Fighter(0, "P1", 1100f, 610f, false);
+        f.reset(1100f, 610f);
+        f.spawnT = 0f;
+        for (int i = 0; i < 8; i++) {
+            f.input(0f, 1f, 0f, false, false, false);
+            f.update(1f / 60f, sky, true, true);
+        }
+        f.input(0f, 1f, -1f, true, false, false);
+        f.update(1f / 60f, sky, true, true);
+        for (int i = 0; i < 60; i++) {
+            f.input(0f, 1f, 0f, false, false, false);
+            f.update(1f / 60f, sky, true, true);
+            for (int j = 0; j < Ragdoll.N; j++) {
+                assertTrue("ragdoll joint drifted sideways on one-way ledge",
+                        Math.abs(f.body.x[j] - f.x) < 42f);
+            }
+        }
+    }
+
+    @Test
+    public void survivalAndBossTournamentDoNotExpireOnDuelRoundClock() {
+        boot();
+        game.debugStartMatch(3, 0);
+        game.debugStartFight();
+        Fighter bp = game.debugFighter(0);
+        Fighter bb = game.debugFighter(1);
+        bb.cpu = false;
+        for (int i = 0; i < 60 * 100; i++) {
+            bp.health = bp.maxHealth;
+            bb.health = bb.maxHealth;
+            game.tick(1f / 60f);
+        }
+        assertEquals("boss fight must remain active past 90s", 1, game.debugPhase());
+        assertEquals("IRONCLAD", bb.name);
+
+        boot();
+        game.debugStartMatch(2, 0);
+        game.debugStartFight();
+        Fighter sp = game.debugFighter(0);
+        Fighter se = game.debugFighter(1);
+        se.cpu = false;
+        for (int i = 0; i < 60 * 100; i++) {
+            sp.health = sp.maxHealth;
+            se.health = se.maxHealth;
+            game.tick(1f / 60f);
+        }
+        assertEquals("survival must remain active past 90s", 1, game.debugPhase());
+    }
+
+    @Test
+    public void twoPlayerLocalSupportsPerPlayerWeaponAndSkinCustomization() {
+        boot();
+        game.profile.weaponUnlocked[Weapons.SWORD] = true;
+        game.profile.weaponUnlocked[Weapons.SPEAR] = true;
+        game.profile.starter = Weapons.SWORD;
+        game.profile.save();
+
+        // Customize P2 skin & hair via CUSTOMIZE [2P] tab
+        assertTrue(tapAction("A_STYLE"));
+        assertTrue(tapAction("A_STYLE_P2"));
+        assertTrue(tapAction(action("A_COLOR_BASE") + 5)); // Blue
+        assertTrue(tapAction(action("A_HAIR_BASE") + 2));  // Band
+        game.backPressed();
+
+        // Open 2P lobby, expand right P2 weapon drawer, and equip Spear on P2
+        assertTrue(tapAction("A_LOCAL"));
+        assertTrue(tapAction("A_TOGGLE_P2_WEAPONS"));
+        assertTrue(tapAction(action("A_P2_WEAPON_BASE") + Weapons.SPEAR));
+        assertEquals(Weapons.SPEAR, game.debugP2WeaponChoice());
+        assertTrue(tapAction("A_TOGGLE_P2_WEAPONS"));
+        assertTrue(tapAction("A_START_MATCH"));
+
+        assertEquals(Weapons.SWORD, game.debugFighter(0).weapon);
+        assertEquals(Weapons.SPEAR, game.debugFighter(1).weapon);
+        assertEquals(0xFF4D9BFF, game.debugFighter(1).color);
+        assertEquals(2, game.debugFighter(1).hair);
+    }
+
+    @Test
+    public void survivalAndBossPersistPersonalBestRecords() {
+        boot();
+        game.debugStartMatch(2, 0); // Survival
+        game.debugStartFight();
+        game.debugFighter(1).kill(0);
+        game.tick(1f / 60f);
+        assertTrue("defeating wave 1 records bestWave >= 2", game.profile.bestWave >= 2);
+
+        game.debugStartMatch(3, 0); // Boss Tournament
+        for (int b = 0; b < 5; b++) {
+            game.debugStartFight();
+            game.debugFighter(1).kill(0);
+            for (int f = 0; f < 140; f++) {
+                game.tick(1f / 60f);
+            }
+        }
+        assertEquals("clearing all 5 bosses increments bossClears", 1, game.profile.bossClears);
+        Profile reloaded = new Profile(RuntimeEnvironment.getApplication());
+        assertTrue(reloaded.bestWave >= 2);
+        assertEquals(1, reloaded.bossClears);
+    }
+
+    @Test
+    public void fixedStickToggleLocksOnePlayerJoystickAnchor() {
+        boot();
+        game.debugStartMatch(0, 0);
+        float homeX = game.debugStickABaseX();
+        float homeY = game.debugStickABaseY();
+        float k = SCREEN_H / 540f;
+
+        // Default floating stick moves baseX/baseY to wherever the thumb lands on the left half
+        game.pointerDown(1, 210f * k, 320f * k);
+        assertEquals(210f, game.debugStickABaseX(), 0.5f);
+        game.pointerUp(1, 210f * k, 320f * k);
+
+        // Turn Fixed 1P joystick ON in Settings
+        game.backPressed();
+        game.backPressed();
+        assertTrue(tapAction("A_SETTINGS"));
+        assertTrue(tapAction("A_FIXED_STICK"));
+        assertTrue(game.profile.fixedStick);
+
+        game.debugStartMatch(0, 0);
+        game.pointerDown(2, (homeX + 48f) * k, (homeY - 24f) * k);
+        assertEquals("fixed stick keeps anchor X", homeX, game.debugStickABaseX(), 0.5f);
+        assertEquals("fixed stick keeps anchor Y", homeY, game.debugStickABaseY(), 0.5f);
+        game.pointerUp(2, (homeX + 48f) * k, (homeY - 24f) * k);
+    }
+
+    @Test
+    public void combatTelemetryTracksDamageHitsAndComboStreak() {
+        boot();
+        game.profile.starter = Weapons.SWORD;
+        game.profile.weaponUnlocked[Weapons.SWORD] = true;
+        game.debugStartMatch(0, 0);
+        game.debugStartFight();
+        Fighter p1 = game.debugFighter(0);
+        Fighter cpu = game.debugFighter(1);
+        cpu.cpu = false;
+        cpu.shieldOn = false;
+        p1.x = 500f;
+        cpu.x = 536f;
+        cpu.y = p1.y;
+
+        float k = SCREEN_H / 540f;
+        game.pointerDown(1, 120f * k, 440f * k);
+        game.pointerMove(1, 210f * k, 440f * k);
+        for (int f = 0; f < 150; f++) {
+            cpu.iframes = 0f;
+            cpu.health = 100f;
+            cpu.poise = 100f;
+            cpu.x = p1.x + 36f;
+            cpu.y = p1.y;
+            game.tick(1f / 60f);
+        }
+        game.pointerUp(1, 210f * k, 440f * k);
+        assertTrue("damage dealt tracked", game.debugMatchDamageDealt() > 20f);
+        assertTrue("hits landed >= 2", game.debugMatchHitsLanded() >= 2);
+        assertTrue("combo streak >= 2", game.debugMatchMaxCombo() >= 2);
+    }
+
+    @Test
+    public void ledgeClimbSavesFighterFromFallingIntoHazard() {
+        boot();
+        // Lava Core (index 2): ground island starts at x=100, y=850; lava is 0..100, y=890.
+        game.debugStartMatch(0, 2);
+        game.debugStartFight();
+        Fighter p1 = game.debugFighter(0);
+        Fighter cpu = game.debugFighter(1);
+        cpu.cpu = false;
+        p1.reset(91f, 842f);
+        p1.spawnT = 0f;
+        p1.onGround = false;
+        p1.vx = 40f;
+        p1.vy = 180f;
+
+        float k = SCREEN_H / 540f;
+        // Push stick right toward the stage lip to grab and climb out of the pit.
+        game.pointerDown(1, 140f * k, 430f * k);
+        game.pointerMove(1, 210f * k, 420f * k);
+        boolean grabbed = false;
+        for (int f = 0; f < 30; f++) {
+            game.tick(1f / 60f);
+            if (p1.mantleT > 0f) {
+                grabbed = true;
+            }
+        }
+
+        assertTrue("fighter should grab the platform lip", grabbed);
+        assertFalse("fighter saved from lava death", p1.dead);
+        assertEquals("zero lava damage taken", 100f, p1.health, 0.01f);
+        assertTrue("fighter climbed onto ground island (x=" + p1.x + " y=" + p1.y + " g=" + p1.onGround + ")",
+                p1.onGround && p1.x >= 115f && p1.y <= 821f);
+        game.pointerUp(1, 210f * k, 420f * k);
+    }
+
+    @Test
+    public void ledgeClimbPullsUpOntoElevatedPlatformWhenTouchingEdge() {
+        boot();
+        // Rooftop Dusk (index 0): elevated left platform at x=250..550, y=660.
+        game.debugStartMatch(0, 0);
+        game.debugStartFight();
+        Fighter p1 = game.debugFighter(0);
+        Fighter cpu = game.debugFighter(1);
+        cpu.cpu = false;
+        p1.reset(242f, 654f);
+        p1.spawnT = 0f;
+        p1.onGround = false;
+        p1.vx = 35f;
+        p1.vy = 80f;
+
+        float k = SCREEN_H / 540f;
+        game.pointerDown(1, 140f * k, 430f * k);
+        game.pointerMove(1, 205f * k, 420f * k);
+        for (int f = 0; f < 25; f++) {
+            game.tick(1f / 60f);
+        }
+
+        assertTrue("climbed onto elevated platform (x=" + p1.x + " y=" + p1.y + " g=" + p1.onGround + ")",
+                p1.onGround && Math.abs(p1.y - 630f) < 2f && p1.x >= 265f);
+        game.pointerUp(1, 205f * k, 420f * k);
+    }
+
+    @Test
+    public void holdingShieldContinuouslyBlocksRapidPistolVolley() {
+        boot();
+        game.debugStartMatch(0, 0);
+        game.debugStartFight();
+        Fighter p1 = game.debugFighter(0);
+        Fighter cpu = game.debugFighter(1);
+        cpu.cpu = false;
+        float floorY = Maps.ALL[0].platforms.get(0).r.top - Fighter.FEET;
+        p1.reset(600f, floorY);
+        cpu.reset(920f, floorY);
+        p1.spawnT = cpu.spawnT = 0f;
+
+        float k = SCREEN_H / 540f;
+        // Hold DOWN on stickA to raise the energy shield continuously.
+        game.pointerDown(1, 160f * k, 360f * k);
+        game.pointerMove(1, 160f * k, 460f * k);
+        step(2);
+        assertTrue("shield raised", p1.shieldOn);
+
+        // Fire 5 rapid Pistol rounds directly at P1 across consecutive bursts.
+        for (int shot = 0; shot < 5; shot++) {
+            Projectile bullet = new Projectile(Weapons.PISTOL, 1, p1.x + 80f, p1.y - 6f, -980f, 0f);
+            bullet.damage = Weapons.DEFS[Weapons.PISTOL].damage;
+            game.debugAddShot(bullet);
+            for (int f = 0; f < 8; f++) {
+                game.tick(1f / 60f);
+                assertTrue("shield must stay active across rapid shots (shot " + shot + ")", p1.shieldOn);
+                assertEquals("blocked shots must not trigger hurtT lockout", 0f, p1.hurtT, 0.001f);
+            }
+        }
+        game.pointerUp(1, 160f * k, 460f * k);
+
+        assertTrue("shield flare triggered and shield absorbed volley", p1.shield < 100f && p1.shield > 40f);
+        assertTrue("94% damage absorption keeps HP > 96 after 5 bullets (got " + p1.health + ")",
+                p1.health > 96f);
+    }
+
+    @Test
+    public void swordSwingDeflectsIncomingBulletBackAtShooter() {
+        boot();
+        game.debugStartMatch(1, 0); // 2P local so we control both fighters directly via sticks
+        game.debugStartFight();
+        Fighter p1 = game.debugFighter(0);
+        Fighter p2 = game.debugFighter(1);
+        float floorY = Maps.ALL[0].platforms.get(0).r.top - Fighter.FEET;
+        p1.reset(600f, floorY);
+        p2.reset(780f, floorY);
+        p1.spawnT = p2.spawnT = 0f;
+        p1.giveWeapon(Weapons.SWORD);
+        p1.cooldown = 0f;
+        p1.facing = 1;
+        step(2);
+
+        // Start a forward sword slash on P1.
+        float k = SCREEN_H / 540f;
+        game.pointerDown(1, 140f * k, 420f * k);
+        game.pointerMove(1, 215f * k, 420f * k);
+        step(4); // advance into active slash window
+        assertTrue("sword swing active", p1.attacking);
+
+        Projectile bullet = new Projectile(Weapons.PISTOL, 1, p1.x + 42f, p1.y - 6f, -900f, 0f);
+        bullet.damage = Weapons.DEFS[Weapons.PISTOL].damage;
+        game.debugAddShot(bullet);
+        game.tick(1f / 60f);
+
+        assertTrue("bullet marked deflected", bullet.deflected);
+        assertEquals("bullet ownership transferred to sword wielder", 0, bullet.owner);
+        assertTrue("bullet reflected back to the right", bullet.vx > 400f);
+        assertEquals("sword wielder took zero damage", 100f, p1.health, 0.001f);
+
+        // Let the deflected bullet travel into P2.
+        for (int f = 0; f < 20; f++) {
+            game.tick(1f / 60f);
+        }
+        game.pointerUp(1, 215f * k, 420f * k);
+        assertTrue("deflected bullet damaged the original shooter", p2.health < 100f);
+    }
+
+    @Test
+    public void heldSwordBladeRicochetsDirectGunshotHarmlessly() {
+        boot();
+        game.debugStartMatch(1, 0);
+        game.debugStartFight();
+        Fighter p1 = game.debugFighter(0);
+        Fighter p2 = game.debugFighter(1);
+        float floorY = Maps.ALL[0].platforms.get(0).r.top - Fighter.FEET;
+        p1.reset(600f, floorY);
+        p2.reset(900f, floorY);
+        p1.spawnT = p2.spawnT = 0f;
+        p1.giveWeapon(Weapons.SWORD);
+        p1.facing = 1;
+        step(2);
+
+        float bladeMidY = (p1.handY() + p1.tipY()) * 0.5f;
+        float bladeTipX = Math.max(p1.handX(), p1.tipX());
+        Projectile bullet = new Projectile(Weapons.PISTOL, 1, bladeTipX + 12f, bladeMidY, -900f, 0f);
+        bullet.damage = Weapons.DEFS[Weapons.PISTOL].damage;
+        game.debugAddShot(bullet);
+        game.tick(1f / 60f);
+
+        assertTrue("held sword ricocheted direct bullet", bullet.deflected && bullet.damage == 0f);
+        assertEquals("sword holder took zero HP damage", 100f, p1.health, 0.001f);
+        assertTrue("passive blade cooldown engaged", p1.passiveBlockCd > 0f);
+    }
+
+    @Test
+    public void simultaneousSwordSwingsClashWithZeroHealthLoss() {
+        boot();
+        game.debugStartMatch(1, 0);
+        game.debugStartFight();
+        Fighter p1 = game.debugFighter(0);
+        Fighter p2 = game.debugFighter(1);
+        float floorY = Maps.ALL[0].platforms.get(0).r.top - Fighter.FEET;
+        p1.reset(640f, floorY);
+        p2.reset(708f, floorY);
+        p1.spawnT = p2.spawnT = 0f;
+        p1.giveWeapon(Weapons.SWORD);
+        p2.giveWeapon(Weapons.SWORD);
+        p1.cooldown = p2.cooldown = 0f;
+        p1.facing = 1;
+        p2.facing = -1;
+        step(2);
+
+        float k = SCREEN_H / 540f;
+        // Both players slash toward each other on the exact same frame.
+        game.pointerDown(1, 140f * k, 420f * k);
+        game.pointerMove(1, 210f * k, 420f * k);
+        game.pointerDown(2, (SCREEN_W / k - 140f) * k, 420f * k);
+        game.pointerMove(2, (SCREEN_W / k - 210f) * k, 420f * k);
+        boolean clashed = false;
+        float clashDist = 0f;
+        for (int f = 0; f < 22; f++) {
+            game.tick(1f / 60f);
+            if (!clashed && p1.hitThisSwing && p2.hitThisSwing) {
+                clashed = true;
+                clashDist = p2.x - p1.x;
+                assertTrue("clash knocks P1 left and P2 right", p1.vx < -100f && p2.vx > 100f);
+                game.pointerUp(1, 210f * k, 420f * k);
+                game.pointerUp(2, (SCREEN_W / k - 210f) * k, 420f * k);
+            }
+        }
+        assertTrue("blades clashed", clashed);
+        assertEquals("P1 unhurt on blade clash", 100f, p1.health, 0.001f);
+        assertEquals("P2 unhurt on blade clash", 100f, p2.health, 0.001f);
+        assertTrue("mutual clash recoil separated fighters (from " + clashDist + " to " + (p2.x - p1.x) + ")",
+                (p2.x - p1.x) > clashDist + 20f);
+    }
+
+    @Test
+    public void downwardStickFlickSwingsBladeAcrossTorsoAndDeflectsBulletWhileOnCooldown() {
+        boot();
+        game.debugStartMatch(1, 0);
+        game.debugStartFight();
+        Fighter p1 = game.debugFighter(0);
+        Fighter p2 = game.debugFighter(1);
+        float floorY = Maps.ALL[0].platforms.get(0).r.top - Fighter.FEET;
+        // Far apart (320 px) AND P1 is on attack cooldown (not attacking!).
+        p1.reset(600f, floorY);
+        p2.reset(920f, floorY);
+        p1.spawnT = p2.spawnT = 0f;
+        p1.giveWeapon(Weapons.SWORD);
+        p1.cooldown = 0.50f;
+        p1.facing = 1;
+        p2.facing = -1;
+        step(2);
+
+        float k = SCREEN_H / 540f;
+        // Player sees a bullet coming at their torso and flicks the stick DOWN!
+        game.pointerDown(1, 160f * k, 380f * k);
+        game.pointerMove(1, 168f * k, 462f * k);
+        game.tick(1f / 60f);
+        game.tick(1f / 60f);
+
+        assertFalse("cooldown prevents canned attack, this is a pure stick-whip!", p1.attacking);
+        assertFalse("downward flick slashes first instead of hiding behind bubble shield", p1.shieldOn);
+        assertTrue("blade is actively whip-swinging across the torso", p1.whipSwinging() && p1.activeBladeParry());
+
+        // Incoming Pistol bullet aimed straight at P1's torso/stomach!
+        Projectile torsoBullet = new Projectile(Weapons.PISTOL, 1, p1.x + 34f, p1.y - 3f, -920f, 0f);
+        torsoBullet.damage = Weapons.DEFS[Weapons.PISTOL].damage;
+        game.debugAddShot(torsoBullet);
+        game.tick(1f / 60f);
+
+        assertTrue("downward torso slash deflected the bullet", torsoBullet.deflected);
+        assertEquals("deflected bullet now belongs to P1", 0, torsoBullet.owner);
+        assertTrue("deflected bullet flies forward toward shooter (vx=" + torsoBullet.vx + ")",
+                torsoBullet.vx > 400f);
+        assertEquals("P1 took zero torso damage", 100f, p1.health, 0.001f);
+
+        // Let the reflected bullet cross the 320 px gap and strike P2.
+        for (int f = 0; f < 30; f++) {
+            game.tick(1f / 60f);
+        }
+        game.pointerUp(1, 168f * k, 462f * k);
+        assertTrue("reflected bullet hit P2 across the stage", p2.health < 100f);
+    }
+
+    @Test
+    public void spinningStickFarFromEnemySwingsSpearWithTwoHandedGripAndMomentum() {
+        boot();
+        game.debugStartMatch(1, 0);
+        game.debugStartFight();
+        Fighter p1 = game.debugFighter(0);
+        Fighter p2 = game.debugFighter(1);
+        float floorY = Maps.ALL[0].platforms.get(0).r.top - Fighter.FEET;
+        p1.reset(450f, floorY);
+        p2.reset(1250f, floorY); // 800 px away: nowhere near the enemy
+        p1.spawnT = p2.spawnT = 0f;
+        p1.giveWeapon(Weapons.SPEAR);
+        p1.cooldown = 0.80f; // prevent auto-attack so only free stick-swing runs
+        p1.facing = 1;
+        step(3);
+
+        // Verify two-handed spear grip: forward off-hand (HAND_L) grips ahead of rear hand (HAND_R)
+        assertTrue("left hand grips forward along spear shaft ahead of right hand",
+                p1.offHandX() > p1.handX() + 4f);
+
+        float k = SCREEN_H / 540f;
+        float cx = 160f * k;
+        float cy = 410f * k;
+        game.pointerDown(1, cx, cy);
+        boolean sawWhip = false;
+        float peakAngVel = 0f;
+        for (int f = 0; f < 16; f++) {
+            float ang = -1.2f + f * 0.24f; // sweep stick from up-right through right to down-right
+            game.pointerMove(1, cx + (float) Math.cos(ang) * 72f * k,
+                    cy + (float) Math.sin(ang) * 72f * k);
+            game.tick(1f / 60f);
+            game.draw(canvas);
+            sawWhip |= p1.whipSwinging();
+            peakAngVel = Math.max(peakAngVel, Math.abs(p1.bladeAngVel));
+        }
+        game.pointerUp(1, cx, cy);
+
+        assertTrue("free stick rotation swings spear with live whip state", sawWhip);
+        assertTrue("spear builds real rotational velocity (" + peakAngVel + " rad/s)", peakAngVel > 5f);
+    }
+
+    @Test
+    public void dualSabersWieldSeparateBladesInBothHandsAndParryWithOffHand() {
+        boot();
+        game.debugStartMatch(1, 0);
+        game.debugStartFight();
+        Fighter p1 = game.debugFighter(0);
+        Fighter p2 = game.debugFighter(1);
+        float floorY = Maps.ALL[0].platforms.get(0).r.top - Fighter.FEET;
+        p1.reset(600f, floorY);
+        p2.reset(940f, floorY);
+        p1.spawnT = p2.spawnT = 0f;
+        p1.giveWeapon(Weapons.DUAL_SABERS);
+        p1.cooldown = 0.60f;
+        p1.facing = 1;
+        step(3);
+
+        // Both hands carry distinct saber tips!
+        float tipDist = (float) Math.hypot(p1.tipX() - p1.offTipX(), p1.tipY() - p1.offTipY());
+        assertTrue("dual sabers hold two distinct angled blades (tip separation=" + tipDist + ")",
+                tipDist > 12f);
+
+        // Trigger downward twin-saber whip and fire a shot at the off-hand saber tip!
+        p1.triggerDownwardSlash();
+        game.tick(1f / 60f);
+        Projectile shot = new Projectile(Weapons.PISTOL, 1,
+                p1.offTipX() + 10f, p1.offTipY(), -900f, 0f);
+        shot.damage = Weapons.DEFS[Weapons.PISTOL].damage;
+        game.debugAddShot(shot);
+        game.tick(1f / 60f);
+        assertTrue("off-hand saber deflects incoming bullet", shot.deflected && p1.health == 100f);
+    }
+
+    @Test
+    public void manualStickWhipCanStrikeCloseFoeBetweenAutoSwings() {
+        boot();
+        game.debugStartMatch(1, 0);
+        game.debugStartFight();
+        Fighter p1 = game.debugFighter(0);
+        Fighter p2 = game.debugFighter(1);
+        float floorY = Maps.ALL[0].platforms.get(0).r.top - Fighter.FEET;
+        p1.reset(640f, floorY);
+        p2.reset(692f, floorY);
+        p1.spawnT = p2.spawnT = 0f;
+        p1.giveWeapon(Weapons.ENERGY_BLADE);
+        p1.cooldown = 0.70f; // auto-attack on cooldown!
+        p1.facing = 1;
+        step(2);
+
+        float k = SCREEN_H / 540f;
+        float cx = 160f * k;
+        float cy = 410f * k;
+        game.pointerDown(1, cx, cy);
+        // Rapidly whip the stick downward across P2's body while cooldown > 0!
+        float[] angles = {-1.1f, -0.5f, 0.1f, 0.7f, 1.1f};
+        for (int i = 0; i < angles.length; i++) {
+            float a = angles[i];
+            game.pointerMove(1, cx + (float) Math.cos(a) * 76f * k,
+                    cy + (float) Math.sin(a) * 76f * k);
+            game.tick(1f / 60f);
+        }
+        game.pointerUp(1, cx, cy);
+
+        assertFalse("auto-attack never started during cooldown", p1.attacking);
+        assertTrue("manual stick-whip kinetic slash damaged close foe (hp=" + p2.health + ")",
+                p2.health < 100f);
+    }
+
+    @Test
+    public void runningStrideLiftsFeetAndFlexesKneesForward() {
+        Maps.Arena arena = Maps.ALL[8];
+        float floorY = arena.platforms.get(0).r.top - Fighter.FEET;
+        Fighter f = new Fighter(0, "RUNNER", 700f, floorY, false);
+        f.reset(700f, floorY);
+        f.spawnT = 0f;
+        f.facing = 1;
+        f.moveX = 1f;
+        f.aimX = 1f;
+
+        float maxLift = 0f;
+        boolean forwardKneeSeen = false;
+        for (int t = 0; t < 28; t++) {
+            f.moveX = 1f;
+            f.update(1f / 60f, arena, true, true);
+            float liftL = (f.y + Fighter.FEET) - f.body.y[Ragdoll.FOOT_L];
+            float liftR = (f.y + Fighter.FEET) - f.body.y[Ragdoll.FOOT_R];
+            maxLift = Math.max(maxLift, Math.max(liftL, liftR));
+            float midLx = 0.5f * (f.body.x[Ragdoll.HIPS] + f.body.x[Ragdoll.FOOT_L]);
+            if (f.body.x[Ragdoll.KNEE_L] > midLx + 1.0f) {
+                forwardKneeSeen = true;
+            }
+        }
+        assertTrue("running stride should lift feet clear of the floor, maxLift=" + maxLift,
+                maxLift > 2.5f);
+        assertTrue("2-bone leg IK should flex knee forward in sprint direction",
+                forwardKneeSeen);
+    }
+
+    @Test
+    public void jumpTuckAndLandingKneeCompression() {
+        Maps.Arena arena = Maps.ALL[8];
+        float floorY = arena.platforms.get(0).r.top - Fighter.FEET;
+        Fighter f = new Fighter(0, "JUMPER", 700f, floorY, false);
+        f.reset(700f, floorY);
+        f.spawnT = 0f;
+        f.facing = 1;
+        f.update(1f / 60f, arena, true, true);
+        f.jumpQueued = true;
+        for (int t = 0; t < 5; t++) {
+            f.update(1f / 60f, arena, true, true);
+        }
+        assertFalse("fighter should be airborne after jump", f.onGround);
+        float frontFootY = f.body.y[Ragdoll.FOOT_L];
+        float rearFootY = f.body.y[Ragdoll.FOOT_R];
+        assertTrue("rising jump should tuck lead foot higher than trailing leg",
+                frontFootY < rearFootY - 2f);
+
+        for (int t = 0; t < 90 && !f.onGround; t++) {
+            f.update(1f / 60f, arena, true, true);
+        }
+        assertTrue("fighter should land back on platform", f.onGround);
+        assertTrue("touchdown should trigger cushioned landing knee-compression spring",
+                f.landSquashT > 0.04f);
+    }
+
+    @Test
+    public void bossesAndCpuOpponentsUseDistinctArchetypes() throws Exception {
+        boot();
+        game.debugStartMatch(3, 8); // M_BOSS
+        game.debugStartFight();
+        java.lang.reflect.Method sb = Game.class.getDeclaredMethod("spawnBoss", int.class);
+        sb.setAccessible(true);
+        int[] expectedBossHairs = {5, 4, 2, 6, 7};
+        for (int i = 0; i < expectedBossHairs.length; i++) {
+            sb.invoke(game, i);
+            Fighter boss = game.debugFighter(1);
+            assertEquals("Boss " + i + " should wear signature headgear",
+                    expectedBossHairs[i], boss.hair);
+        }
+
+        // 1P vs CPU should assign weapon-matched rival headgear instead of bald 0
+        game.debugStartMatch(0, 0);
+        Fighter cpu = game.debugFighter(1);
+        assertTrue("1P CPU rival should wear an iconic headgear style",
+                cpu.hair >= 1 && cpu.hair < Fighter.HAIR_COUNT);
+    }
+
+    @Test
+    public void customizeAndLobbyCycleAllEightCharacterStyles() throws Exception {
+        assertEquals(8, Fighter.HAIR_COUNT);
+        boot();
+
+        // Lobby quick-style pill cycles 1P through all 8 styles cleanly
+        tapAction("A_QUICK");
+        int startHair = game.profile.hairStyle;
+        tapAction("A_P1_HAIR_NEXT");
+        assertEquals((startHair + 1) % 8, game.profile.hairStyle);
+        tapAction("A_BACK");
+
+        // Customize screen exposes all 8 styles (including Ronin=4 .. Crown=7)
+        tapAction("A_STYLE");
+        java.lang.reflect.Field hb = Game.class.getDeclaredField("A_HAIR_BASE");
+        hb.setAccessible(true);
+        int hairBase = hb.getInt(null);
+        for (int h = 4; h < 8; h++) {
+            game.draw(canvas);
+            float[] c = game.debugBtnCenter(hairBase + h);
+            assertNotNull("Customize button missing for hair style " + h, c);
+            float k = SCREEN_H / 540f;
+            game.pointerDown(1, c[0] * k, c[1] * k);
+            game.pointerUp(1, c[0] * k, c[1] * k);
+            game.tick(1f / 60f);
+            assertEquals(h, game.profile.hairStyle);
+        }
     }
 
 }

@@ -303,18 +303,28 @@ public final class Cpu {
      * A breadth-first search depends only on the two platforms, so the answer
      * is stable for as long as the CPU stands on the same one.
      */
+    private int[] bfsPrev = new int[16];
+    private boolean[] bfsSeen = new boolean[16];
+    private int[] bfsQueue = new int[16];
+
     private int chooseNextPlatform(Fighter me, Fighter foe, Maps.Arena arena,
                                    int current, int foePlatform) {
         int n = arena.platforms.size();
         if (current == foePlatform || current < 0 || foePlatform < 0) {
             return -1;
         }
-        int[] prev = new int[n];
-        boolean[] seen = new boolean[n];
+        if (n > bfsPrev.length) {
+            bfsPrev = new int[n];
+            bfsSeen = new boolean[n];
+            bfsQueue = new int[n];
+        }
+        int[] prev = bfsPrev;
+        boolean[] seen = bfsSeen;
         for (int i = 0; i < n; i++) {
             prev[i] = -1;
+            seen[i] = false;
         }
-        int[] queue = new int[n];
+        int[] queue = bfsQueue;
         int head = 0, tail = 0;
         queue[tail++] = current;
         seen[current] = true;
@@ -447,6 +457,14 @@ public final class Cpu {
             boolean relevantY = me.y + Fighter.FEET > h.r.top - 175f
                     && me.y - Fighter.HEAD < h.r.bottom + 20f;
             if (insideX && relevantY) {
+                boolean safeLeft = h.r.left - arena.bounds.left > 48f;
+                boolean safeRight = arena.bounds.right - h.r.right > 48f;
+                if (!safeLeft && safeRight) {
+                    return 1f;
+                }
+                if (!safeRight && safeLeft) {
+                    return -1f;
+                }
                 return me.x < h.r.centerX() ? -1f : 1f;
             }
         }

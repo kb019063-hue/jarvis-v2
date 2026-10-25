@@ -20,22 +20,41 @@ public final class Particles {
     }
 
     private final ArrayList<P> list = new ArrayList<P>(256);
+    private final ArrayList<P> pool = new ArrayList<P>(256);
     private final Random rnd = new Random();
 
     public void clear() {
-        list.clear();
+        for (int i = list.size() - 1; i >= 0; i--) {
+            P p = list.remove(i);
+            p.label = null;
+            if (pool.size() < 512) {
+                pool.add(p);
+            }
+        }
     }
 
     private P make(int kind, float x, float y, int color, float size, float life) {
-        P p = new P();
+        if (list.size() >= 384) {
+            P oldest = list.remove(0);
+            oldest.label = null;
+            if (pool.size() < 512) {
+                pool.add(oldest);
+            }
+        }
+        P p = pool.isEmpty() ? new P() : pool.remove(pool.size() - 1);
         p.kind = kind;
         p.x = x;
         p.y = y;
+        p.vx = 0f;
+        p.vy = 0f;
+        p.rot = 0f;
+        p.spin = 0f;
         p.color = color;
         p.size = size;
         p.life = life;
         p.max = life;
         p.gravity = 900f;
+        p.label = null;
         return p;
     }
 
@@ -105,6 +124,10 @@ public final class Particles {
             p.life -= dt;
             if (p.life <= 0) {
                 list.remove(i);
+                p.label = null;
+                if (pool.size() < 512) {
+                    pool.add(p);
+                }
                 continue;
             }
             p.vy += p.gravity * dt;

@@ -31,6 +31,7 @@ public final class SoundFx {
 
     public static void init(Context ctx) {
         try {
+            release();
             AudioAttributes attrs = new AudioAttributes.Builder()
                     .setUsage(AudioAttributes.USAGE_GAME)
                     .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
@@ -128,11 +129,12 @@ public final class SoundFx {
         short[] out = new short[n];
         Random r = new Random(7);
         float lp = 0;
+        float alpha = Math.max(0.15f, Math.min(0.85f, toneMix / 3200f));
         double phase = 0;
         for (int i = 0; i < n; i++) {
             float t = i / (float) n;
             float noise = r.nextFloat() * 2 - 1;
-            lp += (noise - lp) * 0.35f;
+            lp += (noise - lp) * alpha;
             double env = Math.exp(-t * 5.2);
             phase += 2 * Math.PI * (150 - 60 * t) / RATE;
             double body = thump ? Math.sin(phase) * 0.8 : 0;
