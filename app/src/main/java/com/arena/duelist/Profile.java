@@ -31,24 +31,25 @@ public final class Profile {
     public int difficulty = 1; // 0 easy, 1 normal, 2 hard, 3 insane, 4 impossible
     public final boolean[] weaponUnlocked = new boolean[Weapons.COUNT];
 
-    // Progression: XP/Level, Achievements, Daily Reward Chest, Custom Map & Weapon Mastery
+    // Progression: XP/Level, Achievements, Daily Reward Chest, Custom Map Slots, Evasion & Bounty
     public static final int XP_PER_LEVEL = 120;
     public static final int MASTERY_BRONZE = 15;
     public static final int MASTERY_SILVER = 45;
     public static final int MASTERY_GOLD = 100;
-    public static final int ACH_COUNT = 10;
+    public static final int CUSTOM_SLOTS = 3;
+    public static final int ACH_COUNT = 12;
     public static final String[] ACH_TITLES = {
         "First Blood", "Hot Streak", "Guard Breaker", "Combo Artist",
         "Wave Survivor", "Boss Slayer", "Arms Collector", "Architect",
-        "Arms Champion", "Weapon Master"
+        "Arms Champion", "Weapon Master", "Phantom Dancer", "Bounty Hunter"
     };
     public static final String[] ACH_DESCS = {
         "Win 1 match", "3-win streak", "Break 3 shields", "5-hit combo",
         "Reach Wave 5", "Clear Boss Tour", "Own 8 weapons", "Save Custom Map",
-        "Win Arms Race", "Gold Mastery x1"
+        "Win Arms Race", "Gold Mastery x1", "5 Perfect Dodges", "Clear Daily Bout"
     };
     public static final int[] ACH_REWARDS = {
-        80, 120, 140, 150, 160, 250, 200, 100, 180, 220
+        80, 120, 140, 150, 160, 250, 200, 100, 180, 220, 200, 180
     };
 
     public int xp;
@@ -56,12 +57,17 @@ public final class Profile {
     public int maxComboEver;
     public int customMapsSaved;
     public int armsWins;
+    public int perfectDodges;
+    public int bountyClears;
     public final int[] weaponMasteryXp = new int[Weapons.COUNT];
     public int achUnlocked;
     public int achClaimed;
     public long lastDailyDay = -1L;
+    public long lastBountyDay = -1L;
     public int dailyStreak;
+    public int customMapSlot;
     public String customMapData = "";
+    public final String[] customMapSlots = { "", "", "" };
 
     public Profile(Context ctx) {
         sp = ctx.getSharedPreferences("duelist", Context.MODE_PRIVATE);
@@ -91,11 +97,18 @@ public final class Profile {
         maxComboEver = sp.getInt("maxcombo", 0);
         customMapsSaved = sp.getInt("customsaved", 0);
         armsWins = sp.getInt("armswins", 0);
+        perfectDodges = sp.getInt("perfectdodges", 0);
+        bountyClears = sp.getInt("bountyclears", 0);
         achUnlocked = sp.getInt("achunlocked", 0);
         achClaimed = sp.getInt("achclaimed", 0);
         lastDailyDay = sp.getLong("lastdaily", -1L);
+        lastBountyDay = sp.getLong("lastbounty", -1L);
         dailyStreak = sp.getInt("dailystreak", 0);
-        customMapData = sp.getString("custom_map", "");
+        customMapSlot = Math.max(0, Math.min(CUSTOM_SLOTS - 1, sp.getInt("custom_slot", 0)));
+        customMapSlots[0] = sp.getString("custom_map", "");
+        customMapSlots[1] = sp.getString("custom_map_1", "");
+        customMapSlots[2] = sp.getString("custom_map_2", "");
+        customMapData = customMapSlots[0];
         for (int i = 0; i < Weapons.COUNT; i++) {
             weaponUnlocked[i] = sp.getBoolean("w" + i, Weapons.DEFS[i].cost == 0);
             weaponMasteryXp[i] = Math.max(0, sp.getInt("wm" + i, 0));
@@ -166,7 +179,30 @@ public final class Profile {
         if (customMapsSaved >= 1) achUnlocked |= (1 << 7);
         if (armsWins >= 1) achUnlocked |= (1 << 8);
         if (goldMasteryCount() >= 1) achUnlocked |= (1 << 9);
+        if (perfectDodges >= 5) achUnlocked |= (1 << 10);
+        if (bountyClears >= 1) achUnlocked |= (1 << 11);
         return achUnlocked & ~prev;
+    }
+
+    public String getActiveCustomMap() {
+        int s = Math.max(0, Math.min(CUSTOM_SLOTS - 1, customMapSlot));
+        if (s == 0) {
+            return customMapData == null ? "" : customMapData;
+        }
+        return customMapSlots[s] == null ? "" : customMapSlots[s];
+    }
+
+    public void setActiveCustomMap(String data) {
+        String clean = data == null ? "" : data;
+        int s = Math.max(0, Math.min(CUSTOM_SLOTS - 1, customMapSlot));
+        customMapSlots[s] = clean;
+        if (s == 0) {
+            customMapData = clean;
+        }
+    }
+
+    public boolean canPlayDailyBounty(long epochDay) {
+        return epochDay > lastBountyDay;
     }
 
     /** Returns weapon mastery tier: 0 = unranked, 1 = Bronze, 2 = Silver, 3 = Gold. */
@@ -300,11 +336,19 @@ public final class Profile {
         e.putInt("maxcombo", maxComboEver);
         e.putInt("customsaved", customMapsSaved);
         e.putInt("armswins", armsWins);
+        e.putInt("perfectdodges", perfectDodges);
+        e.putInt("bountyclears", bountyClears);
         e.putInt("achunlocked", achUnlocked);
         e.putInt("achclaimed", achClaimed);
         e.putLong("lastdaily", lastDailyDay);
+        e.putLong("lastbounty", lastBountyDay);
         e.putInt("dailystreak", dailyStreak);
-        e.putString("custom_map", customMapData == null ? "" : customMapData);
+        e.putInt("custom_slot", customMapSlot);
+        String slot0 = customMapData == null ? "" : customMapData;
+        customMapSlots[0] = slot0;
+        e.putString("custom_map", slot0);
+        e.putString("custom_map_1", customMapSlots[1] == null ? "" : customMapSlots[1]);
+        e.putString("custom_map_2", customMapSlots[2] == null ? "" : customMapSlots[2]);
         for (int i = 0; i < Weapons.COUNT; i++) {
             e.putBoolean("w" + i, weaponUnlocked[i]);
             e.putInt("wm" + i, weaponMasteryXp[i]);

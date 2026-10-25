@@ -200,6 +200,35 @@ public final class Maps {
         }
     }
 
+    /** Patrolling Plasma Sawblade gliding smoothly along a rail track; dodge through it for a Perfect Dodge! */
+    public static final class SawBlade {
+        public final float baseX, baseY;
+        public final float ampX, ampY;
+        public final float freq, phase;
+        public final float r;
+        public final int color;
+
+        public SawBlade(float baseX, float baseY, float ampX, float ampY,
+                        float freq, float phase, float r, int color) {
+            this.baseX = baseX;
+            this.baseY = baseY;
+            this.ampX = ampX;
+            this.ampY = ampY;
+            this.freq = freq;
+            this.phase = phase;
+            this.r = r;
+            this.color = color;
+        }
+
+        public float xAt(float time) {
+            return baseX + ampX * (float) Math.sin(time * freq + phase);
+        }
+
+        public float yAt(float time) {
+            return baseY + ampY * (float) Math.sin(time * freq + phase);
+        }
+    }
+
     public static final String[] THEME_NAMES = {
         "DUSK", "NEON", "INFERNO", "GLACIER", "CYBER", "VOID"
     };
@@ -228,6 +257,7 @@ public final class Maps {
         public final ArrayList<Bumper> bumpers = new ArrayList<Bumper>();
         public final ArrayList<SkillPylon> pylons = new ArrayList<SkillPylon>();
         public final ArrayList<LaserGate> lasers = new ArrayList<LaserGate>();
+        public final ArrayList<SawBlade> saws = new ArrayList<SawBlade>();
         public final ArrayList<float[]> barrelSpawns = new ArrayList<float[]>();
         public float worldTime;
         public final float spawnAy, spawnBy;
@@ -316,6 +346,11 @@ public final class Maps {
             return this;
         }
 
+        Arena saw(float x, float y, float ampX, float ampY, float freq, float phase, float r, int color) {
+            saws.add(new SawBlade(x, y, ampX, ampY, freq, phase, r, color));
+            return this;
+        }
+
         Arena barrel(float cx, float topY) {
             barrelSpawns.add(new float[] {cx, topY});
             return this;
@@ -363,6 +398,7 @@ public final class Maps {
         a.bumpers.clear();
         a.pylons.clear();
         a.lasers.clear();
+        a.saws.clear();
         a.barrelSpawns.clear();
         // Platform 0 is always the guaranteed spawn floor so fighters never spawn over void.
         a.add(200, 820, 1800, 180, 2);
@@ -439,6 +475,17 @@ public final class Maps {
                     .append(Math.round(lg.phase * 100f)).append(',')
                     .append(lg.color);
         }
+        for (int i = 0; i < a.saws.size(); i++) {
+            SawBlade sw = a.saws.get(i);
+            sb.append(";S,").append(Math.round(sw.baseX)).append(',')
+                    .append(Math.round(sw.baseY)).append(',')
+                    .append(Math.round(sw.ampX)).append(',')
+                    .append(Math.round(sw.ampY)).append(',')
+                    .append(Math.round(sw.freq * 100f)).append(',')
+                    .append(Math.round(sw.phase * 100f)).append(',')
+                    .append(Math.round(sw.r)).append(',')
+                    .append(sw.color);
+        }
         return sb.toString();
     }
 
@@ -484,6 +531,11 @@ public final class Maps {
                     a.laser(Float.parseFloat(tok[1]), Float.parseFloat(tok[2]),
                             Float.parseFloat(tok[3]), Float.parseFloat(tok[4]) / 100f,
                             Integer.parseInt(tok[5]));
+                } else if ("S".equals(kind) && tok.length >= 9 && a.saws.size() < 4) {
+                    a.saw(Float.parseFloat(tok[1]), Float.parseFloat(tok[2]),
+                            Float.parseFloat(tok[3]), Float.parseFloat(tok[4]),
+                            Float.parseFloat(tok[5]) / 100f, Float.parseFloat(tok[6]) / 100f,
+                            Float.parseFloat(tok[7]), Integer.parseInt(tok[8]));
                 }
             } catch (NumberFormatException ignored) {
             }
@@ -824,7 +876,50 @@ public final class Maps {
                     .bumper(860, 565, 28f, 645f, 0xFF22D3EE)
                     .bumper(1540, 565, 28f, 645f, 0xFFC084FC)
                     .pad(760, 860, 72).pad(1640, 860, 72)
-                    .haz(0, 900, 180, 160, HAZ_SPIKES).haz(2220, 900, 180, 160, HAZ_SPIKES)
+                    .haz(0, 900, 180, 160, HAZ_SPIKES).haz(2220, 900, 180, 160, HAZ_SPIKES),
+            new Arena("Phantom Dojo", 0xFF150E2E, 0xFF3E2258, 0xFF241B38, 0xFF38BDF8, 0xFF423166,
+                    2200, 1040, 836, 1364, 810)
+                    .add(180, 840, 1840, 200, 1)
+                    .add(300, 705, 340, 20, 1).add(930, 705, 340, 20, 1)
+                    .add(1560, 705, 340, 20, 1).add(980, 570, 240, 20, 3)
+                    .saw(1100, 645, 115f, 0f, 1.55f, 0f, 24f, 0xFF38BDF8)
+                    .pylon(470, 705, 0xFF38BDF8).pylon(1730, 705, 0xFF38BDF8)
+                    .pad(740, 840, 70).pad(1460, 840, 70)
+                    .haz(0, 885, 180, 155, HAZ_WATER).haz(2020, 885, 180, 155, HAZ_WATER),
+            new Arena("Sawblade Sanctum", 0xFF1F0A14, 0xFF561830, 0xFF2E1420, 0xFFFF2E63, 0xFF4C2236,
+                    2300, 1040, 874, 1426, 810)
+                    .add(180, 840, 1940, 200, 2)
+                    .add(320, 705, 360, 20, 2).add(970, 705, 360, 20, 2)
+                    .add(1620, 705, 360, 20, 2).add(1030, 570, 240, 20, 3)
+                    .saw(500, 635, 110f, 0f, 1.65f, 0f, 25f, 0xFFFF2E63)
+                    .saw(1800, 635, 110f, 0f, 1.65f, 3.14f, 25f, 0xFFFF2E63)
+                    .pylon(1150, 570, 0xFFFFD166)
+                    .portal(235, 645, 2065, 645, 0xFFFF2E63)
+                    .haz(0, 885, 180, 155, HAZ_SPIKES).haz(2120, 885, 180, 155, HAZ_SPIKES),
+            new Arena("Mirage Rift", 0xFF1E1208, 0xFF6B3A14, 0xFF342214, 0xFFFFB703, 0xFF58381E,
+                    2300, 1040, 874, 1426, 810)
+                    .add(190, 840, 1920, 200, 0)
+                    .add(330, 705, 340, 20, 0).add(980, 705, 340, 20, 0)
+                    .add(1630, 705, 340, 20, 0).add(1030, 570, 240, 20, 3)
+                    .saw(1150, 505, 105f, 0f, 1.50f, 0.8f, 24f, 0xFFFFB703)
+                    .laser(1150, 590, 705, 0.6f, 0xFFFF5E1A)
+                    .wind(740, 560, 150, 275, 0f, -1540f)
+                    .wind(1410, 560, 150, 275, 0f, -1540f)
+                    .bumper(500, 620, 26f, 625f, 0xFFFFB703)
+                    .bumper(1800, 620, 26f, 625f, 0xFF38BDF8)
+                    .haz(0, 885, 190, 155, HAZ_LAVA).haz(2110, 885, 190, 155, HAZ_LAVA),
+            new Arena("Eclipse Bastion", 0xFF060916, 0xFF1E1642, 0xFF151930, 0xFFC084FC, 0xFF2D2558,
+                    2400, 1060, 912, 1488, 830)
+                    .add(180, 860, 2040, 200, 3)
+                    .add(340, 725, 360, 20, 3).add(1020, 725, 360, 20, 3)
+                    .add(1700, 725, 360, 20, 3).add(1080, 590, 240, 20, 3)
+                    .saw(520, 655, 115f, 0f, 1.60f, 0f, 25f, 0xFFC084FC)
+                    .saw(1880, 655, 115f, 0f, 1.60f, 3.14f, 25f, 0xFF22D3EE)
+                    .laser(1200, 610, 725, 1.4f, 0xFFFF2E63)
+                    .portal(245, 685, 2155, 685, 0xFFC084FC)
+                    .pylon(1200, 590, 0xFFFFD166)
+                    .pad(760, 860, 72).pad(1640, 860, 72)
+                    .haz(0, 900, 180, 160, HAZ_LAVA).haz(2220, 900, 180, 160, HAZ_LAVA)
         };
     }
 

@@ -437,6 +437,9 @@ public final class Shots {
         tap(me, action("A_ED_TOOL_BASE") + 4); // LAVA
         me.pointerDown(1, 600f * ks, 442f * ks);
         me.pointerUp(1, 600f * ks, 442f * ks);
+        tap(me, action("A_ED_TOOL_BASE") + 11); // SAW
+        me.pointerDown(1, 600f * ks, 215f * ks);
+        me.pointerUp(1, 600f * ks, 215f * ks);
         shot(me, dir, "map-editor");
 
         // Phase 9 showcase 2: Live duel inside that player-built Custom Stage!
@@ -678,6 +681,31 @@ public final class Shots {
         hs.pointerMove(1, 215f * ks, 392f * ks);
         hs.tick(1f / 60f);
         shot(hs, dir, "hyperion-skill-overhaul");
+
+        // Phase 16 showcase: Sawblade Sanctum (Phantom Roll Afterimages + Perfect Dodge + Patrolling Plasma Saws)
+        Game ev = game(pw, ph);
+        call(ev, "debugStartMatch", new Class<?>[] { int.class, int.class }, 1, 33); // Sawblade Sanctum
+        call(ev, "debugStartFight", new Class<?>[] {});
+        Fighter evA = (Fighter) invoke(ev, "debugFighter", new Class<?>[] { int.class }, 0);
+        Fighter evB = (Fighter) invoke(ev, "debugFighter", new Class<?>[] { int.class }, 1);
+        float evFloor = Maps.ALL[33].platforms.get(0).r.top - Fighter.FEET;
+        evA.reset(760f, evFloor);
+        evB.reset(1080f, evFloor);
+        evA.spawnT = evB.spawnT = 0f;
+        evA.backGear = 2; // Archangel Wings
+        evB.backGear = 4; // Cyber Jetpack
+        evA.giveWeapon(Weapons.KATANA);
+        evB.giveWeapon(Weapons.TESLA_COIL);
+        evA.facing = 1;
+        evB.facing = -1;
+        evB.startAttack();
+        call(ev, "debugAddShot", new Class<?>[] { Projectile.class },
+                new Projectile(Weapons.TESLA_COIL, 1, 820f, evFloor - 8f, -860f, 0f));
+        call(ev, "triggerFighterEvade", new Class<?>[] { Fighter.class, int.class }, evA, 1);
+        for (int t = 0; t < 4; t++) {
+            ev.tick(1f / 60f);
+        }
+        shot(ev, dir, "phantom-evasion-saws");
 
         System.out.println("done");
     }

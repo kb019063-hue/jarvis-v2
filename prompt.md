@@ -12,13 +12,17 @@ mistakes; ignoring it means re-paying for them.
 An Android game written from scratch in plain Java + Canvas (no engine, no game
 framework), with the original as the fidelity target: one joystick where release
 casts the weapon skill, ragdoll knockouts, coins and weapon unlocks, the arena
-and mode structure, the menu. Current release is **0.3.25**, `versionCode 29`
+and mode structure, the menu. Current release is **0.3.26**, `versionCode 30`
 (bump `versionCode` and `versionName` on every round of changes).
 14 source files in `app/src/main/java/com/arena/duelist`.
 
 Shipped so far: 50 weapons (crowned by Tesla Cannon & Vortex Blade, `Balance`
 fair-TTK spread `1.7x`) + Per-Weapon Mastery Ranks (`Bronze`/`Silver`/`Gold` +
-Gold weapon-tip glints) + overhauled Special Skill engine (guard-release
+Gold weapon-tip glints) + Quick Double-Move Joystick Evasion Techniques (Ground
+Phantom Roll, Guard-Cancel Vault Roll, and Aerial Phantom Air-Dash via
+held-thumb double-nudge or lift-and-flick double-tap, cyan ghost afterimages,
+Perfect Dodge `+25%` Counter-Strike Surge & skill cooldown refund, plus CPU
+tactical evasion) + overhauled Special Skill engine (guard-release
 protection + guard-counter flicks, `90 ms` thumb peel-off stabilization, `0.22 s`
 near-ready/mantle skill input buffer, cliff-edge dash safety brake, hit-stop
 lunge anchoring, startup poise armor, active clash/parry/headshot cooldown
@@ -38,16 +42,17 @@ Golden Crown for `12.0s` per round, knock it loose with heavy hits, `+2.5s` K.O.
 bonus & instant mid-round respawns, 1P vs CPU or 2P Local), Sumo `KOOUT`
 Ring-Out Mode (infinite HP, escalating `%` knockback meter, side/pit blast
 zones, 1P vs CPU or 2P Local), 1–4 Fighter Party Arena (`4P FFA`, `2V2 TEAM`,
-and `3P FFA` with up to 4 simultaneous corner touch joysticks + CPU bots), 32
-plasma-laser, skill-pylon, bumper, warp, wind-tunnel, kinetic & interactive arenas (adding
-cycling Plasma Laser Gates across Laser Vault, Prism Citadel, Dynamo Foundry,
-and Apex Colosseum alongside Hyper-Charge Skill Pylons across Hyperion Spire, Alchemist Vault, Thunder
+and `3P FFA` with up to 4 simultaneous corner touch joysticks + CPU bots), 36
+plasma-sawblade, plasma-laser, skill-pylon, bumper, warp, wind-tunnel, kinetic & interactive arenas (adding
+patrolling Plasma Sawblades across Phantom Dojo, Sawblade Sanctum, Mirage Rift,
+and Eclipse Bastion alongside cycling Plasma Laser Gates across Laser Vault, Prism Citadel, Dynamo Foundry,
+and Apex Colosseum, Hyper-Charge Skill Pylons across Hyperion Spire, Alchemist Vault, Thunder
 Sanctum, and Omega Reactor, radial Shock-Ring Bumpers, bidirectional
 Warp Portals, Wind-Tunnel updrafts/gales, conveyor belts, oscillating hover
 ledges, jump pads, fusion barrels, and Vitality/Overcharge orbs) plus an in-game
-Custom Map Editor (persistent playable stage with 11 placement/erase brushes
-including Plasma Laser Gates, Skill Pylons, Bumpers & Portals, and 6 themes) and a football stadium,
-Player Progression (XP/Levels, Rank titles, Weapon Mastery, 10 claimable Achievements, and a
+Custom Map Editor (3 independent custom slots `SLOT 1..3`, 12 placement/erase brushes
+including Patrolling Sawblades, Plasma Laser Gates, Skill Pylons, Bumpers & Portals, and 6 themes) and a football stadium,
+Player Progression (XP/Levels, Rank titles, Weapon Mastery, Daily Bounty Bout `+150c`, 12 claimable Achievements, and a
 7-day Daily Login Streak Chest), 10 battle modifiers (Standard, Giant Gear,
 Turbo, Super Jump, Mystery Swap, Vampire, Radioactive, Random Gravity, Mirror
 Match, Blind Health), 11 modes (1P, 2P, Arms Race, Bomb Tag, Crown Rush, KOOUT Sumo, Party

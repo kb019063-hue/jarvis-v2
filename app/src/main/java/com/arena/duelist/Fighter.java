@@ -166,6 +166,25 @@ public final class Fighter {
     public float bumperCd;
     /** Cooldown after getting zapped by a stage Plasma Laser Gate so beams never multi-hit every frame. */
     public float laserZapCd;
+    /** Cooldown after brushing a stage Plasma Sawblade so spinning teeth never multi-hit every frame. */
+    public float sawHitCd;
+    /** Evasion Techniques (Ground Roll, Guard-Cancel Vault, Aerial Air-Dash) & Perfect Dodge Counter. */
+    public static final float EVADE_COOLDOWN = 1.25f;
+    public static final float EVADE_DUR = 0.24f;
+    public float evadeT;
+    public float evadeCd;
+    public int evadeDir = 1;
+    public int evadeKind; // 0 = Phantom Roll, 1 = Guard-Cancel Roll, 2 = Aerial Air-Dash
+    public boolean evadeGroundSafe;
+    public boolean airEvadeUsed;
+    public boolean evadeRewarded;
+    public float counterSurgeT;
+    public float recentShieldT;
+    private static final int GHOST_CAP = 3;
+    private final float[] ghostX = new float[GHOST_CAP];
+    private final float[] ghostY = new float[GHOST_CAP];
+    private final float[] ghostAlpha = new float[GHOST_CAP];
+    private float ghostSampleCd;
     /** Bomb Tag hot-potato carrier haste (+18% sprint speed). */
     public boolean bombTagHaste;
     /** Arms Race final-tier Golden Champion Fists (+14% speed + blazing golden knuckle aura). */
@@ -547,6 +566,9 @@ public final class Fighter {
         skillArmorT = 0f;
         skillGroundSafe = false;
         queuedSkillT = 0f;
+        evadeT = 0f;
+        evadeGroundSafe = false;
+        counterSurgeT = 0f;
         down = false; // no recovery once dead; the body is now a corpse
         limp = 1f;
         vy = -280f;
@@ -640,6 +662,67 @@ public final class Fighter {
         float dir = facing >= 0 ? 1f : -1f;
         whipVel = dir * 16.5f;
         whipSlashT = Math.max(whipSlashT, 0.20f);
+    }
+
+    /** True when this fighter can execute a joystick double-move Evasion Technique right now. */
+    public boolean canEvade() {
+        return !dead && !down && spawnT <= 0f && hurtT <= 0f && mantleT <= 0f
+                && evadeCd <= 0f && evadeT <= 0f && (onGround || !airEvadeUsed);
+    }
+
+    /**
+     * Launches one of three context-sensitive Evasion Techniques:
+     * 0 = Grounded Phantom Sidestep, 1 = Guard-Cancel Vault Roll, 2 = Aerial Air-Dash.
+     */
+    public boolean triggerEvade(int dir, float cdScale) {
+        if (!canEvade()) {
+            return false;
+        }
+        int d = dir >= 0 ? 1 : -1;
+        float haste = (bombTagHaste ? 1.15f : (goldenFists ? 1.12f : 1f))
+                * (chillT > 0f ? 0.78f : 1f) * speedScale;
+        evadeDir = d;
+        evadeRewarded = false;
+        if (!onGround) {
+            evadeKind = 2; // Aerial Phantom Air-Dash (1 per jump/airtime)
+            airEvadeUsed = true;
+            evadeGroundSafe = false;
+            evadeT = 0.21f;
+            vx = d * 645f * haste;
+            vy = Math.min(vy * 0.22f, -80f);
+            iframes = Math.max(iframes, 0.20f);
+        } else if (shieldOn || shieldHeld || recentShieldT > 0f) {
+            evadeKind = 1; // Guard-Cancel Vault Roll out of shield/crouch
+            evadeGroundSafe = !kooutMode;
+            evadeT = 0.23f;
+            vx = d * 655f * haste;
+            vy = -95f;
+            iframes = Math.max(iframes, 0.21f);
+        } else {
+            evadeKind = 0; // Grounded Phantom Sidestep / Combat Roll
+            evadeGroundSafe = !kooutMode;
+            evadeT = EVADE_DUR;
+            vx = d * 695f * haste;
+            iframes = Math.max(iframes, 0.21f);
+        }
+        evadeCd = EVADE_COOLDOWN * Math.max(0.45f, cdScale);
+        shieldOn = false;
+        shieldHeld = false;
+        recentShieldT = 0f;
+        crouch = false;
+        impulseT = Math.max(impulseT, evadeT + 0.04f);
+        facing = d;
+        // Seed initial afterimage silhouette at departure spot
+        for (int i = GHOST_CAP - 1; i > 0; i--) {
+            ghostX[i] = ghostX[i - 1];
+            ghostY[i] = ghostY[i - 1];
+            ghostAlpha[i] = ghostAlpha[i - 1];
+        }
+        ghostX[0] = x;
+        ghostY[0] = y;
+        ghostAlpha[0] = 0.88f;
+        ghostSampleCd = 0.045f;
+        return true;
     }
 
     public float offHandX() {
@@ -791,6 +874,43 @@ public final class Fighter {
         if (laserZapCd > 0f) {
             laserZapCd = Math.max(0f, laserZapCd - dt);
         }
+        if (sawHitCd > 0f) {
+            sawHitCd = Math.max(0f, sawHitCd - dt);
+        }
+        if (evadeCd > 0f) {
+            evadeCd = Math.max(0f, evadeCd - dt);
+        }
+        if (shieldOn || shieldHeld) {
+            recentShieldT = 0.28f;
+        } else if (recentShieldT > 0f) {
+            recentShieldT = Math.max(0f, recentShieldT - dt);
+        }
+        if (counterSurgeT > 0f) {
+            counterSurgeT = Math.max(0f, counterSurgeT - dt);
+        }
+        if (evadeT > 0f) {
+            evadeT = Math.max(0f, evadeT - dt);
+            ghostSampleCd -= dt;
+            if (ghostSampleCd <= 0f) {
+                for (int gi = GHOST_CAP - 1; gi > 0; gi--) {
+                    ghostX[gi] = ghostX[gi - 1];
+                    ghostY[gi] = ghostY[gi - 1];
+                    ghostAlpha[gi] = ghostAlpha[gi - 1];
+                }
+                ghostX[0] = x;
+                ghostY[0] = y;
+                ghostAlpha[0] = 0.80f;
+                ghostSampleCd = 0.045f;
+            }
+            if (evadeT <= 0f) {
+                evadeGroundSafe = false;
+            }
+        }
+        for (int gi = 0; gi < GHOST_CAP; gi++) {
+            if (ghostAlpha[gi] > 0f) {
+                ghostAlpha[gi] = Math.max(0f, ghostAlpha[gi] - dt * 3.8f);
+            }
+        }
         if (iframes > 0f) {
             iframes -= dt;
         }
@@ -923,10 +1043,10 @@ public final class Fighter {
         if (shieldBroken && shield >= maxShield * SHIELD_RESTORE) {
             shieldBroken = false;
         }
-        shieldOn = shieldAllowed && shieldHeld && canAct && shield > 0 && !shieldBroken;
+        shieldOn = shieldAllowed && shieldHeld && canAct && evadeT <= 0f && shield > 0 && !shieldBroken;
         // House rule from the original: with the energy shield switched off, DEF
         // makes the fighter bend down (crouch) instead.
-        crouch = !shieldAllowed && shieldHeld && canAct && onGround;
+        crouch = !shieldAllowed && shieldHeld && canAct && evadeT <= 0f && onGround;
 
         // Athletic ledge vault: when a fighter catches an outer platform lip
         // while descending, smoothly haul up onto the platform instead of
@@ -945,6 +1065,7 @@ public final class Fighter {
                 x = mantleTargetX;
                 y = mantleTargetY;
                 onGround = true;
+                airEvadeUsed = false;
                 coyote = 0.1f;
                 mantleCooldown = 0.28f;
                 landed = true;
@@ -1041,12 +1162,15 @@ public final class Fighter {
 
         prevBottom = y + FEET;
         prevTop = y - headExtent();
-        if (skillDashT > 0f && skillGroundSafe && !kooutMode && Math.abs(vx) > 220f) {
+        if (((skillDashT > 0f && skillGroundSafe) || (evadeT > 0f && evadeGroundSafe))
+                && !kooutMode && Math.abs(vx) > 220f) {
             float lookX = x + (vx > 0f ? 38f : -38f);
             if (!hasSafeSurfaceAhead(arena, lookX, y + FEET)) {
                 vx *= 0.18f;
                 skillDashT = 0f;
                 skillGroundSafe = false;
+                evadeT = 0f;
+                evadeGroundSafe = false;
             }
         }
         x += vx * dt;
@@ -1056,6 +1180,9 @@ public final class Fighter {
         float preCollideVy = vy;
         onGround = false;
         collide(arena, dt, wasGround);
+        if (onGround) {
+            airEvadeUsed = false;
+        }
         if (!gravityOn && y - headExtent() < arena.bounds.top) {
             // Safety net for low-G: nothing may leave the world through the sky.
             y = arena.bounds.top + headExtent();
@@ -1219,7 +1346,9 @@ public final class Fighter {
     private void poseNow() {
         float landDip = landSquashT > 0f
                 ? (float) Math.sin((landSquashT / 0.20f) * Math.PI) * 0.14f : 0f;
-        float squash = ((crouch && onGround && !dead) ? 0.72f : 1f) - landDip;
+        float evadeArc = evadeT > 0f
+                ? (float) Math.sin((1f - evadeT / EVADE_DUR) * Math.PI) : 0f;
+        float squash = ((crouch && onGround && !dead) ? 0.72f : 1f) - landDip - evadeArc * 0.18f;
         float stride = Math.min(1f, Math.abs(vx) / 240f);
         float breath = (!dead && !down)
                 ? (float) Math.sin(anim * 2.7f + walkPhase * 0.35f) : 0f;
@@ -1228,13 +1357,13 @@ public final class Fighter {
                 - breath * 1.1f * (1f - stride)
                 : 0f;
         float sign = facing >= 0 ? 1f : -1f;
-        float neckY = -20f - bob * 0.7f;
-        float hipY = 6f - bob * 0.3f;
+        float neckY = -20f - bob * 0.7f + evadeArc * 3.5f;
+        float hipY = 6f - bob * 0.3f + evadeArc * 4.0f;
         float shoulderY = neckY + 7f;
         float armLen = 24f;
 
         float lean = Math.max(-1f, Math.min(1f, vx / 320f)) * 4.8f
-                + sign * (1f - stride) * 1.0f;
+                + sign * (1f - stride) * 1.0f + evadeDir * evadeArc * 7.5f;
         float shoulderX = lean + (float) Math.sin(walkPhase) * 1.4f * stride;
         float aimLength = (float) Math.sqrt(aimX * aimX + aimY * aimY);
         float baseAngle = aimLength < 0.2f
@@ -1879,6 +2008,18 @@ public final class Fighter {
         landed = false;
         landSquashT = 0f;
         portalCd = 0f;
+        bumperCd = 0f;
+        laserZapCd = 0f;
+        sawHitCd = 0f;
+        evadeT = 0f;
+        evadeCd = 0f;
+        evadeGroundSafe = false;
+        airEvadeUsed = false;
+        evadeRewarded = false;
+        counterSurgeT = 0f;
+        for (int gi = 0; gi < GHOST_CAP; gi++) {
+            ghostAlpha[gi] = 0f;
+        }
         scarfInit = false;
         coyote = 0f;
         walkPhase = 0f;
@@ -1901,9 +2042,10 @@ public final class Fighter {
 
     /** Draw the shared clean stickman model from either live or pose joints. */
     private void drawBody(Painter g) {
+        drawEvadeAfterimages(g);
         int bodyColor = flashT > 0f ? 0xFFFFFFFF : color;
         boolean ghost = (spawnT > 0f && ((int) (spawnT * 20f) % 2 == 0))
-                || (iframes > 0f && ((int) (iframes * 20f) % 2 == 0));
+                || (iframes > 0f && evadeT <= 0f && ((int) (iframes * 20f) % 2 == 0));
         int outline = outlineColor(bodyColor);
         float op = ghost ? (120f / 255f) : 1f;
         if (ghost) {
@@ -1919,12 +2061,40 @@ public final class Fighter {
             g.alpha(120);
         }
         drawForegroundGrip(g, body.x, body.y, bodyColor, outline);
+        if (counterSurgeT > 0f) {
+            int surgeA = Math.min(220, (int) (counterSurgeT * 340f));
+            g.circle(body.x[Ragdoll.HAND_R], body.y[Ragdoll.HAND_R], 8.2f,
+                    Painter.withAlpha(0xFF38BDF8, surgeA / 2));
+            g.circle(body.x[Ragdoll.HAND_L], body.y[Ragdoll.HAND_L], 7.0f,
+                    Painter.withAlpha(0xFFFFD166, surgeA / 2));
+        }
         if (shieldOn && shield > 0f) {
             drawShield(g, (body.x[Ragdoll.CHEST] + body.x[Ragdoll.HIPS]) * 0.5f,
                     (body.y[Ragdoll.CHEST] + body.y[Ragdoll.HIPS]) * 0.5f);
         }
         g.reset();
         drawHealthBar(g, body.x[Ragdoll.HEAD], body.y[Ragdoll.HEAD]);
+    }
+
+    /** Renders up to 3 zero-allocation translucent phantom afterimages behind an evading stickman. */
+    private void drawEvadeAfterimages(Painter g) {
+        int baseTint = counterSurgeT > 0f ? 0xFFFFD166 : 0xFF38BDF8;
+        int ghostCol = Painter.mix(color, baseTint, 0.62f);
+        for (int i = GHOST_CAP - 1; i >= 0; i--) {
+            float a = ghostAlpha[i];
+            if (a <= 0.04f) continue;
+            int alpha = Math.min(135, (int) (a * 145f));
+            int col = Painter.withAlpha(ghostCol, alpha);
+            float gx = ghostX[i];
+            float gy = ghostY[i];
+            float dir = evadeDir;
+            g.circle(gx + dir * 6f, gy - 25f, 8.8f, col);
+            g.stroke(gx + dir * 4f, gy - 17f, gx - dir * 2f, gy + 6f, 4.8f, col);
+            g.stroke(gx + dir * 3f, gy - 12f, gx - dir * 13f, gy - 4f, 3.4f, col);
+            g.stroke(gx + dir * 3f, gy - 12f, gx + dir * 15f, gy - 6f, 3.4f, col);
+            g.stroke(gx - dir * 2f, gy + 6f, gx - dir * 14f, gy + 26f, 3.8f, col);
+            g.stroke(gx - dir * 2f, gy + 6f, gx + dir * 12f, gy + 24f, 3.8f, col);
+        }
     }
 
     /** Same joint renderer for the customize preview; no separate cartoon pose. */

@@ -16,6 +16,7 @@ public final class Cpu {
     private float attackTimer;
     private float move;
     private boolean jump, attack, shield;
+    private int evadeDir;
     private float aimX = 1f, aimY = 0f;
 
     /** Committed landing platform while airborne; prevents panic jump spam. */
@@ -33,6 +34,7 @@ public final class Cpu {
         jump = false;
         attack = false;
         shield = false;
+        evadeDir = 0;
         aimX = 1f;
         aimY = 0f;
         routePlatform = -1;
@@ -61,6 +63,12 @@ public final class Cpu {
         boolean j = jump;
         jump = false;
         return j;
+    }
+
+    public int consumeEvade() {
+        int e = evadeDir;
+        evadeDir = 0;
+        return e;
     }
 
     public boolean attack() {
@@ -173,9 +181,37 @@ public final class Cpu {
         boolean ready = !me.attacking && me.cooldown <= 0f
                 && me.hurtT <= 0f && me.spawnT <= 0f;
         attack = false;
+        evadeDir = 0;
+
+        // Tactical Evasion Techniques (Phantom Roll / Cross-Up / Air-Dash) for NORMAL..IMPOSSIBLE:
+        if (tier >= 1 && me.canEvade() && !arena.saws.isEmpty()) {
+            for (int si = 0; si < arena.saws.size(); si++) {
+                Maps.SawBlade sw = arena.saws.get(si);
+                float sx = sw.xAt(arena.worldTime);
+                float sy = sw.yAt(arena.worldTime);
+                if (Math.hypot(me.x - sx, (me.y - 6f) - sy) < sw.r + 34f) {
+                    int pref = dir != 0 ? (int) dir : (me.x >= sx ? 1 : -1);
+                    evadeDir = safeEvadeDir(me, arena, pref);
+                    break;
+                }
+            }
+        }
 
         // Tactical projectile & melee defense for HARD (2), INSANE (3), and IMPOSSIBLE (4).
         float shotThreatT = incomingProjectileEta(me, shots);
+        if (evadeDir == 0 && tier >= 2 && me.canEvade()) {
+            boolean dodgeShot = shotThreatT > 0f
+                    && shotThreatT <= (tier == 4 ? 0.24f : 0.18f)
+                    && (me.shieldBroken || me.shield < 24f || (tier >= 3 && rnd.nextFloat() < 0.36f));
+            boolean dodgeMelee = foe.attacking && Math.abs(dy) < 58f
+                    && dist <= foe.weaponReach() + 40f
+                    && (foe.skillDashT > 0f || me.shieldBroken
+                    || (tier >= 3 && !ready && rnd.nextFloat() < (tier == 4 ? 0.52f : 0.24f)));
+            if (dodgeShot || dodgeMelee) {
+                int pref = ranged ? (int) -dir : (int) dir; // melee cross-ups through foe; ranged backsteps
+                evadeDir = safeEvadeDir(me, arena, pref);
+            }
+        }
         boolean canParryBlade = !ranged && !me.isFistStyle()
                 && me.weapon != Weapons.HAMMER;
         float parryWindow = tier == 4 ? 0.28f : 0.19f;
@@ -680,6 +716,26 @@ public final class Cpu {
 
     private float clamp(float value, float min, float max) {
         return Math.max(min, Math.min(max, value));
+    }
+
+    /** Picks a cliff- and hazard-safe horizontal dodge direction (+1 or -1), or 0 if boxed in. */
+    private int safeEvadeDir(Fighter me, Maps.Arena arena, int preferred) {
+        int p = preferred >= 0 ? 1 : -1;
+        float checkSpan = 128f;
+        if (me.x + p * checkSpan > arena.bounds.left + 44f
+                && me.x + p * checkSpan < arena.bounds.right - 44f
+                && !hazardDanger(me, arena, me.x + p * 84f, 44f)
+                && (!me.onGround || hasFooting(arena, me.x + p * 92f, me.y + Fighter.FEET))) {
+            return p;
+        }
+        int alt = -p;
+        if (me.x + alt * checkSpan > arena.bounds.left + 44f
+                && me.x + alt * checkSpan < arena.bounds.right - 44f
+                && !hazardDanger(me, arena, me.x + alt * 84f, 44f)
+                && (!me.onGround || hasFooting(arena, me.x + alt * 92f, me.y + Fighter.FEET))) {
+            return alt;
+        }
+        return 0;
     }
 
     /** True when a horizontal position leads into a hazard on this level. */

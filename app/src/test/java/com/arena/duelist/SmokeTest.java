@@ -2401,7 +2401,7 @@ public class SmokeTest {
 
     @Test
     public void interactiveStagePadsBarrelsAndOrbsWorkCleanly() {
-        assertEquals("expanded roster should have 32 arenas (8x4 / 6x6 grid)", 32, Maps.ALL.length);
+        assertEquals("expanded roster should have 36 arenas (9x4 / 6x6 grid)", 36, Maps.ALL.length);
         assertEquals("Sky Citadel", Maps.ALL[10].name);
         assertEquals("Cyber Foundry", Maps.ALL[11].name);
         assertEquals("Factory Belt", Maps.ALL[12].name);
@@ -3974,7 +3974,7 @@ public class SmokeTest {
     @Test
     public void phase15PlasmaLaserGatesCycleZapAndSerializeInCustomMapEditor() {
         boot();
-        assertEquals(32, Maps.ALL.length);
+        assertEquals(36, Maps.ALL.length);
         assertEquals("Laser Vault", Maps.ALL[28].name);
         assertEquals("Prism Citadel", Maps.ALL[29].name);
         assertEquals("Dynamo Foundry", Maps.ALL[30].name);
@@ -4073,6 +4073,302 @@ public class SmokeTest {
         assertEquals(220, bounty);
         assertEquals(c0 + 220, game.profile.coins);
         game.draw(canvas);
+    }
+
+    @Test
+    public void phase16JoystickDoubleMoveEvadeTechniquesAndPerfectDodgeCounterSurge() {
+        boot();
+        game.debugStartMatch(1, 33); // Sawblade Sanctum
+        game.debugStartFight();
+        game.debugSuppressPickups();
+        Fighter p1 = game.debugFighter(0);
+        Fighter p2 = game.debugFighter(1);
+        p2.cpu = false;
+        float floorY = Maps.ALL[33].platforms.get(0).r.top - Fighter.FEET;
+        float sScale = SCREEN_H / 540f;
+        float sx = 80f * sScale;
+        float sy = (540f - 80f) * sScale;
+
+        // 1. Held-Thumb Double-Nudge (right -> relax near center -> right) triggers Ground Phantom Roll
+        //    even while skill ring is 100% ready (abilityT == 0f), WITHOUT firing release skill!
+        p1.reset(620f, floorY);
+        p2.reset(1500f, floorY);
+        p1.spawnT = p2.spawnT = 0f;
+        p1.giveWeapon(Weapons.KATANA);
+        p1.abilityT = 0f;
+        game.pointerDown(1, sx, sy);
+        game.pointerMove(1, sx + 64f, sy);
+        step(3);
+        game.pointerMove(1, sx + 6f, sy); // relax thumb near stick center without lifting!
+        step(2);
+        game.pointerMove(1, sx + 68f, sy); // second quick push in same direction!
+        step(1);
+        assertTrue("Held-thumb double-nudge triggers Ground Phantom Roll", p1.evadeT > 0f);
+        assertEquals("Ground evade selects kind 0 in +1 direction", 0, p1.evadeKind);
+        assertEquals(1, p1.evadeDir);
+        assertEquals("Held double-nudge preserves weapon skill cooldown", 0f, p1.abilityT, 0.01f);
+        game.pointerUp(1, sx, sy);
+
+        // 2. Quick Lift-and-Flick Double-Tap (tap left -> lift -> tap left) triggers Phantom Roll
+        step(80); // let evade cooldown reset
+        p1.abilityT = 2.5f;
+        game.pointerDown(1, sx, sy);
+        game.pointerMove(1, sx - 66f, sy);
+        step(3);
+        game.pointerUp(1, sx - 66f, sy);
+        step(3);
+        game.pointerDown(1, sx, sy);
+        game.pointerMove(1, sx - 68f, sy);
+        step(1);
+        assertTrue("Lift-and-flick double-tap triggers Phantom Roll left",
+                p1.evadeT > 0f && p1.evadeDir == -1);
+        game.pointerUp(1, sx, sy);
+
+        // 3. Guard-Cancel Vault Roll (shield raised -> double-move sideways -> evadeKind == 1)
+        step(80);
+        p1.reset(700f, floorY);
+        p1.spawnT = 0f;
+        p1.shield = 100f;
+        game.pointerDown(1, sx, sy);
+        game.pointerMove(1, sx, sy + 72f);
+        step(4);
+        assertTrue("Shield raised before guard-cancel", p1.shieldOn);
+        game.pointerMove(1, sx + 66f, sy);
+        step(2);
+        game.pointerMove(1, sx + 5f, sy);
+        step(2);
+        game.pointerMove(1, sx + 68f, sy);
+        step(1);
+        assertTrue("Guard-cancel triggers Vault Roll (evadeKind == 1)",
+                p1.evadeT > 0f && p1.evadeKind == 1 && !p1.shieldOn);
+        game.pointerUp(1, sx, sy);
+
+        // 4. Aerial Phantom Air-Dash (once per airtime, resets upon landing)
+        step(80);
+        p1.reset(700f, floorY - 190f);
+        p1.spawnT = 0f;
+        p1.onGround = false;
+        p1.vy = 140f;
+        game.pointerDown(1, sx, sy);
+        game.pointerMove(1, sx + 66f, sy);
+        step(2);
+        game.pointerMove(1, sx + 4f, sy);
+        step(2);
+        game.pointerMove(1, sx + 68f, sy);
+        step(1);
+        assertTrue("Airborne double-move triggers Aerial Phantom Air-Dash (kind == 2)",
+                p1.evadeT > 0f && p1.evadeKind == 2 && p1.airEvadeUsed);
+        assertFalse("Air-Dash locked until fighter lands", p1.canEvade());
+        game.pointerUp(1, sx, sy);
+        step(90);
+        assertTrue("Landing resets airEvadeUsed", p1.onGround && !p1.airEvadeUsed);
+
+        // 5. Perfect Dodge through rival bullet -> 0 damage, skill refund, +25% Counter-Strike Surge!
+        p1.reset(720f, floorY);
+        p2.reset(980f, floorY);
+        p1.spawnT = p2.spawnT = 0f;
+        p1.backGear = 2; // Archangel Wings
+        p2.backGear = 4; // Cyber Jetpack
+        p1.health = 100f;
+        p2.health = 100f;
+        p1.giveWeapon(Weapons.KATANA);
+        p2.giveWeapon(Weapons.TESLA_COIL);
+        p2.facing = -1;
+        p1.abilityT = 3.0f;
+        int dodgesBefore = game.profile.perfectDodges;
+        Projectile sniperShot = new Projectile(Weapons.TESLA_COIL, 1, 756f, floorY - 8f, -900f, 0f);
+        game.debugAddShot(sniperShot);
+        assertTrue(game.triggerFighterEvade(p1, 1));
+        step(4);
+        shot("phantom-evasion-saws");
+        assertEquals("Evade i-frames phase cleanly through rival bolt", 100f, p1.health, 0.01f);
+        assertTrue("Narrow-margin evade awards Perfect Dodge + Counter Surge",
+                p1.evadeRewarded && p1.counterSurgeT > 0f && p1.abilityT < 2.0f);
+        assertEquals(dodgesBefore + 1, game.profile.perfectDodges);
+
+        // Counter-Strike Surge boosts next unshielded attack by +25% and consumes surge!
+        p1.reset(700f, floorY);
+        p2.reset(742f, floorY);
+        p1.spawnT = p2.spawnT = 0f;
+        p2.health = 100f;
+        p1.giveWeapon(Weapons.SWORD);
+        p1.facing = 1;
+        p1.counterSurgeT = 0.60f;
+        p1.startAttack();
+        step(12);
+        float normalMax = Weapons.DEFS[Weapons.SWORD].damage * 1.15f; // even above non-headshot body hit
+        assertTrue("Counter-Strike Surge deals empowered damage and consumes counterSurgeT",
+                p2.health < 100f - Weapons.DEFS[Weapons.SWORD].damage * 1.05f && p1.counterSurgeT == 0f);
+        assertTrue(normalMax > 0f);
+
+        // Unlock & claim Phantom Dancer achievement (index 10, +200c)
+        game.profile.perfectDodges = 5;
+        game.profile.evaluateAchievements();
+        assertTrue("5 Perfect Dodges unlock Phantom Dancer achievement (index 10)",
+                game.profile.isAchievementUnlocked(10));
+        int cBefore = game.profile.coins;
+        assertEquals(200, game.profile.claimAchievement(10));
+        assertEquals(cBefore + 200, game.profile.coins);
+    }
+
+    @Test
+    public void phase16SawbladesMultiSlotCustomMapEditorAndFourNewArenas() {
+        boot();
+        assertEquals(36, Maps.ALL.length);
+        assertEquals("Phantom Dojo", Maps.ALL[32].name);
+        assertEquals("Sawblade Sanctum", Maps.ALL[33].name);
+        assertEquals("Mirage Rift", Maps.ALL[34].name);
+        assertEquals("Eclipse Bastion", Maps.ALL[35].name);
+        assertFalse("Phantom Dojo features patrolling Plasma Sawblades", Maps.ALL[32].saws.isEmpty());
+        assertFalse("Eclipse Bastion combines Sawblades + Laser Gates",
+                Maps.ALL[35].saws.isEmpty() || Maps.ALL[35].lasers.isEmpty());
+
+        // SawBlade contact damages normal fighter, while evading fighter phases right through!
+        game.debugStartMatch(1, 32);
+        game.debugStartFight();
+        game.debugSuppressPickups();
+        Maps.Arena custom = Maps.createCustomArena();
+        Maps.resetCustomArena(custom, true);
+        Maps.SawBlade saw = new Maps.SawBlade(900f, 822f, 0f, 0f, 1.4f, 0f, 26f, 0xFFFF9F1C);
+        custom.saws.add(saw);
+        game.debugSetArena(custom);
+
+        Fighter p1 = game.debugFighter(0);
+        Fighter p2 = game.debugFighter(1);
+        p2.cpu = false;
+        float floorY = custom.platforms.get(0).r.top - Fighter.FEET;
+
+        // Phasing through saw via evade triggers Perfect Dodge with zero damage
+        p1.reset(900f, floorY);
+        p1.spawnT = 0f;
+        p1.health = 100f;
+        assertTrue(game.triggerFighterEvade(p1, 1));
+        p1.x = 900f;
+        step(2);
+        assertEquals("Phantom Roll phases safely through Plasma Sawblade", 100f, p1.health, 0.01f);
+        assertTrue("Phasing through Sawblade awards Perfect Dodge", p1.evadeRewarded);
+
+        // Standing in Sawblade without evade deals non-lethal slice damage + immunity window
+        step(30);
+        p1.reset(900f, floorY);
+        p1.spawnT = 0f;
+        p1.health = 100f;
+        step(3);
+        assertTrue("Exposed contact with Plasma Sawblade deals slice damage + sets sawHitCd",
+                p1.health < 100f && p1.sawHitCd > 0f);
+        game.draw(canvas);
+
+        // Custom Arena ;S, serialization + 3-Slot Custom Map switching
+        String encoded = Maps.serializeCustom(custom);
+        assertTrue("Serialized custom arena contains ;S, sawblade token", encoded.contains(";S,900,822,"));
+        Maps.Arena restored = Maps.createCustomArena();
+        Maps.deserializeCustom(restored, encoded);
+        assertEquals("Deserialized custom arena restores SawBlade", 1, restored.saws.size());
+
+        // Place a SAW hazard with the new SAW brush (tool 11) in Slot 1, then cycle Slot 1 -> 2 -> 3 -> 1!
+        boot();
+        assertTrue(tapAction("A_QUICK"));
+        assertTrue(tapAction("A_LOADOUT_NEXT"));
+        assertTrue(tapAction("A_MAP_EDITOR_TOGGLE"));
+        assertTrue("Map Editor opened", game.debugIsMapEditorOpen());
+        assertTrue(tapAction("A_ED_CLEAR"));
+        float k = SCREEN_H / 540f;
+        game.draw(canvas);
+        float[] sawToolBtn = game.debugBtnCenter(Game.A_ED_TOOL_BASE + 11); // SAW brush
+        assertNotNull("Map Editor palette exposes 12th brush SAW", sawToolBtn);
+        game.pointerDown(1, sawToolBtn[0] * k, sawToolBtn[1] * k);
+        game.pointerUp(1, sawToolBtn[0] * k, sawToolBtn[1] * k);
+        // Tap stage canvas center to place a patrolling Plasma Sawblade in Slot 1
+        game.pointerDown(1, (SCREEN_W * 0.5f), 220f * k);
+        game.pointerUp(1, (SCREEN_W * 0.5f), 220f * k);
+        assertEquals("SAW brush places a patrolling SawBlade in Slot 1",
+                1, game.debugCustomArena().saws.size());
+        assertTrue(game.profile.getActiveCustomMap().contains(";S,"));
+
+        assertTrue("Map Editor toolbar exposes SLOT 1..3 button", tapAction("A_ED_SLOT"));
+        assertEquals("Tapping SLOT advances to Slot 2 (index 1)", 1, game.profile.customMapSlot);
+        assertEquals("Slot 2 starts clean without overwriting Slot 1", 0, game.debugCustomArena().saws.size());
+        assertTrue(tapAction("A_ED_SLOT"));
+        assertEquals(2, game.profile.customMapSlot);
+        assertTrue(tapAction("A_ED_SLOT"));
+        assertEquals("Cycling past Slot 3 wraps back to Slot 1 with saved sawblade arena intact",
+                0, game.profile.customMapSlot);
+        assertEquals("Slot 1 restores its saved SawBlade", 1, game.debugCustomArena().saws.size());
+        assertTrue(game.profile.getActiveCustomMap().contains(";S,"));
+    }
+
+    @Test
+    public void phase16CpuTacticalEvasionAndDailyBountyBout() {
+        boot();
+        game.debugStartMatch(0, 0);
+        game.debugStartFight();
+        game.debugSuppressPickups();
+        Fighter p1 = game.debugFighter(0);
+        Fighter cpuF = game.debugFighter(1);
+        float floorY = Maps.ALL[0].platforms.get(0).r.top - Fighter.FEET;
+
+        // 1. High-tier CPU tactically phantom-dodges an imminent incoming projectile!
+        p1.reset(480f, floorY);
+        cpuF.reset(800f, floorY);
+        p1.spawnT = cpuF.spawnT = 0f;
+        p1.cpu = false;
+        cpuF.cpu = true;
+        cpuF.shield = 10f; // low shield -> CPU prioritizes Phantom Roll evasion!
+        game.profile.difficulty = 4; // IMPOSSIBLE
+        Projectile incoming = new Projectile(Weapons.SNIPER, 0, 680f, floorY - 8f, 920f, 0f);
+        game.debugAddShot(incoming);
+        boolean cpuEvaded = false;
+        for (int f = 0; f < 8; f++) {
+            step(1);
+            if (cpuF.evadeT > 0f) {
+                cpuEvaded = true;
+                break;
+            }
+        }
+        assertTrue("High-tier CPU triggers evasion against imminent incoming Sniper round", cpuEvaded);
+
+        // 2. Daily Bounty bout launches from Trophies modal, pays +150 bonus once per day, & unlocks Bounty Hunter
+        boot();
+        game.profile.lastBountyDay = -1L;
+        game.profile.bountyClears = 0;
+        assertTrue(tapAction("A_TROPHIES_TOGGLE"));
+        assertTrue(game.debugIsTrophiesOpen());
+        int coinsStart = game.profile.coins;
+        assertTrue("Trophies modal exposes and launches DAILY BOUNTY button", tapAction("A_DAILY_BOUNTY"));
+        assertEquals("Daily Bounty launches Play screen", 5, game.debugScreen());
+        for (int r = 0; r < 2; r++) {
+            game.debugStartFight();
+            game.debugFighter(1).kill(0);
+            game.tick(1f / 60f);
+            for (int t = 0; t < 320 && game.debugPhase() != 1 && game.debugScreen() != 6; t++) {
+                game.tick(1f / 60f);
+            }
+        }
+        assertEquals("Winning Daily Bounty reaches Result screen", 6, game.debugScreen());
+        assertEquals(1, game.profile.bountyClears);
+        assertTrue("Daily Bounty victory awards +150 bounty bonus on top of match payout",
+                game.profile.coins >= coinsStart + 185);
+        assertTrue("Clearing a Daily Bounty unlocks Bounty Hunter achievement (index 11)",
+                game.profile.isAchievementUnlocked(11));
+        int cPreClaim = game.profile.coins;
+        assertEquals(180, game.profile.claimAchievement(11));
+        assertEquals(cPreClaim + 180, game.profile.coins);
+
+        // Replaying Daily Bounty on the same day awards standard match coins only (no duplicate +150c)
+        int coinsBeforeReplay = game.profile.coins;
+        assertTrue(tapAction("A_MENU"));
+        assertTrue(tapAction("A_TROPHIES_TOGGLE"));
+        assertTrue(tapAction("A_DAILY_BOUNTY"));
+        for (int r = 0; r < 2; r++) {
+            game.debugStartFight();
+            game.debugFighter(1).kill(0);
+            game.tick(1f / 60f);
+            for (int t = 0; t < 320 && game.debugPhase() != 1 && game.debugScreen() != 6; t++) {
+                game.tick(1f / 60f);
+            }
+        }
+        assertTrue("Same-day Daily Bounty replay does not double-pay +150c bonus",
+                game.profile.coins < coinsBeforeReplay + 150);
     }
 
 }
