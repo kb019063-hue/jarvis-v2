@@ -1324,7 +1324,8 @@ public class SmokeTest {
                 0, 0, 0, 1, 3, 0,
                 0, 2, 2, 0, 3, 1,
                 3, 0, 5, 0, 0, 1,
-                0, 2, 1, 0, 1, 0
+                0, 2, 1, 0, 1, 0,
+                1, 4, 3, 3, 3, 0
         };
         boot();
         for (int w = 0; w < Weapons.COUNT; w++) {
@@ -1350,7 +1351,8 @@ public class SmokeTest {
                     || w == Weapons.HOVER_BOOTS || w == Weapons.BATTLE_GUITAR
                     || w == Weapons.FLAIL || w == Weapons.PICKAXE
                     || w == Weapons.UMBRELLA || w == Weapons.NUNCHUCKS
-                    || w == Weapons.CHAINSAW || w == Weapons.TITAN_GAUNTLET) {
+                    || w == Weapons.CHAINSAW || w == Weapons.TITAN_GAUNTLET
+                    || w == Weapons.TWINBLADE) {
                 assertTrue("shockwave should damage for " + Weapons.name(w), foe.health < foeHealth);
             }
             if (w == 0 || w == 1 || w == 2 || w == 11
@@ -1360,7 +1362,8 @@ public class SmokeTest {
                     || w == Weapons.FLAIL || w == Weapons.PICKAXE
                     || w == Weapons.UMBRELLA || w == Weapons.NUNCHUCKS
                     || w == Weapons.PAINT_BRUSH || w == Weapons.CHAINSAW
-                    || w == Weapons.TITAN_GAUNTLET) {
+                    || w == Weapons.TITAN_GAUNTLET || w == Weapons.WRENCH
+                    || w == Weapons.TWINBLADE) {
                 assertTrue("dash skill should swing for " + Weapons.name(w), p.attacking);
             }
         }
@@ -2126,7 +2129,7 @@ public class SmokeTest {
 
     @Test
     public void newSignatureWeaponsWorkEndToEnd() {
-        assertEquals(36, Weapons.COUNT);
+        assertEquals(42, Weapons.COUNT);
         assertEquals(Weapons.COUNT, Game.WEAPON_PRICE_ORDER.length);
         for (int i = 1; i < Game.WEAPON_PRICE_ORDER.length; i++) {
             int prev = Weapons.DEFS[Game.WEAPON_PRICE_ORDER[i - 1]].cost;
@@ -2390,7 +2393,7 @@ public class SmokeTest {
 
     @Test
     public void interactiveStagePadsBarrelsAndOrbsWorkCleanly() {
-        assertEquals("expanded roster should have 20 arenas (5x4 / 4x5 grid)", 20, Maps.ALL.length);
+        assertEquals("expanded roster should have 24 arenas (6x4 / 4x6 grid)", 24, Maps.ALL.length);
         assertEquals("Sky Citadel", Maps.ALL[10].name);
         assertEquals("Cyber Foundry", Maps.ALL[11].name);
         assertEquals("Factory Belt", Maps.ALL[12].name);
@@ -2401,6 +2404,10 @@ public class SmokeTest {
         assertEquals("Cyclone Spire", Maps.ALL[17].name);
         assertEquals("Quantum Lab", Maps.ALL[18].name);
         assertEquals("Sky Gale", Maps.ALL[19].name);
+        assertEquals("Gravity Core", Maps.ALL[20].name);
+        assertEquals("Bumper Dome", Maps.ALL[21].name);
+        assertEquals("Solar Forge", Maps.ALL[22].name);
+        assertEquals("Astral Nexus", Maps.ALL[23].name);
 
         // 1. Kinetic Jump Pad launches jumping fighter cleanly above -850 vy
         boot();
@@ -2732,7 +2739,7 @@ public class SmokeTest {
     @Test
     public void phase10SixNewSupremeDuelistWeaponsDeliverDistinctMechanicsAndSkills() {
         boot();
-        assertEquals(36, Weapons.COUNT);
+        assertEquals(42, Weapons.COUNT);
         game.debugStartMatch(1, 0);
         game.debugStartFight();
         game.debugSuppressPickups();
@@ -3309,6 +3316,193 @@ public class SmokeTest {
         assertTrue(game.debugUseAbility(0, 1f, 0f));
         assertTrue("Titan Gauntlet Cosmic Snap reflects nearby projectile & chills foe",
                 enemyBullet.deflected && enemyBullet.owner == 0 && p2.chillT > 0.3f && p2.health < 100f);
+        game.draw(canvas);
+    }
+
+    @Test
+    public void bombTagModePassesFuseAndDetonatesToWinRound() {
+        boot();
+        // Title Screen exposes TAG chip -> opens BOMB TAG lobby on Gravity Core (20)
+        game.draw(canvas);
+        float k = SCREEN_H / 540f;
+        float[] tagBtn = game.debugBtnCenter(Game.A_BOMBTAG);
+        assertNotNull("Title screen must expose TAG mode chip", tagBtn);
+        game.pointerDown(1, tagBtn[0] * k, tagBtn[1] * k);
+        game.pointerUp(1, tagBtn[0] * k, tagBtn[1] * k);
+        game.tick(1f / 60f);
+        assertEquals(8, game.debugScreen()); // S_LOADOUT
+        game.draw(canvas);
+        float[] humBtn = game.debugBtnCenter(Game.A_BOMBTAG_HUMANS);
+        assertNotNull("BOMB TAG lobby must expose 1P/2P toggle", humBtn);
+        game.pointerDown(1, humBtn[0] * k, humBtn[1] * k);
+        game.pointerUp(1, humBtn[0] * k, humBtn[1] * k);
+        game.tick(1f / 60f);
+
+        // Start 2P Local Bomb Tag on Gravity Core (stage 20)
+        game.debugConfigureBombTag(2);
+        game.debugStartMatch(Game.M_BOMBTAG, 20);
+        game.debugStartFight();
+        game.debugSuppressPickups();
+        Fighter p1 = game.debugFighter(0);
+        Fighter p2 = game.debugFighter(1);
+        float floorY = Maps.ALL[20].platforms.get(0).r.top - Fighter.FEET;
+        p1.reset(800f, floorY);
+        p2.reset(1200f, floorY);
+        p1.spawnT = p2.spawnT = 0f;
+        game.debugSetBombTagState(0, 1.4f); // P1 holds bomb at 1.4s fuse
+
+        // 1. Projectile hit from carrier P1 passes bomb to P2 AND clamps fuse floor >= 2.2s!
+        p1.giveWeapon(Weapons.PISTOL);
+        p2.giveWeapon(Weapons.FIST);
+        Projectile shot = new Projectile(Weapons.PISTOL, 0, 1170f, floorY - 8f, 700f, 0f);
+        game.debugAddShot(shot);
+        step(3);
+        assertEquals("Unshielded hit passes Bomb Tag bomb to rival", 1, game.debugBombTagCarrier());
+        assertTrue("Passing late-fuse bomb grants >= 2.1s survival floor", game.debugBombTagFuse() >= 2.1f);
+        assertEquals("Non-lethal tag hit keeps rival HP at 100 in Bomb Tag", 100f, p2.health, 0.1f);
+
+        // 2. Expiring fuse detonates bomb carrier (P2) and awards Round 1 to P1!
+        p1.x = 650f;
+        p2.x = 1350f;
+        game.debugSetBombTagState(1, 0.15f);
+        game.draw(canvas);
+        step(15);
+        assertTrue("Zero-second Bomb Tag detonation K.O.s carrier", p2.dead);
+        assertEquals("Surviving Bomb Tag detonation wins Round 1", 1, game.debugRoundWinsA());
+    }
+
+    @Test
+    public void energyBounceBumpersAndEditorUpgradesWorkEndToEnd() {
+        boot();
+        // 1. Bumper Dome (stage 21): touching shock-ring Bumper radially launches fighter & reflects shots
+        game.debugStartMatch(1, 21);
+        game.debugStartFight();
+        game.debugSuppressPickups();
+        Fighter p1 = game.debugFighter(0);
+        Maps.Bumper bm = Maps.ALL[21].bumpers.get(0);
+        p1.reset(bm.x + 12f, bm.y - 6f);
+        p1.spawnT = 0f;
+        p1.bumperCd = 0f;
+        step(2);
+        assertTrue("Shock bumper launches touching fighter radially with upward lift",
+                p1.vx > 200f && p1.vy < -240f && p1.bumperCd > 0f);
+
+        Projectile shot = new Projectile(Weapons.PISTOL, 0, bm.x - bm.r - 4f, bm.y, 700f, 0f);
+        game.debugAddShot(shot);
+        step(2);
+        assertTrue("Shock bumper bounces incoming projectile back", shot.vx < -200f && shot.bumperCd > 0f);
+
+        // 2. Custom Map Editor: new BUMPER (7) & PORTAL (8) brushes serialize & deserialize cleanly!
+        Maps.Arena custom = Maps.createCustomArena();
+        custom.bumper(840f, 520f, 28f, 650f, 0xFFFF2E93);
+        custom.portal(320f, 640f, 1880f, 640f, 0xFF00F5D4);
+        String encoded = Maps.serializeCustom(custom);
+        Maps.Arena restored = Maps.createCustomArena();
+        Maps.deserializeCustom(restored, encoded);
+        assertEquals(1, restored.bumpers.size());
+        assertEquals(840f, restored.bumpers.get(0).x, 1f);
+        assertEquals(1, restored.portals.size());
+        assertEquals(320f, restored.portals.get(0).ax, 1f);
+        assertEquals(1880f, restored.portals.get(0).bx, 1f);
+    }
+
+    @Test
+    public void phase13SixNewWeaponsAndThermalBurnWorkEndToEnd() {
+        boot();
+        game.debugStartMatch(1, 0); // Rooftop Dusk (has outer water hazards at x < 140)
+        game.debugStartFight();
+        game.debugSuppressPickups();
+        Fighter p1 = game.debugFighter(0);
+        Fighter p2 = game.debugFighter(1);
+        float floorY = Maps.ALL[0].platforms.get(0).r.top - Fighter.FEET;
+
+        // 1. WRENCH (36): release skill deploys hovering Auto-Turret Drone that fires bolts at foe!
+        p1.reset(540f, floorY);
+        p2.reset(860f, floorY);
+        p1.spawnT = p2.spawnT = 0f;
+        p1.giveWeapon(Weapons.WRENCH);
+        p2.giveWeapon(Weapons.FIST);
+        p1.abilityT = 0f;
+        assertTrue(game.debugUseAbility(0, 1f, 0f));
+        assertEquals(1, game.debugShotCount());
+        assertEquals(13, game.debugShot(0).special);
+        step(55); // > 0.35s turretFireCd + flight time -> drone fires auto-aimed bolt that strikes P2!
+        assertTrue("Engi Wrench Auto-Turret Drone fires bolts that damage rival", p2.health < 100f);
+
+        // 2. FLAMETHROWER (37): ignites target with burnT thermal DoT (clamped >= 1 HP) & Frost douses burn!
+        game.debugStartMatch(1, 0);
+        game.debugStartFight();
+        game.debugSuppressPickups();
+        p1 = game.debugFighter(0);
+        p2 = game.debugFighter(1);
+        p1.reset(540f, floorY);
+        p2.reset(680f, floorY);
+        p1.spawnT = p2.spawnT = 0f;
+        p1.giveWeapon(Weapons.FLAMETHROWER);
+        Projectile flame = new Projectile(Weapons.FLAMETHROWER, 0, 665f, floorY - 8f, 550f, 0f);
+        game.debugAddShot(flame);
+        step(3);
+        assertTrue("Pyro Torch fireball ignites target (burnT > 1.5s)", p2.burnT > 1.5f);
+        float hpAfterHit = p2.health;
+        step(30);
+        assertTrue("Thermal burn ticks non-lethal fire DoT", p2.health < hpAfterHit);
+        p2.health = 2f;
+        p2.burnT = 2.0f;
+        step(60);
+        assertEquals("Thermal burn never self-executes below 1.0 HP", 1.0f, p2.health, 0.05f);
+        p2.burnT = 2.0f;
+        p2.chillT = 0.8f;
+        step(2);
+        assertEquals("Frost immediately extinguishes thermal burn", 0f, p2.burnT, 0.001f);
+
+        // 3. LIGHT_WHEELS (38): Chakram Ring ricochets off platform floor instead of vanishing!
+        p1.reset(540f, floorY);
+        p2.reset(1100f, floorY);
+        p1.spawnT = p2.spawnT = 0f;
+        Projectile chakram = new Projectile(Weapons.LIGHT_WHEELS, 0, 700f, floorY + Fighter.FEET - 14f, 500f, 360f);
+        game.debugAddShot(chakram);
+        step(4);
+        assertTrue("Chakram Ring bounces upward off arena floor", !chakram.dead && chakram.bounceCount >= 1 && chakram.vy < 0f);
+
+        // 4. SCROLL (39) & GRIMOIRE (40): Substitution blink + Tri-Cast Fire/Frost/Volt cycle
+        p1.reset(560f, floorY);
+        p2.reset(980f, floorY);
+        p1.spawnT = p2.spawnT = 0f;
+        p1.giveWeapon(Weapons.SCROLL);
+        p1.abilityT = 0f;
+        float preBlinkX = p1.x;
+        assertTrue(game.debugUseAbility(0, 1f, 0f));
+        assertTrue("Ninja Scroll Substitution Jutsu blinks forward safely", p1.x > preBlinkX + 90f);
+
+        game.debugStartMatch(1, 0);
+        game.debugStartFight();
+        game.debugSuppressPickups();
+        p1 = game.debugFighter(0);
+        p1.reset(520f, floorY);
+        p1.spawnT = 0f;
+        p1.giveWeapon(Weapons.GRIMOIRE);
+        p1.abilityT = 0f;
+        assertTrue(game.debugUseAbility(0, 1f, 0f));
+        assertEquals(3, game.debugShotCount());
+        assertEquals(0, game.debugShot(0).elemKind);
+        assertEquals(1, game.debugShot(1).elemKind);
+        assertEquals(2, game.debugShot(2).elemKind);
+
+        // 5. TWINBLADE (41): rear plasma emitter strikes enemy standing behind attacker!
+        p1.reset(700f, floorY);
+        p2 = game.debugFighter(1);
+        p2.reset(662f, floorY); // BEHIND P1 while P1 faces right (+1)!
+        p1.spawnT = p2.spawnT = 0f;
+        p2.health = 100f;
+        p1.giveWeapon(Weapons.TWINBLADE);
+        p2.giveWeapon(Weapons.FIST);
+        p1.faceDirection(1);
+        p1.aimX = 1f;
+        p1.aimY = 0f;
+        p1.cooldown = 0f;
+        p1.startAttack();
+        step(12);
+        assertTrue("Plasma Glaive rear emitter damages foe standing behind grip", p2.health < 100f);
         game.draw(canvas);
     }
 

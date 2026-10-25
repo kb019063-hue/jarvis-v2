@@ -144,6 +144,14 @@ public final class Fighter {
     public float landSquashT;
     /** Frost-slow timer applied by Ice Staff hits and Blizzard Nova. */
     public float chillT;
+    /** Thermal burn DoT timer applied by Pyro Torch and Fire Grimoire bolts. */
+    public float burnT;
+    /** Cooldown after bouncing off an arena shock bumper. */
+    public float bumperCd;
+    /** Bomb Tag hot-potato carrier haste (+18% sprint speed). */
+    public boolean bombTagHaste;
+    /** Spell Grimoire elemental cast cycle (0 = Fire, 1 = Frost, 2 = Volt). */
+    public int grimoireCycle;
     /** Match modifier multipliers (1.0 under Standard rules). */
     public float reachScale = 1f;
     public float speedScale = 1f;
@@ -609,6 +617,21 @@ public final class Fighter {
         return offHandY() + (float) Math.sin(offHandWeaponAngle) * reach;
     }
 
+    /** True for double-ended twin-emitter staves that also strike & parry behind the grip. */
+    public boolean hasRearBlade() {
+        return weapon == Weapons.TWINBLADE;
+    }
+
+    public float rearTipX() {
+        float reach = weapon == Weapons.TWINBLADE ? 46f * reachScale : 0f;
+        return handX() - (float) Math.cos(currentWeaponAngle()) * reach;
+    }
+
+    public float rearTipY() {
+        float reach = weapon == Weapons.TWINBLADE ? 46f * reachScale : 0f;
+        return handY() - (float) Math.sin(currentWeaponAngle()) * reach;
+    }
+
     static float shortestAngleDelta(float from, float to) {
         float d = (to - from) % ((float) Math.PI * 2f);
         if (d > (float) Math.PI) {
@@ -681,9 +704,19 @@ public final class Fighter {
         }
         if (chillT > 0f) {
             chillT = Math.max(0f, chillT - dt);
+            burnT = 0f;
+        }
+        if (burnT > 0f) {
+            burnT = Math.max(0f, burnT - dt);
+            if (!dead && !kooutMode && health > 1f) {
+                health = Math.max(1f, health - 3.5f * dt * damageScale);
+            }
         }
         if (portalCd > 0f) {
             portalCd = Math.max(0f, portalCd - dt);
+        }
+        if (bumperCd > 0f) {
+            bumperCd = Math.max(0f, bumperCd - dt);
         }
         if (iframes > 0f) {
             iframes -= dt;
@@ -871,7 +904,8 @@ public final class Fighter {
         boolean icyFloor = onGround && arena != null && "Frozen Lake".equals(arena.name);
         float accel = onGround ? (icyFloor ? 1150f : 2700f) : 1600f;
         float chillMult = chillT > 0f ? 0.68f : 1f;
-        float maxSpeed = 320f * weaponSpeedScale() * speedScale * chillMult;
+        float hasteMult = bombTagHaste ? 1.18f : 1f;
+        float maxSpeed = 320f * weaponSpeedScale() * speedScale * chillMult * hasteMult;
         float desired = target * maxSpeed;
         // A hit's knockback (and a release-skill dash) sets vx directly. Braking
         // those at the walk acceleration erased a 250 px/s hit in about 11 px,
@@ -1278,6 +1312,7 @@ public final class Fighter {
                 case Weapons.SPEAR:
                 case Weapons.SCYTHE:
                 case Weapons.TRIDENT:
+                case Weapons.TWINBLADE:
                     // Forward grip hand guides the mid-shaft while HAND_R anchors the butt.
                     handXl = handXr + wx * 12.5f;
                     handYl = handYr + wy * 12.5f;
@@ -1289,7 +1324,8 @@ public final class Fighter {
                 case Weapons.UMBRELLA:
                 case Weapons.PAINT_BRUSH:
                 case Weapons.CHAINSAW:
-                    // Two-handed heavy haft / parasol / guitar / chainsaw grip.
+                case Weapons.WRENCH:
+                    // Two-handed heavy haft / parasol / guitar / chainsaw / pipe-wrench grip.
                     handXl = handXr + wx * 9.5f;
                     handYl = handYr + wy * 9.5f;
                     break;
@@ -1334,7 +1370,8 @@ public final class Fighter {
                     break;
                 case Weapons.CROSSBOW:
                 case Weapons.SNIPER:
-                    // Fore-stock support hand bracing the rifle/crossbow rail.
+                case Weapons.FLAMETHROWER:
+                    // Fore-stock support hand bracing the rifle/crossbow/torch nozzle.
                     handXl = handXr + wx * 7.5f;
                     handYl = handYr + wy * 7.5f + 1.6f;
                     break;
@@ -1695,6 +1732,10 @@ public final class Fighter {
         cooldown = 0;
         abilityT = 0f;
         chillT = 0f;
+        burnT = 0f;
+        bumperCd = 0f;
+        bombTagHaste = false;
+        grimoireCycle = 0;
         weaponAngle = facing >= 0 ? 0f : (float) Math.PI;
         offHandWeaponAngle = weaponAngle - (facing >= 0 ? 0.5f : -0.5f);
         whipOffset = 0f;
@@ -2009,6 +2050,14 @@ public final class Fighter {
     private void drawForegroundGrip(Painter g, float[] jx, float[] jy, int bodyColor, int outline) {
         if (chillT > 0f) {
             bodyColor = Painter.mix(bodyColor, 0xFF8BE9FD, Math.min(0.55f, chillT * 0.35f));
+        } else if (burnT > 0f) {
+            bodyColor = Painter.mix(bodyColor, 0xFFFF6B35, Math.min(0.50f, burnT * 0.30f));
+            for (int e = 0; e < 3; e++) {
+                float ph = (anim * 4.2f + e * 0.37f) % 1f;
+                float ex = jx[Ragdoll.CHEST] + (float) Math.sin(anim * 9f + e * 2.1f) * 9f;
+                float ey = jy[Ragdoll.HIPS] - ph * 34f;
+                g.circle(ex, ey, 2.6f * (1f - ph * 0.55f), e == 0 ? 0xFFFFEA70 : 0xFFFF5722);
+            }
         }
         bone(g, jx[Ragdoll.CHEST], jy[Ragdoll.CHEST],
                 jx[Ragdoll.ELBOW_R], jy[Ragdoll.ELBOW_R], 2.8f, bodyColor, outline);
@@ -2818,6 +2867,73 @@ public final class Fighter {
                     g.circle(4f, 0f, 8.5f, fadeColor(0x33FFD166, opacity));
                 }
                 break;
+            case Weapons.WRENCH: {
+                float headX = d.reach - 9f;
+                g.rrect(-12f, -3.2f, 11f, 6.4f, 2f, fadeColor(0xFFEF4444, opacity));
+                g.stroke(-2f, 0f, headX - 3f, 0f, 5.2f, fadeColor(0xFF475569, opacity));
+                g.stroke(-2f, 0f, headX - 3f, 0f, 3.0f, c);
+                g.circle(headX, 0f, 7.6f, c);
+                g.rect(headX + 1.5f, -3.4f, 7.5f, 6.8f, fadeColor(0xFF0F172A, opacity));
+                break;
+            }
+            case Weapons.FLAMETHROWER: {
+                if (Math.cos(wAng) < 0.0) {
+                    g.c.scale(1f, -1f);
+                }
+                g.rrect(-15f, -5.5f, 12f, 11f, 3.2f, fadeColor(0xFFDC2626, opacity));
+                g.rrect(-12f, -3.2f, 6f, 6.4f, 1.8f, fadeColor(0xFFFCA5A5, opacity));
+                g.rrect(-3f, -3.2f, 22f, 6.0f, 2.0f, fadeColor(0xFF475569, opacity));
+                g.rrect(18f, -4.4f, 6f, 8.4f, 2.0f, fadeColor(0xFF1E293B, opacity));
+                if (!dead && !down && !outOfAmmo()) {
+                    float flk = 4.2f + (float) Math.sin(anim * 22f) * 1.1f;
+                    g.circle(26.5f, -0.2f, flk, c);
+                    g.circle(27.5f, -0.2f, flk * 0.52f, fadeColor(0xFFFFEA70, opacity));
+                }
+                break;
+            }
+            case Weapons.LIGHT_WHEELS: {
+                float spinA = anim * 9f;
+                g.circle(10f, 0f, 10.5f, c);
+                g.circle(10f, 0f, 6.6f, fadeColor(0xFF0F172A, opacity));
+                float sx = (float) Math.cos(spinA) * 8.5f;
+                float sy = (float) Math.sin(spinA) * 8.5f;
+                g.stroke(10f - sx, -sy, 10f + sx, sy, 1.8f, fadeColor(0xFFFFFFFF, opacity));
+                g.stroke(10f + sy, -sx, 10f - sy, sx, 1.8f, fadeColor(0xFFFFFFFF, opacity));
+                break;
+            }
+            case Weapons.SCROLL: {
+                g.rrect(3f, -8.5f, 15f, 17f, 2.6f, c);
+                g.rrect(1f, -10f, 3.5f, 20f, 1.6f, fadeColor(0xFFDC2626, opacity));
+                g.rrect(16.5f, -10f, 3.5f, 20f, 1.6f, fadeColor(0xFFDC2626, opacity));
+                g.stroke(6.5f, -3f, 14.5f, -3f, 1.7f, fadeColor(0xFF1E293B, opacity));
+                g.stroke(6.5f, 2.5f, 13.5f, 2.5f, 1.7f, fadeColor(0xFFDC2626, opacity));
+                break;
+            }
+            case Weapons.GRIMOIRE: {
+                float bob = (float) Math.sin(anim * 6.5f) * 2.4f;
+                int gemCol = grimoireCycle == 0 ? 0xFFFF6B35
+                        : (grimoireCycle == 1 ? 0xFF38BDF8 : 0xFFFACC15);
+                g.rrect(8f, -10.5f + bob, 15f, 21f, 2.6f, fadeColor(0xFF4C1D95, opacity));
+                g.rrectStroke(8f, -10.5f + bob, 15f, 21f, 2.6f, 1.6f, fadeColor(0xFFFACC15, opacity));
+                g.circle(15.5f, bob, 4.2f, fadeColor(gemCol, opacity));
+                g.circle(15.5f, bob, 1.9f, fadeColor(0xFFFFFFFF, opacity));
+                break;
+            }
+            case Weapons.TWINBLADE: {
+                float rearLen = 46f;
+                g.stroke(-12f, 0f, 14f, 0f, 4.8f, fadeColor(0xFF334155, opacity));
+                g.circle(-12f, 0f, 3.6f, fadeColor(0xFFE2E8F0, opacity));
+                g.circle(14f, 0f, 3.6f, fadeColor(0xFFE2E8F0, opacity));
+                // Forward plasma blade
+                g.stroke(14f, 0f, d.reach, 0f, 6.8f, fadeColor(0x55FF2E93, opacity));
+                drawBlade(g, 14f, d.reach - 14f, 3.6f, c);
+                g.stroke(16f, 0f, d.reach - 3f, 0f, 1.6f, fadeColor(0xFFFFFFFF, opacity));
+                // Rear plasma blade
+                g.stroke(-12f, 0f, -rearLen, 0f, 6.8f, fadeColor(0x55FF2E93, opacity));
+                g.stroke(-12f, 0f, -rearLen, 0f, 4.4f, c);
+                g.stroke(-14f, 0f, -(rearLen - 3f), 0f, 1.6f, fadeColor(0xFFFFFFFF, opacity));
+                break;
+            }
             default:
                 g.circle(0f, 0f, 4f, fadeColor(color, opacity));
                 break;

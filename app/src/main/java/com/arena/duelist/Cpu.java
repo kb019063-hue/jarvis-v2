@@ -111,10 +111,12 @@ public final class Cpu {
         if (ranged && tier >= 1) {
             float leadScale = tier == 1 ? 0.35f : (tier == 2 ? 0.72f : 1.0f);
             float projSpeed = me.weapon == Weapons.BOMB ? 560f
+                    : (me.weapon == Weapons.FLAMETHROWER ? 650f
                     : (me.weapon == Weapons.SCEPTER ? 680f
                     : (me.weapon == Weapons.BOW ? 760f
                     : (me.weapon == Weapons.CHAIN_HOOK ? 740f
-                    : (me.weapon == Weapons.LASER_GUN ? 1650f : 820f))));
+                    : (me.weapon == Weapons.SNIPER ? 1520f
+                    : (me.weapon == Weapons.LASER_GUN ? 1650f : 820f))))));
             float tFlight = Math.min(0.45f, dist / projSpeed) * leadScale;
             aimDx += foe.vx * tFlight;
             aimDy += foe.vy * tFlight * 0.35f;
@@ -124,6 +126,8 @@ public final class Cpu {
                 aimDy -= 0.5f * 140f * tFlight * tFlight;
             } else if (me.weapon == Weapons.CHAIN_HOOK) {
                 aimDy -= 0.5f * 95f * tFlight * tFlight;
+            } else if (me.weapon == Weapons.FLAMETHROWER) {
+                aimDy += 0.5f * 110f * tFlight * tFlight;
             }
         }
         float aimLength = (float) Math.sqrt(aimDx * aimDx + aimDy * aimDy);
@@ -218,6 +222,22 @@ public final class Cpu {
             requestJump(me);
         }
 
+        // Bomb Tag evasion: if foe carries the live bomb, kite away across safe floor/ledges!
+        if (foe.bombTagHaste && !me.bombTagHaste && dist < 340f) {
+            if (safeStep(me, arena, -dir)) {
+                move = -dir;
+                if (dist < 130f && me.onGround && !hazardDanger(me, arena, me.x - dir * 50f, 36f)) {
+                    requestJump(me);
+                }
+                return;
+            } else if (me.onGround && dist < 175f) {
+                // Cornered near pit: vault over the bomb carrier toward arena center!
+                move = dir;
+                requestJump(me);
+                return;
+            }
+        }
+
         // Close combat takes precedence over routing. Even on different ledges,
         // an opponent already in reach must not be ignored to plan another jump.
         if (!ranged && close) {
@@ -255,7 +275,8 @@ public final class Cpu {
 
         if (ranged) {
             boolean reloading = me.reloadT > 0.05f;
-            boolean shortTether = me.weapon == Weapons.YOYO || me.weapon == Weapons.BOOMERANG;
+            boolean shortTether = me.weapon == Weapons.YOYO || me.weapon == Weapons.BOOMERANG
+                    || me.weapon == Weapons.FLAMETHROWER;
             // Fire at close range AND while changing distance, not just in a
             // narrow 260–360px band. Reaction delay governs travel, not cooldown.
             float maxShotDist = shortTether ? 330f : (me.weapon == Weapons.CHAIN_HOOK ? 430f : 700f);
@@ -263,9 +284,14 @@ public final class Cpu {
                     && ready && clearShot(me, foe, arena), tier, punishWindow);
             if (thinkTimer <= 0f) {
                 thinkTimer = reaction;
-                float keepAway = shortTether ? 140f : (reloading && tier >= 2 ? 290f : 200f);
-                float closeIn = shortTether ? 235f : (me.weapon == Weapons.CHAIN_HOOK ? 280f : 360f);
-                move = dist > closeIn ? dir : (dist < keepAway ? -dir * 0.72f : 0f);
+                if (me.bombTagHaste) {
+                    // Carrying the Bomb Tag fuse: close in aggressively to tag or hit!
+                    move = dir;
+                } else {
+                    float keepAway = shortTether ? 140f : (reloading && tier >= 2 ? 290f : 200f);
+                    float closeIn = shortTether ? 235f : (me.weapon == Weapons.CHAIN_HOOK ? 280f : 360f);
+                    move = dist > closeIn ? dir : (dist < keepAway ? -dir * 0.72f : 0f);
+                }
                 if (!safeStep(me, arena, move)) move = 0f;
             }
             return;

@@ -23,6 +23,14 @@ public final class Projectile {
     public int lastHitId = -1;
     /** Cooldown after hopping through a stage portal pair so shots never ping-pong infinitely. */
     public float portalCd;
+    /** Cooldown after bouncing off an arena shock bumper. */
+    public float bumperCd;
+    /** Surface ricochet count for Chakram Rings (special == 15, bounces up to 3 times). */
+    public int bounceCount;
+    /** Elemental bolt variant for Spell Grimoire (0 = Fire, 1 = Frost, 2 = Volt). */
+    public int elemKind;
+    /** Fire cadence timer for deployed Engi Wrench Auto-Turret drones (special == 13). */
+    public float turretFireCd;
     /** True after a melee weapon has deflected/parried this projectile. */
     public boolean deflected;
 
@@ -41,16 +49,19 @@ public final class Projectile {
         this.color = d.color;
         this.special = d.special;
         this.r = special == 1 ? 16f
-                : (special == 11 ? 14f
-                : (special == 7 || special == 9 || special == 10 ? 12f
-                : (special == 4 ? 11f : (special >= 5 ? 10f : 9f))));
+                : (special == 11 || special == 14 ? 13.5f
+                : (special == 7 || special == 9 || special == 10 || special == 15 ? 12f
+                : (special == 4 || special == 16 || special == 17 ? 11f
+                : (special >= 5 ? 10f : 9f))));
         this.life = special == 4 ? 0.55f
+                : (special == 14 ? 0.68f
                 : (special == 10 ? 1.35f
                 : (special == 11 ? 1.15f
                 : (special == 8 || special == 12 ? 1.4f
-                : (special == 9 ? 2.6f : 4f)))); // seconds, not frames: behaviour must not change with FPS
+                : (special == 15 ? 2.4f
+                : (special == 9 ? 2.6f : 4f)))))); // seconds, not frames: behaviour must not change with FPS
         this.angle = (float) Math.atan2(vy, vx);
-        this.spin = weapon == Weapons.CARDS || special == 10 ? 34f
+        this.spin = weapon == Weapons.CARDS || special == 10 || special == 15 ? 34f
                 : ((special == 3 || special == 7) ? 26f : 0f);
     }
 
@@ -59,10 +70,25 @@ public final class Projectile {
         if (portalCd > 0f) {
             portalCd = Math.max(0f, portalCd - dt);
         }
+        if (bumperCd > 0f) {
+            bumperCd = Math.max(0f, bumperCd - dt);
+        }
         prevX = x;
         prevY = y;
+        if (special == 13) {
+            // Hovering Auto-Turret Drone gently bobs in place
+            y += (float) Math.sin(timer * 6.5f) * 14f * dt;
+            life -= dt;
+            if (life <= 0f) {
+                dead = true;
+            }
+            return;
+        }
         if (special == 1) {
             vy += 900f * dt;
+        } else if (special == 14) {
+            vy -= 120f * dt;
+            vx *= (float) Math.exp(-0.9f * dt);
         } else if (weapon == Weapons.BOW) {
             vy += 210f * dt;
         } else if (weapon == Weapons.KUNAI) {
@@ -73,7 +99,7 @@ public final class Projectile {
             vy += 70f * dt;
         } else if (weapon == Weapons.CHAIN_HOOK) {
             vy += 95f * dt;
-        } else if (weapon == Weapons.CARDS || special == 11) {
+        } else if (weapon == Weapons.CARDS || special == 11 || special == 16) {
             vy += 35f * dt;
         }
         x += vx * dt;
@@ -83,7 +109,7 @@ public final class Projectile {
         } else if (weapon == Weapons.BOW || weapon == Weapons.KUNAI || weapon == Weapons.CROSSBOW
                 || weapon == Weapons.CHAIN_HOOK || weapon == Weapons.ICE_STAFF
                 || weapon == Weapons.LASER_GUN || weapon == Weapons.SNIPER
-                || special == 11) {
+                || special == 11 || special == 16 || special == 17) {
             angle = (float) Math.atan2(vy, vx);
         }
         life -= dt;

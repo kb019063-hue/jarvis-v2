@@ -207,6 +207,31 @@ public final class ModeAudit {
             check("crown rush win paid coins", p.coins > coins0, "paid=" + (p.coins - coins0));
         }
 
+        // ---------- 9. bomb tag: two rival fuse detonations win match and pay once ----------
+        {
+            Game g = boot(9, 20);
+            Profile p = g.profile;
+            int coins0 = p.coins, wins0 = p.wins;
+            toFight(g);
+            f(g, 1).cpu = false;
+            f(g, 0).x = 800f;
+            f(g, 1).x = 1350f;
+            call(g, "debugSetBombTagState", new Class<?>[] { int.class, float.class }, 1, 0.10f);
+            step(g, 12);
+            check("bomb tag detonation awards round 1", i(g, "debugRoundWinsA") == 1,
+                    "winsA=" + i(g, "debugRoundWinsA"));
+            step(g, 200);
+            toFight(g);
+            f(g, 1).cpu = false;
+            f(g, 0).x = 800f;
+            f(g, 1).x = 1350f;
+            call(g, "debugSetBombTagState", new Class<?>[] { int.class, float.class }, 1, 0.10f);
+            step(g, 260);
+            check("two bomb tag rounds end the match", toResult(g, 240), "screen=" + i(g, "debugScreen"));
+            check("bomb tag win counted once", p.wins == wins0 + 1, "wins " + wins0 + " -> " + p.wins);
+            check("bomb tag win paid coins", p.coins > coins0, "paid=" + (p.coins - coins0));
+        }
+
         System.out.println("checks=" + checks + " failures=" + fails);
     }
 }

@@ -602,6 +602,55 @@ public final class Shots {
         }
         shot(wg, dir, "cyclone-spire-gale");
 
+        // Phase 13 showcase 1: Live BOMB TAG on Bumper Dome (Overhead sizzling fuse, Shock Bumpers, Plasma Glaive vs Spell Grimoire Tri-Cast)
+        Game bt = game(pw, ph);
+        call(bt, "debugConfigureBombTag", new Class<?>[] { int.class }, 2);
+        call(bt, "debugStartMatch", new Class<?>[] { int.class, int.class }, action("M_BOMBTAG"), 21); // Bumper Dome
+        call(bt, "debugStartFight", new Class<?>[] {});
+        Fighter btA = (Fighter) invoke(bt, "debugFighter", new Class<?>[] { int.class }, 0);
+        Fighter btB = (Fighter) invoke(bt, "debugFighter", new Class<?>[] { int.class }, 1);
+        btA.reset(980f, 705f - Fighter.FEET);
+        btB.reset(1220f, 705f - Fighter.FEET);
+        btA.spawnT = btB.spawnT = 0f;
+        btA.backGear = 3; // Demon Wings
+        btB.backGear = 2; // Angel Wings
+        btA.giveWeapon(Weapons.TWINBLADE);
+        btB.giveWeapon(Weapons.GRIMOIRE);
+        btA.facing = 1;
+        btB.facing = -1;
+        call(bt, "debugSetBombTagState", new Class<?>[] { int.class, float.class }, 0, 2.7f);
+        btA.abilityT = btB.abilityT = 0f;
+        call(bt, "debugUseAbility", new Class<?>[] { int.class, float.class, float.class }, 0, 1f, -0.05f);
+        call(bt, "debugUseAbility", new Class<?>[] { int.class, float.class, float.class }, 1, -1f, 0.02f);
+        for (int t = 0; t < 4; t++) {
+            bt.tick(1f / 60f);
+        }
+        shot(bt, dir, "bomb-tag-bumpers");
+
+        // Phase 13 showcase 2: Astral Nexus (Engi Wrench Auto-Turret Drone + Pyro Torch Dragon Breath & Thermal Burn)
+        Game an = game(pw, ph);
+        call(an, "debugStartMatch", new Class<?>[] { int.class, int.class }, 1, 23); // Astral Nexus
+        call(an, "debugStartFight", new Class<?>[] {});
+        Fighter anA = (Fighter) invoke(an, "debugFighter", new Class<?>[] { int.class }, 0);
+        Fighter anB = (Fighter) invoke(an, "debugFighter", new Class<?>[] { int.class }, 1);
+        anA.reset(990f, 705f - Fighter.FEET);
+        anB.reset(1280f, 705f - Fighter.FEET);
+        anA.spawnT = anB.spawnT = 0f;
+        anA.backGear = 4; // Cyber Jetpack
+        anB.backGear = 5; // Crossed Katana
+        anA.giveWeapon(Weapons.WRENCH);
+        anB.giveWeapon(Weapons.FLAMETHROWER);
+        anB.burnT = 2.0f;
+        anA.facing = 1;
+        anB.facing = -1;
+        anA.abilityT = anB.abilityT = 0f;
+        call(an, "debugUseAbility", new Class<?>[] { int.class, float.class, float.class }, 0, 1f, 0f);
+        call(an, "debugUseAbility", new Class<?>[] { int.class, float.class, float.class }, 1, -1f, -0.05f);
+        for (int t = 0; t < 24; t++) {
+            an.tick(1f / 60f);
+        }
+        shot(an, dir, "astral-nexus-turret");
+
         System.out.println("done");
     }
 }

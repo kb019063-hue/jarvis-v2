@@ -74,6 +74,12 @@ public final class Weapons {
     public static final int CHAINSAW = 33;
     public static final int SNIPER = 34;
     public static final int TITAN_GAUNTLET = 35;
+    public static final int WRENCH = 36;
+    public static final int FLAMETHROWER = 37;
+    public static final int LIGHT_WHEELS = 38;
+    public static final int SCROLL = 39;
+    public static final int GRIMOIRE = 40;
+    public static final int TWINBLADE = 41;
 
     /**
      * Attack cadence, in seconds between the starts of two swings.
@@ -157,6 +163,18 @@ public final class Weapons {
                     "Laser-sight rail shot. Release: recoil vault. 3 ammo."),
             new Def("Titan Gauntlet", MELEE, 19f, 46f, 0.64f, 480f, 0xFFFFD166, 1480, 0f, -1, 0,
                     "Six-gem cosmic fist. Release: infinity nova."),
+            new Def("Engi Wrench", MELEE, 14f, 50f, 0.52f, 320f, 0xFF94A3B8, 480, 920f, -1, 0,
+                    "Heavy pipe wrench. Release: deploy auto-turret."),
+            new Def("Pyro Torch", RANGED, 8f, 0f, 0.36f, 155f, 0xFFFF6B35, 720, 650f, 6, 14,
+                    "Ignites targets. Release: dragon breath. 6 ammo."),
+            new Def("Chakram Rings", THROW, 13f, 0f, 0.56f, 230f, 0xFF00F5D4, 920, 880f, 3, 15,
+                    "3-bounce ricochet disc. Release: prism fan. 3 ammo."),
+            new Def("Ninja Scroll", RANGED, 16f, 0f, 0.70f, 320f, 0xFFFDE047, 1060, 840f, 3, 16,
+                    "Talisman seals. Release: substitution blink. 3 ammo."),
+            new Def("Spell Grimoire", RANGED, 15f, 0f, 0.66f, 300f, 0xFFA855F7, 1320, 780f, 4, 17,
+                    "Fire/Frost/Volt cycle. Release: tri-cast. 4 ammo."),
+            new Def("Plasma Glaive", MELEE, 17f, 64f, 0.58f, 410f, 0xFFFF2E93, 1490, 0f, -1, 0,
+                    "Twin-emitter plasma staff. Release: vortex dash."),
     };
 
     public static final int COUNT = DEFS.length;
@@ -189,6 +207,10 @@ public final class Weapons {
             case SCEPTER: return 2.3f;
             case YOYO: return 1.5f;
             case SNIPER: return 2.2f;
+            case FLAMETHROWER: return 1.6f;
+            case LIGHT_WHEELS: return 1.5f;
+            case SCROLL: return 1.75f;
+            case GRIMOIRE: return 1.85f;
             default: return 0f;
         }
     }
@@ -488,6 +510,49 @@ public final class Weapons {
                 g.circle(2f, -3.5f, 2.1f, 0xFF3B82F6);
                 g.circle(7f, -2.5f, 2.1f, 0xFFA855F7);
                 g.circle(0f, 2.5f, 2.4f, 0xFF10B981);
+                break;
+            }
+            case WRENCH: {
+                g.stroke(-13f, 5f, 8f, -4f, 4.2f, c);
+                g.rrect(-15f, 3f, 7f, 5f, 2f, 0xFFEF4444);
+                g.circle(10f, -5f, 6.2f, c);
+                g.circle(12.5f, -6.5f, 3.2f, 0xFF0F172A);
+                break;
+            }
+            case FLAMETHROWER: {
+                g.rrect(-15f, -5f, 11f, 10f, 3f, 0xFFDC2626);
+                g.rrect(-4f, -3.5f, 15f, 6.5f, 2f, 0xFF475569);
+                g.circle(14f, -0.5f, 4.8f, c);
+                g.circle(16.5f, -0.5f, 2.6f, 0xFFFFEA70);
+                break;
+            }
+            case LIGHT_WHEELS: {
+                g.circle(0f, 0f, 11f, c);
+                g.circle(0f, 0f, 7.2f, 0xFF0F172A);
+                g.stroke(-6f, 0f, 6f, 0f, 2f, 0xFFFFFFFF);
+                g.stroke(0f, -6f, 0f, 6f, 2f, 0xFFFFFFFF);
+                break;
+            }
+            case SCROLL: {
+                g.rrect(-11f, -7f, 22f, 14f, 3f, c);
+                g.rrect(-13f, -8.5f, 4f, 17f, 2f, 0xFFDC2626);
+                g.rrect(9f, -8.5f, 4f, 17f, 2f, 0xFFDC2626);
+                g.stroke(-5f, 0f, 5f, 0f, 2f, 0xFF1E293B);
+                break;
+            }
+            case GRIMOIRE: {
+                g.rrect(-10f, -12f, 20f, 24f, 3f, 0xFF4C1D95);
+                g.rrectStroke(-10f, -12f, 20f, 24f, 3f, 1.8f, 0xFFFACC15);
+                g.circle(0f, 0f, 4.5f, c);
+                g.circle(0f, 0f, 2.0f, 0xFFFFFFFF);
+                break;
+            }
+            case TWINBLADE: {
+                g.stroke(-18f, 7f, -5f, 2f, 3.8f, c);
+                g.stroke(5f, -2f, 18f, -7f, 3.8f, c);
+                g.stroke(-5f, 2f, 5f, -2f, 3.8f, 0xFFE2E8F0);
+                g.stroke(-17f, 6.5f, -6f, 2.3f, 1.5f, 0xFFFFFFFF);
+                g.stroke(6f, -2.3f, 17f, -6.5f, 1.5f, 0xFFFFFFFF);
                 break;
             }
             default: {

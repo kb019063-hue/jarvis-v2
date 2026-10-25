@@ -12,35 +12,42 @@ mistakes; ignoring it means re-paying for them.
 An Android game written from scratch in plain Java + Canvas (no engine, no game
 framework), with the original as the fidelity target: one joystick where release
 casts the weapon skill, ragdoll knockouts, coins and weapon unlocks, the arena
-and mode structure, the menu. Current release is **0.3.21**, `versionCode 25`
+and mode structure, the menu. Current release is **0.3.22**, `versionCode 26`
 (bump `versionCode` and `versionName` on every round of changes).
 14 source files in `app/src/main/java/com/arena/duelist`.
 
-Shipped so far: 36 weapons (adding Nunchucks, Yo-Yo, Paint Brush, Chainsaw,
-Sniper Rifle, and Titan Gauntlet alongside Laser Gun, Flail, Razor Cards, War
-Pickaxe, Battle Parasol, Void Scepter, Hover Boots, Giant Shuriken, Crossbow,
-Battle Guitar, Trident, and Portal Gun), `Crown Rush` (`CROWN`) Objective Mode
-(claim & hold the gleaming Golden Crown for `12.0s` per round, knock it loose
-with heavy hits, `+2.5s` K.O. bonus & instant mid-round respawns, 1P vs CPU or
-2P Local), Sumo `KOOUT` Ring-Out Mode (infinite HP, escalating `%` knockback
-meter, side/pit blast zones, 1P vs CPU or 2P Local), 1–4 Fighter Party Arena
-(`4P FFA`, `2V2 TEAM`, and `3P FFA` with up to 4 simultaneous corner touch
-joysticks + CPU bots), 20 warp, wind-tunnel, kinetic & interactive arenas
-(adding bidirectional Warp Portals & aerodynamic Wind-Tunnel updrafts/gales
-across Warp Citadel, Cyclone Spire, Quantum Lab, and Sky Gale, alongside
+Shipped so far: 42 weapons (adding Engi Wrench with deployable Auto-Turret
+Drone, Pyro Torch with thermal Burn, Chakram Rings with 3-bounce surface
+ricochets, Ninja Scroll with Substitution Jutsu blink & talisman seals, Spell
+Grimoire with Fire/Frost/Volt Tri-Cast, and Plasma Glaive twin-emitter staff,
+alongside Nunchucks, Yo-Yo, Paint Brush, Chainsaw, Sniper Rifle, Titan Gauntlet,
+Laser Gun, Flail, Razor Cards, War Pickaxe, Battle Parasol, Void Scepter, Hover
+Boots, Giant Shuriken, Crossbow, Battle Guitar, Trident, and Portal Gun),
+`Bomb Tag` (`TAG`) Hot-Potato Mode (`10.0s` sizzling fuse, `+18%` carrier speed
+haste, pass on melee/projectile hit or close-body tag with `>= 2.2s` fuse
+floor, 1P vs CPU or 2P Local), `Crown Rush` (`CROWN`) Objective Mode (claim &
+hold the gleaming Golden Crown for `12.0s` per round, knock it loose with heavy
+hits, `+2.5s` K.O. bonus & instant mid-round respawns, 1P vs CPU or 2P Local),
+Sumo `KOOUT` Ring-Out Mode (infinite HP, escalating `%` knockback meter,
+side/pit blast zones, 1P vs CPU or 2P Local), 1–4 Fighter Party Arena (`4P FFA`,
+`2V2 TEAM`, and `3P FFA` with up to 4 simultaneous corner touch joysticks + CPU
+bots), 24 bumper, warp, wind-tunnel, kinetic & interactive arenas (adding
+radial Shock-Ring Bumpers across Gravity Core, Bumper Dome, Solar Forge, and
+Astral Nexus alongside bidirectional Warp Portals, Wind-Tunnel updrafts/gales,
 conveyor belts, oscillating hover ledges, jump pads, fusion barrels, and
 Vitality/Overcharge orbs) plus an in-game Custom Map Editor (persistent
-playable stage with 7 placement/erase brushes and 6 themes) and a football
-stadium, Player Progression (XP/Levels, Rank titles, 8 claimable Achievements,
-and a 7-day Daily Login Streak Chest), 10 battle modifiers (Standard, Giant
-Gear, Turbo, Super Jump, Mystery Swap, Vampire, Radioactive, Random Gravity,
-Mirror Match, Blind Health), 9 modes (1P, 2P, Crown Rush, KOOUT Sumo, Party
-Arena, survival, boss tournament, football vs CPU, 2P football), 5-tier
-tactical CPU AI (`EASY..IMPOSSIBLE` apex overlord), smooth glitch-free platform
-jumping & mantling, shields, ragdolls, weapon-specific poses, 8 headgear
-archetypes, 8 Wings & Back Gear styles (Scarf, Royal Cape, Angel Wings, Demon
-Wings, Cyber Jetpack, Crossed Katanas, Raijin Ring, None), a shop/picker,
-persistent profile, and a menu arranged like the original's.
+playable stage with 9 placement/erase brushes including Bumpers & Portals, and
+6 themes) and a football stadium, Player Progression (XP/Levels, Rank titles, 8
+claimable Achievements, and a 7-day Daily Login Streak Chest), 10 battle
+modifiers (Standard, Giant Gear, Turbo, Super Jump, Mystery Swap, Vampire,
+Radioactive, Random Gravity, Mirror Match, Blind Health), 10 modes (1P, 2P,
+Bomb Tag, Crown Rush, KOOUT Sumo, Party Arena, survival, boss tournament,
+football vs CPU, 2P football), 5-tier tactical CPU AI (`EASY..IMPOSSIBLE` apex
+overlord), smooth glitch-free platform jumping & mantling, shields, ragdolls,
+weapon-specific poses, 8 headgear archetypes, 8 Wings & Back Gear styles (Scarf,
+Royal Cape, Angel Wings, Demon Wings, Cyber Jetpack, Crossed Katanas, Raijin
+Ring, None), a shop/picker, persistent profile, and a menu arranged like the
+original's.
 
 The real game has 66 weapons and 46 maps. **Content volume is deliberately
 behind the systems.** Do not treat the gap as a bug; it is the schedule.

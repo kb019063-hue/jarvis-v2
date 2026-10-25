@@ -32,15 +32,15 @@ its author in a way that could be read as closer than it is.
 
 ## Side by side
 
-| Area | Original | This build (`v0.3.21`) | Difference |
+| Area | Original | This build (`v0.3.22`) | Difference |
 |---|---|---|---|
 | Core duel | Ragdoll health duel with environmental K.O. | Same | Faithful in spirit |
 | Control scheme | One stick: move/aim, release = skill, up = jump, down = shield | Same + live stick-whip swinging & downward parry | **Genuinely faithful** |
 | Ragdoll | Full-body physics ragdoll | 11-point Verlet ragdoll + Verlet scarf | Simplified but real |
-| Weapons | ~66, each with a distinct ability | **36**, each with custom art, 2H/dual IK grips & release skill | **~55 % of roster** |
-| Arenas | ~46 + map editor | **20** warp, wind-tunnel, kinetic & interactive arenas + **Custom Map Editor** | **~43 % curated + Custom Map Editor** |
+| Weapons | ~66, each with a distinct ability | **42**, each with custom art, 2H/dual/twin IK grips & release skill | **~64 % of roster** |
+| Arenas | ~46 + map editor | **24** bumper, warp, wind-tunnel, kinetic & interactive arenas + **9-brush Custom Map Editor** | **~52 % curated + Custom Map Editor** |
 | Players | 1–4 local | **1–4 local / CPU** (`4P FFA`, `2V2 TEAM`, `3P FFA` w/ 4 corner sticks) | **Full 1–4P Party parity** |
-| Modes | Duel, Crown/KOTH, KOOUT, party, football, survival | 1P, 2P, **`Crown Rush`**, **Sumo `KOOUT`**, **Party Arena**, football (1P/2P), survival, 5-boss tour | **Core + Minigame parity + Boss Tour** |
+| Modes | Duel, Tag, Crown/KOTH, KOOUT, party, football, survival | 1P, 2P, **`Bomb Tag`**, **`Crown Rush`**, **Sumo `KOOUT`**, **Party Arena**, football (1P/2P), survival, 5-boss tour | **Core + Minigame parity + Boss Tour** |
 | Modifiers | 8+ battle rules | **10 battle modifiers** (incl. Mirror Match & Blind HP) + 3 house rules | **Full modifier parity** |
 | Weapon clash/parry | Weapon-vs-weapon collisions matter | **Steel-on-steel blade clash + active/passive projectile deflection** | **Implemented** |
 | Progression | Coins, XP/levels, unlocks, dailies, achievements | **Coins, XP/Levels & Ranks, 8 Achievements, 7-Day Daily Chest** | **Implemented** |

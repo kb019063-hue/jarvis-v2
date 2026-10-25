@@ -127,6 +127,20 @@ public final class Maps {
         }
     }
 
+    /** Suspended circular shock-ring bumper that radially launches fighters, shots & props. */
+    public static final class Bumper {
+        public final float x, y, r, bounce;
+        public final int color;
+
+        public Bumper(float x, float y, float r, float bounce, int color) {
+            this.x = x;
+            this.y = y;
+            this.r = r;
+            this.bounce = bounce;
+            this.color = color;
+        }
+    }
+
     public static final String[] THEME_NAMES = {
         "DUSK", "NEON", "INFERNO", "GLACIER", "CYBER", "VOID"
     };
@@ -152,6 +166,7 @@ public final class Maps {
         public final ArrayList<Conveyor> conveyors = new ArrayList<Conveyor>();
         public final ArrayList<PortalPair> portals = new ArrayList<PortalPair>();
         public final ArrayList<WindZone> winds = new ArrayList<WindZone>();
+        public final ArrayList<Bumper> bumpers = new ArrayList<Bumper>();
         public final ArrayList<float[]> barrelSpawns = new ArrayList<float[]>();
         public final float spawnAy, spawnBy;
         public final float spawnAx, spawnBx;
@@ -219,6 +234,11 @@ public final class Maps {
             return this;
         }
 
+        Arena bumper(float x, float y, float r, float bounce, int color) {
+            bumpers.add(new Bumper(x, y, r, bounce, color));
+            return this;
+        }
+
         Arena barrel(float cx, float topY) {
             barrelSpawns.add(new float[] {cx, topY});
             return this;
@@ -263,6 +283,7 @@ public final class Maps {
         a.conveyors.clear();
         a.portals.clear();
         a.winds.clear();
+        a.bumpers.clear();
         a.barrelSpawns.clear();
         // Platform 0 is always the guaranteed spawn floor so fighters never spawn over void.
         a.add(200, 820, 1800, 180, 2);
@@ -309,6 +330,22 @@ public final class Maps {
             sb.append(";B,").append(Math.round(b[0])).append(',')
                     .append(Math.round(b[1]));
         }
+        for (int i = 0; i < a.bumpers.size(); i++) {
+            Bumper bm = a.bumpers.get(i);
+            sb.append(";M,").append(Math.round(bm.x)).append(',')
+                    .append(Math.round(bm.y)).append(',')
+                    .append(Math.round(bm.r)).append(',')
+                    .append(Math.round(bm.bounce)).append(',')
+                    .append(bm.color);
+        }
+        for (int i = 0; i < a.portals.size(); i++) {
+            PortalPair pp = a.portals.get(i);
+            sb.append(";W,").append(Math.round(pp.ax)).append(',')
+                    .append(Math.round(pp.ay)).append(',')
+                    .append(Math.round(pp.bx)).append(',')
+                    .append(Math.round(pp.by)).append(',')
+                    .append(pp.color);
+        }
         return sb.toString();
     }
 
@@ -339,6 +376,14 @@ public final class Maps {
                             Float.parseFloat(tok[3]));
                 } else if ("B".equals(kind) && tok.length >= 3 && a.barrelSpawns.size() < 4) {
                     a.barrel(Float.parseFloat(tok[1]), Float.parseFloat(tok[2]));
+                } else if ("M".equals(kind) && tok.length >= 6 && a.bumpers.size() < 6) {
+                    a.bumper(Float.parseFloat(tok[1]), Float.parseFloat(tok[2]),
+                            Float.parseFloat(tok[3]), Float.parseFloat(tok[4]),
+                            Integer.parseInt(tok[5]));
+                } else if ("W".equals(kind) && tok.length >= 6 && a.portals.size() < 3) {
+                    a.portal(Float.parseFloat(tok[1]), Float.parseFloat(tok[2]),
+                            Float.parseFloat(tok[3]), Float.parseFloat(tok[4]),
+                            Integer.parseInt(tok[5]));
                 }
             } catch (NumberFormatException ignored) {
             }
@@ -536,9 +581,9 @@ public final class Maps {
                     .add(1700, 725, 360, 20, 2)
                     .add(1080, 590, 240, 20, 3)
                     .belt(220, 860, 280, -175f).belt(1900, 860, 280, 175f)
-                    .portal(255, 824, 1140, 554, 0xFF00F5D4)
-                    .portal(2145, 824, 1260, 554, 0xFFFF4DA6)
-                    .haz(0, 900, 180, 160, HAZ_LAVA).haz(2220, 900, 180, 160, HAZ_LAVA)
+                    .portal(255, 690, 2145, 690, 0xFF00F5D4)
+                    .portal(860, 650, 1540, 650, 0xFFFF4DA6)
+                    .haz(0, 900, 180, 160, HAZ_LAVA).haz(2220, 900, 160, 160, HAZ_LAVA)
                     .barrel(520, 725).barrel(1880, 725),
             new Arena("Sky Gale", 0xFF1D3557, 0xFFA8DADC, 0xFF457B9D, 0xFFF1FAEE, 0xFF6B9AC4,
                     2200, 1040, 836, 1364, 810)
@@ -551,7 +596,47 @@ public final class Maps {
                     .wind(220, 580, 130, 255, 160f, -1520f)
                     .wind(1850, 580, 130, 255, -160f, -1520f)
                     .haz(0, 885, 200, 155, HAZ_WATER).haz(2000, 885, 200, 155, HAZ_WATER)
-                    .pad(740, 840, 70).pad(1460, 840, 70)
+                    .pad(740, 840, 70).pad(1460, 840, 70),
+            new Arena("Gravity Core", 0xFF090C1C, 0xFF211640, 0xFF1A1E36, 0xFFFF6B35, 0xFF33295A,
+                    2200, 1040, 836, 1364, 810)
+                    .add(180, 840, 1840, 200, 2)
+                    .add(300, 705, 340, 20, 2).add(930, 705, 340, 20, 2)
+                    .add(1560, 705, 340, 20, 2).add(980, 570, 240, 20, 3)
+                    .bumper(145, 760, 28f, 640f, 0xFFFF6B35)
+                    .bumper(2055, 760, 28f, 640f, 0xFFFF6B35)
+                    .bumper(1100, 440, 30f, 660f, 0xFF00F5D4)
+                    .haz(0, 885, 180, 155, HAZ_LAVA).haz(2020, 885, 180, 155, HAZ_LAVA)
+                    .pad(760, 840, 70).pad(1440, 840, 70),
+            new Arena("Bumper Dome", 0xFF140826, 0xFF3B1254, 0xFF241638, 0xFFFF2E93, 0xFF4C2268,
+                    2200, 1040, 836, 1364, 810)
+                    .add(180, 840, 1840, 200, 3)
+                    .add(320, 705, 320, 20, 3).add(940, 705, 320, 20, 3)
+                    .add(1560, 705, 320, 20, 3).add(990, 570, 220, 20, 3)
+                    .bumper(790, 555, 29f, 650f, 0xFFFF2E93)
+                    .bumper(1410, 555, 29f, 650f, 0xFF38BDF8)
+                    .bumper(1100, 430, 31f, 680f, 0xFFFFD166)
+                    .haz(0, 885, 180, 155, HAZ_SPIKES).haz(2020, 885, 180, 155, HAZ_SPIKES)
+                    .barrel(1100, 705),
+            new Arena("Solar Forge", 0xFF1C0906, 0xFF6E210E, 0xFF2E1712, 0xFFFFB703, 0xFF522318,
+                    2300, 1060, 874, 1426, 830)
+                    .add(180, 860, 1940, 200, 0)
+                    .add(340, 725, 340, 20, 0).add(980, 725, 340, 20, 0)
+                    .add(1620, 725, 340, 20, 0).add(1030, 590, 240, 20, 0)
+                    .belt(220, 860, 280, -165f).belt(1800, 860, 280, 165f)
+                    .wind(1070, 460, 160, 260, 0f, -1540f)
+                    .haz(0, 900, 180, 160, HAZ_LAVA).haz(2120, 900, 180, 160, HAZ_LAVA)
+                    .barrel(510, 725).barrel(1790, 725),
+            new Arena("Astral Nexus", 0xFF06091E, 0xFF1A2A5C, 0xFF172244, 0xFF72EFDD, 0xFF2B3F74,
+                    2300, 1040, 874, 1426, 810)
+                    .add(200, 840, 1900, 200, 3)
+                    .addMoving(340, 705, 320, 20, 3, 38f, 0f, 1.35f, 0f)
+                    .add(980, 705, 340, 20, 3)
+                    .addMoving(1640, 705, 320, 20, 3, 38f, 0f, 1.35f, 3.14f)
+                    .add(1030, 570, 240, 20, 3)
+                    .portal(245, 645, 2055, 645, 0xFF72EFDD)
+                    .bumper(820, 555, 28f, 640f, 0xFFA855F7)
+                    .bumper(1480, 555, 28f, 640f, 0xFFFFD166)
+                    .haz(0, 885, 200, 155, HAZ_WATER).haz(2100, 885, 200, 155, HAZ_WATER)
         };
     }
 
