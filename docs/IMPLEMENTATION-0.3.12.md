@@ -80,6 +80,24 @@ and **START MATCH**. Tapping an arena card only selects it; START launches. That
 split is deliberate — the old grid started the match on the card tap, which made
 it impossible to change your mind about the map without starting a fight.
 
+## Two layout defects found while auditing the new screens
+
+Both were found by probing every window shape, not by looking at the 1600x720
+screenshots, which are exactly the shapes that hide them.
+
+**The arena grid could not start a match on a narrow window.** The sidebar
+holding `CHANGE WEAPON` and `START MATCH` is only drawn at `viewW >= 900`, and
+nothing else drew those actions — so a 4:3 or square window (a split-screen
+phone) could pick a weapon, pick an arena, and then had no way to begin. Narrow
+windows now get a bottom bar carrying the loadout summary, `WEAPON` and
+`START MATCH`, and the grid drops to three or two columns so arena names still
+fit. `LayoutAudit` asserts both actions exist at all ten window shapes (90 -> 110
+checks), and the Robolectric suite walks the real flow at 20:9, 5:3, 4:3 and
+square.
+
+**The title's footer overlapped its icon row** at 540-unit width. The row sat
+26 units too low; it now clears the footer text.
+
 ## Verification
 
 The menu work was driven by headless probes against the real `Game` class, and by
@@ -102,10 +120,22 @@ a screen-id ceiling of seven). The `Fuzz` failure was the useful one — screen 
 8 (`S_LOADOUT`) was outside the probe's allow-list, which is exactly the kind of
 gap a monkey test is meant to catch.
 
-The three Robolectric tests were updated to the new flow (arena card selects,
-START launches) and typecheck against the stubs; they still cannot be executed in
-this sandbox because the Maven dependencies are unreachable, so they run in CI
-only.
+The Robolectric tests were updated to the new flow (arena card selects, START
+launches) and to the new layout. They cannot be executed in this sandbox because
+the Maven dependencies are unreachable, so they run in CI only — and the first
+CI run after the menu rewrite failed on exactly that gap:
+
+| Test | Why it failed |
+|---|---|
+| `menusAreReachable`, `weaponPickerBuysTheCarriedWeapon` | tapped `A_WEAPON_BASE` and called it "the sword". That is action 200, which is card 0, the Fists starter — so no BUY button appeared and there was no charge to assert. A `tapWeaponCard(idx)` helper makes the card explicit. |
+| `menusAreReachable` | also asserted that the starter weapon is locked, which was never true: Fists costs 0 and every zero-cost weapon is unlocked on first run. |
+| `footballMenusAndLocalMultitouchRender` | tapped two hard-coded pixels for the football chips, which the new layout moved. |
+| `everyWindowShapeCanStartFromTheArenaGrid` (new) | first needed a `boot()`, then failed at 800x480 because the tap helper scaled hitboxes by the 1600x720 default rather than the live surface. |
+
+That is the honest limit of offline typechecking: it proves the tests compile
+against the new API, not that their assumptions still hold. The screenshots in
+`docs/screenshots` are the real Android renders the CI suite produces; the local
+Pillow renderer was used for fast iteration and then checked against them.
 
 ## Renders
 

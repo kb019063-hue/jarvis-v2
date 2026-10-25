@@ -56,7 +56,7 @@ There are **no separate attack, jump or defend buttons**. Each fighter uses one 
 
 ### Football (new in 0.3.0)
 
-Select **Football · VS CPU** or **Football · 2 Players** directly from the title screen.
+Select **FOOTBALL** or **2P BALL** from the title screen; football skips the weapon picker because its fighters always use fists.
 
 - Dedicated enclosed stadium, physical bouncing/rolling ball, goal nets and full-pitch camera.
 - First to **three goals** wins. Goals require the entire ball to cross the line below the crossbar.
@@ -145,9 +145,17 @@ BOSS TOURNAMENT / ARSENAL / CUSTOMIZE / SETTINGS / ?" column is gone; those
 actions are now the three mode buttons, the mode chips, the ARSENAL bar, and the
 gear/person/question icons.
 
-Screens are rendered by `tools/verify/Shots.java` through
-`tools/verify/render_menu.py` — the same draw code the phone runs, rasterised
-with Pillow, so the images in `docs/screenshots` can be checked without a device.
+The screenshots in `docs/screenshots` are rendered by the Robolectric suite in
+CI — the same draw code the phone runs, through Android's real canvas. A second,
+faster renderer (`tools/verify/Shots.java` through
+`tools/verify/render_menu.py`) rasterises the same draw commands with Pillow for
+iteration, and the two were checked against each other.
+
+Two layout bugs were found by probing every window shape rather than the
+reference size: the arena grid drew its START button only inside the wide
+window's sidebar, so a 4:3 or split-screen window could not begin a match at all;
+and the title's footer overlapped its icon row at the square size. Both are
+fixed and both are now asserted at every shape the activity can be handed.
 
 Details: [docs/IMPLEMENTATION-0.3.12.md](docs/IMPLEMENTATION-0.3.12.md).
 

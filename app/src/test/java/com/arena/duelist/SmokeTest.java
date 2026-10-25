@@ -349,6 +349,9 @@ public class SmokeTest {
             canvas = new Canvas(bmp);
             game.draw(canvas);
             assertTrue("title is live at " + size[0] + "x" + size[1], tapAction("A_QUICK"));
+            if (size[0] == 720) {
+                shot("25-narrow-weapon-picker");
+            }
             assertTrue("the picker leads on at " + size[0] + "x" + size[1],
                     tapAction("A_LOADOUT_NEXT"));
             assertEquals("arena grid at " + size[0] + "x" + size[1], 1, game.debugScreen());
@@ -357,6 +360,10 @@ public class SmokeTest {
                     game.debugBtnCenter(action("A_TO_LOADOUT")));
             assertNotNull("a way to start at " + size[0] + "x" + size[1],
                     game.debugBtnCenter(action("A_START_MATCH")));
+            if (size[0] == 720) {
+                // the narrow path is the one the fixed bug lived in
+                shot("25-narrow-arena-picker");
+            }
             assertTrue("START works at " + size[0] + "x" + size[1], tapAction("A_START_MATCH"));
             assertEquals("a match begins at " + size[0] + "x" + size[1], 5, game.debugScreen());
             game.backPressed();
