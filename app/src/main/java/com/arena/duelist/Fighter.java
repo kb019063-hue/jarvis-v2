@@ -131,6 +131,12 @@ public final class Fighter {
     public float anim;
     public float walkPhase;
     public float landSquashT;
+    /** Frost-slow timer applied by Ice Staff hits and Blizzard Nova. */
+    public float chillT;
+    /** Match modifier multipliers (1.0 under Standard rules). */
+    public float reachScale = 1f;
+    public float speedScale = 1f;
+    public float jumpScale = 1f;
     private static final int SCARF_NODES = 5;
     private final float[] scarfX = new float[SCARF_NODES];
     private final float[] scarfY = new float[SCARF_NODES];
@@ -255,7 +261,9 @@ public final class Fighter {
         }
         // The fist's reach is already mostly represented by the animated arm;
         // using its catalogue reach as an extra blade length made invisible hits.
-        return weapon == Weapons.FIST ? 6f : Weapons.DEFS[weapon].reach;
+        float base = weapon == Weapons.FIST ? 6f
+                : (weapon == Weapons.GAUNTLETS ? 12f : Weapons.DEFS[weapon].reach);
+        return base * reachScale;
     }
 
     /** Weapon follows the forearm when an impact has pushed the body off-pose. */
@@ -303,7 +311,7 @@ public final class Fighter {
             // High enough to reach the game's 170 px platform rises. The old
             // -730 impulse topped out below them and made the intended routes
             // unusable, especially on Rooftop Dusk.
-            vy = -850f;
+            vy = -850f * jumpScale;
             onGround = false;
             crouch = false;
             coyote = 0f;
@@ -476,9 +484,10 @@ public final class Fighter {
         // A swing must be readable. The old 0.18 s floor made the fastest
         // weapons land their hit window three frames after the input, which is
         // why close combat felt instant and unreactable.
-        attackDur = Math.max(0.30f, d.cooldown * 0.75f);
+        float cadenceScale = (chillT > 0f ? 1.34f : 1f) / Math.max(0.5f, speedScale);
+        attackDur = Math.max(0.26f, d.cooldown * 0.75f * cadenceScale);
         attackT = attackDur;
-        cooldown = d.cooldown;
+        cooldown = d.cooldown * cadenceScale;
         hitThisSwing = false;
         if (swingBoost > 0f) {
             impulseT = Math.max(impulseT, attackDur);
@@ -491,11 +500,18 @@ public final class Fighter {
             float aimLen = (float) Math.sqrt(aimX * aimX + aimY * aimY);
             float dirX = aimLen < 0.2f ? facing : aimX / aimLen;
             float lunge = weapon == Weapons.SPEAR ? 92f
-                    : (weapon == Weapons.SWORD || weapon == Weapons.ENERGY_BLADE ? 72f
-                    : (weapon == Weapons.FIST ? 58f
-                    : (weapon == Weapons.HAMMER ? 28f : 46f)));
+                    : (weapon == Weapons.KATANA ? 82f
+                    : (weapon == Weapons.SWORD || weapon == Weapons.ENERGY_BLADE
+                            || weapon == Weapons.SCYTHE ? 72f
+                    : (weapon == Weapons.FIST || weapon == Weapons.GAUNTLETS
+                            || weapon == Weapons.BLINK_DAGGER ? 62f
+                    : (weapon == Weapons.HAMMER ? 28f : 46f))));
             vx += dirX * lunge;
         }
+    }
+
+    public boolean isFistStyle() {
+        return weapon == Weapons.FIST || weapon == Weapons.GAUNTLETS;
     }
 
     public boolean meleeActive() {
@@ -506,14 +522,14 @@ public final class Fighter {
     /** True while the player is physically whipping a melee weapon with the stick. */
     public boolean whipSwinging() {
         return !dead && !down && !shieldOn
-                && Weapons.DEFS[weapon].type == Weapons.MELEE && weapon != Weapons.FIST
+                && Weapons.DEFS[weapon].type == Weapons.MELEE && !isFistStyle()
                 && (whipSlashT > 0f || Math.abs(bladeAngVel) >= 4.5f);
     }
 
     /** True when either an attack swing or a live stick-whip can parry/deflect shots. */
     public boolean activeBladeParry() {
         if (dead || down || shieldOn
-                || Weapons.DEFS[weapon].type != Weapons.MELEE || weapon == Weapons.FIST) {
+                || Weapons.DEFS[weapon].type != Weapons.MELEE || isFistStyle()) {
             return false;
         }
         return (attacking && attackT > attackDur * 0.10f && attackT < attackDur * 0.92f)
@@ -524,13 +540,13 @@ public final class Fighter {
     public boolean whipMeleeActive() {
         return !attacking && whipHitCd <= 0f && whipSlashT > 0.03f
                 && Math.abs(bladeAngVel) >= 7.8f
-                && Weapons.DEFS[weapon].type == Weapons.MELEE && weapon != Weapons.FIST
+                && Weapons.DEFS[weapon].type == Weapons.MELEE && !isFistStyle()
                 && !shieldOn;
     }
 
     /** Sweeps the held melee weapon decisively downward across the torso/legs. */
     public void triggerDownwardSlash() {
-        if (dead || down || Weapons.DEFS[weapon].type != Weapons.MELEE || weapon == Weapons.FIST) {
+        if (dead || down || Weapons.DEFS[weapon].type != Weapons.MELEE || isFistStyle()) {
             return;
         }
         float dir = facing >= 0 ? 1f : -1f;
@@ -547,12 +563,12 @@ public final class Fighter {
     }
 
     public float offTipX() {
-        float reach = weapon == Weapons.DUAL_SABERS ? 46f : 0f;
+        float reach = weapon == Weapons.DUAL_SABERS ? 46f * reachScale : 0f;
         return offHandX() + (float) Math.cos(offHandWeaponAngle) * reach;
     }
 
     public float offTipY() {
-        float reach = weapon == Weapons.DUAL_SABERS ? 46f : 0f;
+        float reach = weapon == Weapons.DUAL_SABERS ? 46f * reachScale : 0f;
         return offHandY() + (float) Math.sin(offHandWeaponAngle) * reach;
     }
 
@@ -626,6 +642,9 @@ public final class Fighter {
         if (landSquashT > 0f) {
             landSquashT = Math.max(0f, landSquashT - dt);
         }
+        if (chillT > 0f) {
+            chillT = Math.max(0f, chillT - dt);
+        }
         if (iframes > 0f) {
             iframes -= dt;
         }
@@ -674,8 +693,8 @@ public final class Fighter {
         if (hasPrevBaseAim && inputAllowed && dt > 0.0001f) {
             float dAim = shortestAngleDelta(prevBaseAim, rawAim);
             if (Math.abs(dAim) > 0.025f && Weapons.DEFS[weapon].type == Weapons.MELEE
-                    && weapon != Weapons.FIST) {
-                float inertia = weapon == Weapons.HAMMER ? 1.32f
+                    && !isFistStyle()) {
+                float inertia = (weapon == Weapons.HAMMER || weapon == Weapons.SCYTHE) ? 1.32f
                         : (weapon == Weapons.SPEAR ? 0.92f : 1.10f);
                 whipVel = Math.max(-28f, Math.min(28f,
                         whipVel + (dAim / Math.max(dt, 0.008f)) * 0.42f * inertia));
@@ -687,9 +706,9 @@ public final class Fighter {
         prevBaseAim = rawAim;
         hasPrevBaseAim = true;
 
-        float whipStiff = weapon == Weapons.HAMMER ? 115f
+        float whipStiff = (weapon == Weapons.HAMMER || weapon == Weapons.SCYTHE) ? 115f
                 : (weapon == Weapons.SPEAR ? 185f : 155f);
-        float whipDamp = weapon == Weapons.HAMMER ? 11.5f : 15.5f;
+        float whipDamp = (weapon == Weapons.HAMMER || weapon == Weapons.SCYTHE) ? 11.5f : 15.5f;
         whipVel += (-whipOffset * whipStiff - whipVel * whipDamp) * dt;
         whipOffset = Math.max(-1.15f, Math.min(1.15f, whipOffset + whipVel * dt));
         if (attacking || shieldOn || !inputAllowed) {
@@ -811,7 +830,8 @@ public final class Fighter {
         // reach depends on the jump impulse, not on walking speed.
         boolean icyFloor = onGround && arena != null && "Frozen Lake".equals(arena.name);
         float accel = onGround ? (icyFloor ? 1150f : 2700f) : 1600f;
-        float maxSpeed = 320f * weaponSpeedScale();
+        float chillMult = chillT > 0f ? 0.68f : 1f;
+        float maxSpeed = 320f * weaponSpeedScale() * speedScale * chillMult;
         float desired = target * maxSpeed;
         // A hit's knockback (and a release-skill dash) sets vx directly. Braking
         // those at the walk acceleration erased a 250 px/s hit in about 11 px,
@@ -979,7 +999,7 @@ public final class Fighter {
 
     private void updateSlashTrail() {
         boolean showTrail = !dead && !down && !shieldOn
-                && Weapons.DEFS[weapon].type == Weapons.MELEE && weapon != Weapons.FIST
+                && Weapons.DEFS[weapon].type == Weapons.MELEE && !isFistStyle()
                 && ((attacking && attackT > attackDur * 0.16f && attackT < attackDur * 0.86f)
                 || whipSwinging());
         if (!showTrail) {
@@ -1075,6 +1095,7 @@ public final class Fighter {
             } else {
                 switch (weapon) {
                     case Weapons.FIST:
+                    case Weapons.GAUNTLETS:
                         offset = sign * (-0.10f * windup + 0.10f * strike * follow);
                         if (punchHand == 0) {
                             armLen += -5f * windup + 13f * strike * follow;
@@ -1094,14 +1115,21 @@ public final class Fighter {
                         attackLean = sign * 0.3f * strike * follow;
                         break;
                     case Weapons.HAMMER:
+                    case Weapons.SCYTHE:
                         offset = sign * (-1.08f * windup + 1.48f * strike * follow);
-                        armLen += -5f * windup + 2f * strike * follow;
+                        armLen += -5f * windup + 3f * strike * follow;
                         attackLean = sign * (0.55f * strike * follow - 0.20f * windup);
                         break;
+                    case Weapons.KATANA:
                     case Weapons.ENERGY_BLADE:
                         offset = sign * (-0.92f * windup + 1.38f * strike * follow);
                         armLen += -3f * windup + 4f * strike * follow;
                         attackLean = sign * 0.42f * strike * follow;
+                        break;
+                    case Weapons.BLINK_DAGGER:
+                        offset = sign * (-0.42f * windup + 0.85f * strike * follow);
+                        armLen += -4f * windup + 9f * strike * follow;
+                        attackLean = sign * 0.38f * strike * follow;
                         break;
                     default: // Sword and other melee weapons: wind up, slash, recover
                         offset = sign * (-0.82f * windup + 1.28f * strike * follow);
@@ -1118,15 +1146,17 @@ public final class Fighter {
         } else {
             // Free-aim / stick-whip stance: weapon responds directly to stick
             // rotation and downward sweeps even when not attacking or near AI.
-            float carrySway = (Weapons.DEFS[weapon].type == Weapons.MELEE && weapon != Weapons.FIST)
+            float carrySway = (Weapons.DEFS[weapon].type == Weapons.MELEE && !isFistStyle())
                     ? (float) Math.sin(anim * 2.8f + walkPhase * 0.5f) * 0.042f : (breath * 0.02f * sign);
             weaponAngle = baseAngle + whipOffset + carrySway;
             float whipReach = Math.min(5f, Math.abs(whipVel) * 0.22f);
-            float holdDist = weapon == Weapons.SPEAR ? 13f
+            float holdDist = (weapon == Weapons.SPEAR || weapon == Weapons.SCYTHE
+                    || weapon == Weapons.ICE_STAFF) ? 13f
                     : (weapon == Weapons.HAMMER ? 14f
-                    : (weapon == Weapons.PISTOL ? 19f
+                    : (weapon == Weapons.PISTOL || weapon == Weapons.CHAIN_HOOK ? 19f
                     : (weapon == Weapons.BOW ? 19.5f : (armLen * 0.76f + whipReach))));
-            float holdDrop = (weapon == Weapons.PISTOL || weapon == Weapons.BOW) ? 3.5f
+            float holdDrop = (weapon == Weapons.PISTOL || weapon == Weapons.BOW
+                    || weapon == Weapons.CHAIN_HOOK) ? 3.5f
                     : (whipSlashT > 0f ? 4f : 7.5f - breath * 0.55f);
             handXr = shoulderX + holdDist * (float) Math.cos(weaponAngle);
             handYr = shoulderY + holdDrop + holdDist * (float) Math.sin(weaponAngle);
@@ -1172,6 +1202,7 @@ public final class Fighter {
         } else {
             switch (weapon) {
                 case Weapons.SPEAR:
+                case Weapons.SCYTHE:
                     // Forward grip hand guides the mid-shaft while HAND_R anchors the butt.
                     handXl = handXr + wx * 12.5f;
                     handYl = handYr + wy * 12.5f;
@@ -1182,10 +1213,16 @@ public final class Fighter {
                     handYl = handYr + wy * 9.5f;
                     break;
                 case Weapons.SWORD:
+                case Weapons.KATANA:
                 case Weapons.ENERGY_BLADE:
-                    // Two-handed longsword/saber pommel grip driving slashes & parries.
+                    // Two-handed longsword/katana/saber pommel grip driving slashes & parries.
                     handXl = handXr - wx * 7.5f;
                     handYl = handYr - wy * 7.5f + 1.5f;
+                    break;
+                case Weapons.ICE_STAFF:
+                    // Two-handed arcane staff grip bracing the lower crystal shaft.
+                    handXl = handXr - wx * 8.5f;
+                    handYl = handYr - wy * 8.5f + 1.8f;
                     break;
                 case Weapons.DUAL_SABERS: {
                     // True dual-wielding: off-hand saber slashes in a twin/crossing arc.
@@ -1206,11 +1243,13 @@ public final class Fighter {
                     break;
                 }
                 case Weapons.PISTOL:
-                    // Two-handed tactical Weaver support grip underneath the pistol frame.
+                case Weapons.CHAIN_HOOK:
+                    // Two-handed tactical Weaver support grip underneath the frame/launcher.
                     handXl = handXr - wx * 3.2f;
                     handYl = handYr + 2.8f;
                     break;
                 case Weapons.FIST:
+                case Weapons.GAUNTLETS:
                     // Martial-arts guard + alternating left jab / right cross.
                     if (attacking && punchHand == 1) {
                         float jabLen = 19f - 4f * windupAmt + 12f * strikeAmt;
@@ -1220,6 +1259,11 @@ public final class Fighter {
                         handXl = shoulderX + sign * 11f + armSwing * 0.35f;
                         handYl = shoulderY + 4f + armBob * 0.5f;
                     }
+                    break;
+                case Weapons.BLINK_DAGGER:
+                    // Shinobi reverse-balance counter-pose.
+                    handXl = shoulderX - sign * 9.5f + armSwing * 0.65f;
+                    handYl = shoulderY + 6.5f + armBob * 0.8f;
                     break;
                 default:
                     // Balanced martial counter-arm for Kunai / Wand / Bomb / Boomerang.
@@ -1350,9 +1394,14 @@ public final class Fighter {
             case Weapons.FIST:
             case Weapons.KUNAI:
             case Weapons.DUAL_SABERS:
+            case Weapons.KATANA:
+            case Weapons.BLINK_DAGGER:
                 return 1.04f;
+            case Weapons.GAUNTLETS:
+                return 1.02f;
             case Weapons.HAMMER:
             case Weapons.BOMB:
+            case Weapons.SCYTHE:
                 return 0.93f;
             default:
                 return 1.0f;
@@ -1545,6 +1594,7 @@ public final class Fighter {
         attackT = 0;
         cooldown = 0;
         abilityT = 0f;
+        chillT = 0f;
         weaponAngle = facing >= 0 ? 0f : (float) Math.PI;
         offHandWeaponAngle = weaponAngle - (facing >= 0 ? 0.5f : -0.5f);
         whipOffset = 0f;
@@ -1733,20 +1783,50 @@ public final class Fighter {
     }
 
     private void drawForegroundGrip(Painter g, float[] jx, float[] jy, int bodyColor, int outline) {
+        if (chillT > 0f) {
+            bodyColor = Painter.mix(bodyColor, 0xFF8BE9FD, Math.min(0.55f, chillT * 0.35f));
+        }
         bone(g, jx[Ragdoll.CHEST], jy[Ragdoll.CHEST],
                 jx[Ragdoll.ELBOW_R], jy[Ragdoll.ELBOW_R], 2.8f, bodyColor, outline);
         bone(g, jx[Ragdoll.ELBOW_R], jy[Ragdoll.ELBOW_R],
                 jx[Ragdoll.HAND_R], jy[Ragdoll.HAND_R], 2.7f, bodyColor, outline);
-        float fistR = weapon == Weapons.FIST ? 4.4f : 3.4f;
-        g.circle(jx[Ragdoll.HAND_L], jy[Ragdoll.HAND_L], fistR + 1.2f, outline);
-        g.circle(jx[Ragdoll.HAND_L], jy[Ragdoll.HAND_L], fistR, bodyColor);
-        g.circle(jx[Ragdoll.HAND_R], jy[Ragdoll.HAND_R], fistR + 1.2f, outline);
-        g.circle(jx[Ragdoll.HAND_R], jy[Ragdoll.HAND_R], fistR, bodyColor);
+        if (weapon == Weapons.GAUNTLETS) {
+            int rawC = abilityT <= 0f ? Weapons.DEFS[Weapons.GAUNTLETS].color
+                    : Painter.mix(Weapons.DEFS[Weapons.GAUNTLETS].color, 0xFF4A4A55, 0.55f);
+            float gs = reachScale;
+            drawGauntletFist(g, jx[Ragdoll.ELBOW_L], jy[Ragdoll.ELBOW_L],
+                    jx[Ragdoll.HAND_L], jy[Ragdoll.HAND_L], rawC, outline, gs);
+            drawGauntletFist(g, jx[Ragdoll.ELBOW_R], jy[Ragdoll.ELBOW_R],
+                    jx[Ragdoll.HAND_R], jy[Ragdoll.HAND_R], rawC, outline, gs);
+        } else {
+            float fistR = weapon == Weapons.FIST ? 4.4f * reachScale : 3.4f;
+            g.circle(jx[Ragdoll.HAND_L], jy[Ragdoll.HAND_L], fistR + 1.2f, outline);
+            g.circle(jx[Ragdoll.HAND_L], jy[Ragdoll.HAND_L], fistR, bodyColor);
+            g.circle(jx[Ragdoll.HAND_R], jy[Ragdoll.HAND_R], fistR + 1.2f, outline);
+            g.circle(jx[Ragdoll.HAND_R], jy[Ragdoll.HAND_R], fistR, bodyColor);
+        }
+    }
+
+    private void drawGauntletFist(Painter g, float ex, float ey, float hx, float hy,
+                                  int glowCol, int outline, float scale) {
+        float ang = (float) Math.atan2(hy - ey, hx - ex);
+        g.c.save();
+        g.c.translate(hx, hy);
+        g.c.rotate((float) Math.toDegrees(ang));
+        if (scale != 1f) {
+            g.c.scale(scale, scale);
+        }
+        g.rrect(-6.5f, -5.5f, 15.5f, 11f, 3.2f, outline);
+        g.rrect(-5.5f, -4.4f, 13.5f, 8.8f, 2.5f, 0xFF4A5262);
+        g.rrect(1.5f, -4.8f, 7.2f, 9.6f, 2.4f, glowCol);
+        g.stroke(6.5f, -3.2f, 6.5f, 3.2f, 1.4f, 0xCCFFFFFF);
+        g.c.restore();
+        g.reset();
     }
 
     /** Zero-allocation motion-blur slash ribbon drawn behind swung/whipped blades. */
     private void drawSlashTrail(Painter g, float opacity) {
-        if (trailCount < 2 || weapon == Weapons.FIST
+        if (trailCount < 2 || isFistStyle()
                 || Weapons.DEFS[weapon].type != Weapons.MELEE) {
             return;
         }
@@ -2072,6 +2152,9 @@ public final class Fighter {
         g.c.save();
         g.c.translate(lx, ly);
         g.c.rotate((float) Math.toDegrees(offHandWeaponAngle));
+        if (reachScale != 1f) {
+            g.c.scale(reachScale, reachScale);
+        }
         g.rrect(-8f, -2f, 10f, 4f, 2f, fadeColor(0xFF76552D, opacity));
         g.rrect(0f, -4.5f, 2.2f, 9f, 1f, fadeColor(0xFFB38A4A, opacity));
         drawBlade(g, 2f, 44f, 2.6f, c);
@@ -2081,7 +2164,7 @@ public final class Fighter {
 
     private void drawWeapon(Painter g, float hx, float hy, float lx, float ly, float opacity) {
         opacity = Math.max(0f, Math.min(1f, opacity));
-        if (opacity <= 0f || weapon == Weapons.FIST) {
+        if (opacity <= 0f || isFistStyle()) {
             return;
         }
         int w = weapon;
@@ -2093,6 +2176,9 @@ public final class Fighter {
         g.c.translate(hx, hy);
         float rot = (float) Math.toDegrees(wAng);
         g.c.rotate(rot);
+        if (reachScale != 1f && w != Weapons.BOW) {
+            g.c.scale(reachScale, reachScale);
+        }
         switch (w) {
             case Weapons.SWORD:
                 // Two-handed longsword hilt (-12..+2) with pommel & crossguard.
@@ -2191,6 +2277,83 @@ public final class Fighter {
                 drawBlade(g, 2.5f, d.reach - 2.5f, 4.2f, c);
                 g.stroke(3.5f, 0f, d.reach - 1f, 0f, 1.5f, fadeColor(0xFFE8FFFF, opacity));
                 break;
+            case Weapons.KATANA: {
+                // Curved single-edged uchigatana with wrapped tsuka, circular tsuba, and gleaming hamon.
+                g.rrect(-13.5f, -1.9f, 14.5f, 3.8f, 1.6f, fadeColor(0xFF2B2233, opacity));
+                g.stroke(-11f, -1.5f, -3f, 1.5f, 1.1f, fadeColor(0xFFD84B6B, opacity));
+                g.rrect(0f, -4.8f, 2.4f, 9.6f, 1.2f, fadeColor(0xFFD4AF37, opacity));
+                Path kb = scratchPath;
+                kb.reset();
+                kb.moveTo(2.2f, -1.8f);
+                kb.quadTo(d.reach * 0.55f, -4.6f, d.reach, -1.6f);
+                kb.lineTo(d.reach - 5.5f, 1.6f);
+                kb.quadTo(d.reach * 0.52f, 0.4f, 2.2f, 1.6f);
+                kb.close();
+                g.path(kb, c);
+                g.stroke(4f, -1.4f, d.reach - 3f, -1.5f, 1.1f, fadeColor(0xCCFFFFFF, opacity));
+                break;
+            }
+            case Weapons.BLINK_DAGGER: {
+                // Phase-crystal assassin dagger with twin cross-fangs & glowing cyan edge.
+                g.circle(-9.5f, 0f, 2.5f, c);
+                g.rrect(-8f, -2f, 9.5f, 4f, 1.5f, fadeColor(0xFF283446, opacity));
+                g.stroke(0.5f, -5.5f, 3.2f, 0f, 2.0f, fadeColor(0xFF9EEAF9, opacity));
+                g.stroke(0.5f, 5.5f, 3.2f, 0f, 2.0f, fadeColor(0xFF9EEAF9, opacity));
+                drawBlade(g, 1.5f, d.reach - 8f, 4.4f, c);
+                g.stroke(4f, 0f, d.reach - 9f, 0f, 1.3f, fadeColor(0xEEFFFFFF, opacity));
+                break;
+            }
+            case Weapons.CHAIN_HOOK: {
+                // Compact winch launcher + heavy 3-prong grappling claw ready at the muzzle.
+                if (Math.cos(wAng) < 0.0) {
+                    g.c.scale(1f, -1f);
+                }
+                g.rrect(-4f, 0f, 6.5f, 8.5f, 1.8f, fadeColor(0xFF2A313C, opacity));
+                g.rrect(-5f, -5.5f, 20f, 7f, 2.2f, fadeColor(0xFF495464, opacity));
+                g.circle(4f, -2f, 3.8f, fadeColor(0xFF8894A6, opacity));
+                if (ammo > 0 && reloadT <= 0f) {
+                    g.stroke(15f, -2f, 25f, -2f, 2.4f, c);
+                    g.stroke(25f, -2f, 19f, -8f, 2.3f, c);
+                    g.stroke(25f, -2f, 19f, 4f, 2.3f, c);
+                }
+                break;
+            }
+            case Weapons.ICE_STAFF: {
+                // Two-handed glacier staff crowned with a levitating diamond frost shard.
+                g.stroke(-18f, 0f, 30f, 0f, 3.4f, fadeColor(0xFF425B76, opacity));
+                g.rrect(-6f, -2.3f, 10f, 4.6f, 1.5f, fadeColor(0xFF8AB6D6, opacity));
+                g.stroke(27f, 0f, 33f, -6.5f, 2.2f, fadeColor(0xFFB8F2E6, opacity));
+                g.stroke(27f, 0f, 33f, 6.5f, 2.2f, fadeColor(0xFFB8F2E6, opacity));
+                Path gem = scratchPath;
+                gem.reset();
+                gem.moveTo(31f, 0f);
+                gem.lineTo(36.5f, -4.8f);
+                gem.lineTo(43f, 0f);
+                gem.lineTo(36.5f, 4.8f);
+                gem.close();
+                g.path(gem, c);
+                g.circle(36.8f, 0f, 2.0f, fadeColor(0xEEFFFFFF, opacity));
+                break;
+            }
+            case Weapons.SCYTHE: {
+                // Long darkwood/obsidian reaper polearm with sweeping crescent soul-blade.
+                if (Math.cos(wAng) < 0.0) {
+                    g.c.scale(1f, -1f);
+                }
+                g.stroke(-22f, 0f, d.reach - 10f, 0f, 3.6f, fadeColor(0xFF3A2D4C, opacity));
+                g.rrect(7f, -2.5f, 8.5f, 5f, 1.5f, fadeColor(0xFF6E578A, opacity));
+                g.circle(d.reach - 10f, 0f, 3.4f, fadeColor(0xFF9D84B7, opacity));
+                Path crescent = scratchPath;
+                crescent.reset();
+                float bx = d.reach - 11f;
+                crescent.moveTo(bx - 2f, -2f);
+                crescent.quadTo(bx + 13f, 2f, bx + 11f, 24f);
+                crescent.quadTo(bx + 3f, 13f, bx - 4f, 2.5f);
+                crescent.close();
+                g.path(crescent, c);
+                g.stroke(bx + 2f, 1f, bx + 9.5f, 20f, 1.3f, fadeColor(0xCCFFFFFF, opacity));
+                break;
+            }
             default:
                 g.circle(0f, 0f, 4f, fadeColor(color, opacity));
                 break;

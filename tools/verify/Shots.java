@@ -131,6 +131,7 @@ public final class Shots {
         tap(g, action("A_P1_SCROLL_DOWN"));
         tap(g, action("A_P1_SCROLL_DOWN"));
         tap(g, action("A_P1_SCROLL_DOWN"));
+        tap(g, action("A_P1_SCROLL_DOWN"));
         tap(g, action("A_WEAPON_BASE") + Weapons.ENERGY_BLADE);
         shot(g, dir, "loadout-scrolled-end");
 
@@ -337,6 +338,51 @@ public final class Shots {
             cm.tick(1f / 60f);
         }
         shot(cm, dir, "combat-archetypes-motion");
+
+        // Phase 7 showcase 1: Pre-match lobby with GIANT GEAR Battle Modifier & Katana vs Scythe
+        Game gg = game(pw, ph);
+        gg.profile.coins = 5000;
+        gg.profile.buy(Weapons.KATANA);
+        gg.profile.starter = Weapons.KATANA;
+        gg.profile.hairStyle = 4; // RONIN KASA
+        gg.profile.difficulty = 3; // INSANE
+        tap(gg, action("A_QUICK"));
+        tap(gg, action("A_TOGGLE_P2_WEAPONS"));
+        tap(gg, action("A_P2_SCROLL_DOWN"));
+        tap(gg, action("A_P2_SCROLL_DOWN"));
+        tap(gg, action("A_P2_SCROLL_DOWN"));
+        tap(gg, action("A_P2_SCROLL_DOWN"));
+        tap(gg, action("A_P2_WEAPON_BASE") + Weapons.SCYTHE);
+        tap(gg, action("A_TOGGLE_P2_WEAPONS"));
+        tap(gg, action("A_MODIFIER_NEXT")); // GIANT GEAR
+        for (int t = 0; t < 12; t++) gg.tick(1f / 60f);
+        shot(gg, dir, "lobby-giant-gear");
+
+        // Phase 7 showcase 2: Chain Hook live tether yank vs Reaper Scythe + Ice Staff frost under VAMPIRE mod
+        Game na = game(pw, ph);
+        call(na, "debugStartMatch", new Class<?>[] { int.class, int.class }, 1, 8); // Local on Dojo
+        call(na, "debugStartFight", new Class<?>[] {});
+        call(na, "debugSetBattleModifier", new Class<?>[] { int.class }, 5); // MOD_VAMPIRE
+        Fighter naP1 = (Fighter) invoke(na, "debugFighter", new Class<?>[] { int.class }, 0);
+        Fighter naP2 = (Fighter) invoke(na, "debugFighter", new Class<?>[] { int.class }, 1);
+        naP1.reset(760f, dojoFloor);
+        naP2.reset(1030f, dojoFloor);
+        naP1.spawnT = naP2.spawnT = 0f;
+        naP1.hair = 2;
+        naP2.hair = 5;
+        naP1.giveWeapon(Weapons.CHAIN_HOOK);
+        naP2.giveWeapon(Weapons.SCYTHE);
+        naP1.cooldown = 0f;
+        naP2.cooldown = 0f;
+        naP2.chillT = 1.8f;
+        naP1.facing = 1;
+        naP2.facing = -1;
+        for (int t = 0; t < 6; t++) {
+            naP1.input(0f, 1f, -0.05f, false, t == 0, false);
+            naP2.input(0f, -1f, 0f, false, t == 2, false);
+            na.tick(1f / 60f);
+        }
+        shot(na, dir, "combat-new-arsenal");
 
         System.out.println("done");
     }

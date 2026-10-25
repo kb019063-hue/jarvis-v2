@@ -107,8 +107,8 @@ public final class PickerFlow {
             }
             int totalSeen = 0;
             for (boolean b : seen) if (b) totalSeen++;
-            check(modes[m] + " scrollable drawer exposes all 12 weapons", totalSeen == Weapons.COUNT,
-                    totalSeen + " of " + Weapons.COUNT);
+            check(modes[m] + " scrollable drawer exposes all " + Weapons.COUNT + " weapons",
+                    totalSeen == Weapons.COUNT, totalSeen + " of " + Weapons.COUNT);
             check(modes[m] + " Energy Blade (most expensive) sits at the bottom",
                     invoke(g, "debugBtnCenter", new Class<?>[] { int.class },
                             action("A_WEAPON_BASE") + Weapons.ENERGY_BLADE) != null, "");

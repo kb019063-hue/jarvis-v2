@@ -2,9 +2,10 @@ package com.arena.duelist;
 
 import android.graphics.RectF;
 
+import java.util.List;
 import java.util.Random;
 
-/** Opponent AI: platform navigation, spacing, punishes and weapon use. */
+/** Opponent AI: 4-tier tactical reaction, predictive aim, shielding, blade parries & punishes. */
 public final class Cpu {
 
     private static final float MAX_ROUTE_RISE = 175f;
@@ -21,6 +22,9 @@ public final class Cpu {
     private int routePlatform = -1;
     private float routeLandingX;
     private float jumpCooldown;
+    private float shieldHoldT;
+    private float shieldCooldown;
+    private float parryCooldown;
 
     public void reset() {
         thinkTimer = 0;
@@ -34,6 +38,9 @@ public final class Cpu {
         routePlatform = -1;
         routeLandingX = 0f;
         jumpCooldown = 0f;
+        shieldHoldT = 0f;
+        shieldCooldown = 0f;
+        parryCooldown = 0f;
     }
 
     void seed(long seed) { rnd.setSeed(seed); }
@@ -67,29 +74,65 @@ public final class Cpu {
     }
 
     public void think(Fighter me, Fighter foe, Maps.Arena arena, float dt, int level) {
+        think(me, foe, arena, dt, level, null);
+    }
+
+    public void think(Fighter me, Fighter foe, Maps.Arena arena, float dt, int level,
+                      List<Projectile> shots) {
         if (me.dead || foe.dead || me.down) {
             move = 0;
             attack = false;
             shield = false;
             jump = false;
             routePlatform = -1;
+            shieldHoldT = 0f;
             return;
         }
 
+        int tier = Math.max(0, Math.min(3, level));
         thinkTimer -= dt;
         attackTimer = Math.max(0f, attackTimer - dt);
         jumpCooldown = Math.max(0f, jumpCooldown - dt);
+        shieldCooldown = Math.max(0f, shieldCooldown - dt);
+        parryCooldown = Math.max(0f, parryCooldown - dt);
 
-        float reaction = 0.34f - level * 0.07f;      // seconds between re-decisions
+        float reaction = tier == 0 ? 0.40f : (tier == 1 ? 0.26f : (tier == 2 ? 0.16f : 0.09f));
 
         float dx = foe.x - me.x;
         float dy = foe.y - me.y;
         float dist = Math.abs(dx);
         float dir = dx >= 0 ? 1f : -1f;
 
-        float aimLength = (float) Math.sqrt(dx * dx + dy * dy);
-        aimX = aimLength > 1f ? dx / aimLength : dir;
-        aimY = aimLength > 1f ? dy / aimLength : 0f;
+        boolean ranged = Weapons.DEFS[me.weapon].type != Weapons.MELEE;
+        // Predictive ballistic lead on higher difficulty tiers for ranged weapons.
+        float aimDx = dx;
+        float aimDy = dy;
+        if (ranged && tier >= 1) {
+            float leadScale = tier == 1 ? 0.35f : (tier == 2 ? 0.72f : 1.0f);
+            float projSpeed = me.weapon == Weapons.BOMB ? 560f
+                    : (me.weapon == Weapons.BOW ? 760f
+                    : (me.weapon == Weapons.CHAIN_HOOK ? 740f : 820f));
+            float tFlight = Math.min(0.45f, dist / projSpeed) * leadScale;
+            aimDx += foe.vx * tFlight;
+            aimDy += foe.vy * tFlight * 0.35f;
+            if (me.weapon == Weapons.BOMB) {
+                aimDy -= 0.5f * 680f * tFlight * tFlight;
+            } else if (me.weapon == Weapons.BOW) {
+                aimDy -= 0.5f * 140f * tFlight * tFlight;
+            } else if (me.weapon == Weapons.CHAIN_HOOK) {
+                aimDy -= 0.5f * 95f * tFlight * tFlight;
+            }
+        }
+        float aimLength = (float) Math.sqrt(aimDx * aimDx + aimDy * aimDy);
+        aimX = aimLength > 1f ? aimDx / aimLength : dir;
+        aimY = aimLength > 1f ? aimDy / aimLength : 0f;
+
+        // Punish openings immediately on HARD / INSANE when foe's guard shatters or reloads.
+        boolean punishWindow = tier >= 2
+                && (foe.shieldBroken || foe.down || foe.reloadT > 0.30f);
+        if (punishWindow && thinkTimer > 0.04f) {
+            thinkTimer = 0f;
+        }
 
         // Once a route jump starts, commit to its landing. Changing decision
         // every frame over a pit was how the old AI steered itself into water.
@@ -108,22 +151,65 @@ public final class Cpu {
         if (hazardHere) {
             attack = false;
             shield = false;
+            shieldHoldT = 0f;
             jump = false;
             move = hazardEscape(me, arena);
             return;
         }
 
-        boolean ranged = Weapons.DEFS[me.weapon].type != Weapons.MELEE;
         // Reach is measured from the physical hand, not the catalogue's blade
         // length alone. Fists used to stop attacking at 30.6px while body push
         // kept fighters >=32px apart: an unreachable attack condition.
         float strikeRange = me.weaponReach() + 44f;
-        boolean sameHeight = Math.abs(dy) < (ranged ? 100f : 65f);
+        boolean sameHeight = Math.abs(dy) < (ranged ? 115f : 65f);
         boolean close = sameHeight && dist <= strikeRange;
         boolean ready = !me.attacking && me.cooldown <= 0f
                 && me.hurtT <= 0f && me.spawnT <= 0f;
         attack = false;
-        shield = false;
+
+        // Tactical projectile & melee defense for HARD (2) and INSANE (3).
+        float shotThreatT = incomingProjectileEta(me, shots);
+        boolean canParryBlade = !ranged && !me.isFistStyle()
+                && me.weapon != Weapons.HAMMER;
+        if (tier >= 3 && shotThreatT > 0f && shotThreatT <= 0.19f
+                && canParryBlade && parryCooldown <= 0f && !me.shieldBroken) {
+            // INSANE: active downward-torso blade parry to deflect incoming bullets/arrows!
+            shield = false;
+            shieldHoldT = 0f;
+            me.faceDirection(dx >= 0 ? 1 : -1);
+            me.triggerDownwardSlash();
+            parryCooldown = 0.55f;
+        } else if (tier >= 2 && !me.shieldBroken && me.shield > 28f && shieldCooldown <= 0f) {
+            boolean imminentMelee = foe.attacking && !ready
+                    && Math.abs(dy) < 58f && dist <= foe.weaponReach() + 42f;
+            boolean imminentShot = shotThreatT > 0f && shotThreatT <= (tier >= 3 ? 0.30f : 0.24f);
+            if (imminentShot || (tier >= 3 && imminentMelee)) {
+                shieldHoldT += dt;
+                if (shieldHoldT <= 0.34f) {
+                    shield = true;
+                    move = 0f;
+                    return;
+                }
+                shield = false;
+                shieldHoldT = 0f;
+                shieldCooldown = 0.72f;
+            } else {
+                if (shieldHoldT > 0f) {
+                    shieldCooldown = 0.35f;
+                }
+                shield = false;
+                shieldHoldT = 0f;
+            }
+        } else {
+            shield = false;
+            shieldHoldT = 0f;
+        }
+
+        // INSANE evasive hop over incoming projectiles when shield is on cooldown/low.
+        if (tier >= 3 && shotThreatT > 0f && shotThreatT <= 0.26f
+                && me.onGround && !hazardDanger(me, arena, me.x + dir * 36f, 36f)) {
+            requestJump(me);
+        }
 
         // Close combat takes precedence over routing. Even on different ledges,
         // an opponent already in reach must not be ignored to plan another jump.
@@ -131,8 +217,8 @@ public final class Cpu {
             routePlatform = -1;
             jump = false;
             float ideal = Math.max(34f, me.weaponReach() * 0.65f + 28f);
-            move = dist > ideal + 5f ? dir * 0.45f : 0f;
-            attack = requestAttack(ready, level);
+            move = dist > ideal + 5f ? dir * (punishWindow ? 0.85f : 0.45f) : 0f;
+            attack = requestAttack(ready, tier, punishWindow);
             return;
         }
 
@@ -147,17 +233,23 @@ public final class Cpu {
             jump = false;
             move = -dir;
             // A ranged fighter can still fire while retreating from an edge.
-            attack = requestAttack(ranged && sameHeight && ready && clearShot(me, foe, arena), level);
+            attack = requestAttack(ranged && sameHeight && ready && clearShot(me, foe, arena),
+                    tier, punishWindow);
             return;
         }
 
         if (ranged) {
+            boolean reloading = me.reloadT > 0.05f;
             // Fire at close range AND while changing distance, not just in a
             // narrow 260–360px band. Reaction delay governs travel, not cooldown.
-            attack = requestAttack(sameHeight && dist < 700f && ready && clearShot(me, foe, arena), level);
+            float maxShotDist = me.weapon == Weapons.CHAIN_HOOK ? 430f : 700f;
+            attack = requestAttack(!reloading && sameHeight && dist < maxShotDist
+                    && ready && clearShot(me, foe, arena), tier, punishWindow);
             if (thinkTimer <= 0f) {
                 thinkTimer = reaction;
-                move = dist > 360f ? dir : (dist < 200f ? -dir * 0.65f : 0f);
+                float keepAway = reloading && tier >= 2 ? 290f : 200f;
+                float closeIn = me.weapon == Weapons.CHAIN_HOOK ? 280f : 360f;
+                move = dist > closeIn ? dir : (dist < keepAway ? -dir * 0.72f : 0f);
                 if (!safeStep(me, arena, move)) move = 0f;
             }
             return;
@@ -170,11 +262,51 @@ public final class Cpu {
         }
     }
 
-    private boolean requestAttack(boolean ready, int level) {
+    /** Returns shortest positive time-to-impact (seconds) of a hostile projectile, or -1f. */
+    private float incomingProjectileEta(Fighter me, List<Projectile> shots) {
+        if (shots == null || shots.isEmpty()) {
+            return -1f;
+        }
+        float best = -1f;
+        for (int i = 0, n = shots.size(); i < n; i++) {
+            Projectile p = shots.get(i);
+            if (p.owner == me.id || p.life <= 0f) {
+                continue;
+            }
+            float rx = me.x - p.x;
+            float ry = (me.y - 8f) - p.y;
+            float v2 = p.vx * p.vx + p.vy * p.vy;
+            if (v2 < 900f) {
+                continue;
+            }
+            float dot = rx * p.vx + ry * p.vy;
+            if (dot <= 0f) {
+                continue; // moving away
+            }
+            float eta = dot / v2;
+            if (eta > 0.42f) {
+                continue;
+            }
+            float hitX = p.x + p.vx * eta;
+            float hitY = p.y + p.vy * eta;
+            if (Math.abs(hitX - me.x) <= 44f + p.r && Math.abs(hitY - (me.y - 6f)) <= 56f + p.r) {
+                if (best < 0f || eta < best) {
+                    best = eta;
+                }
+            }
+        }
+        return best;
+    }
+
+    private boolean requestAttack(boolean ready, int level, boolean punish) {
         if (!ready || attackTimer > 0f) return false;
-        // Difficulty changes cadence without ever creating an impossible range.
-        attackTimer = 0.12f + (3 - Math.max(0, Math.min(3, level))) * 0.12f
-                + rnd.nextFloat() * 0.08f;
+        // Difficulty changes cadence cleanly across all 4 tiers without impossible ranges.
+        int tier = Math.max(0, Math.min(3, level));
+        float baseCd = tier == 0 ? 0.46f : (tier == 1 ? 0.30f : (tier == 2 ? 0.18f : 0.09f));
+        if (punish) {
+            baseCd *= 0.55f;
+        }
+        attackTimer = baseCd + rnd.nextFloat() * 0.07f;
         return true;
     }
 
@@ -199,8 +331,42 @@ public final class Cpu {
 
     boolean skillSafe(Fighter me, Maps.Arena arena) {
         boolean dash = me.weapon == Weapons.FIST || me.weapon == Weapons.SWORD
-                || me.weapon == Weapons.SPEAR || me.weapon == Weapons.ENERGY_BLADE;
-        return !dash || (Math.abs(aimY) < 0.25f && safeStep(me, arena, aimX));
+                || me.weapon == Weapons.SPEAR || me.weapon == Weapons.ENERGY_BLADE
+                || me.weapon == Weapons.KATANA || me.weapon == Weapons.GAUNTLETS
+                || me.weapon == Weapons.BLINK_DAGGER || me.weapon == Weapons.SCYTHE;
+        return !dash || (Math.abs(aimY) < 0.30f && safeStep(me, arena, aimX));
+    }
+
+    /** Difficulty-scaled tactical release-skill decision for Game's CPU ability hook. */
+    boolean wantsSkill(Fighter me, Fighter foe, Maps.Arena arena, float dt, int level) {
+        if (me.abilityT > 0f || me.dead || me.down || foe.dead || me.shieldOn) {
+            return false;
+        }
+        int tier = Math.max(0, Math.min(3, level));
+        if (tier == 0 && rnd.nextFloat() > 0.35f * dt) {
+            return false;
+        }
+        if (!skillSafe(me, arena)) {
+            return false;
+        }
+        float dist = Math.abs(foe.x - me.x);
+        float dy = Math.abs(foe.y - me.y);
+        if (dy > 110f) {
+            return false;
+        }
+        float maxSkillDist = (me.weapon == Weapons.BLINK_DAGGER || me.weapon == Weapons.CHAIN_HOOK
+                || me.weapon == Weapons.BOW || me.weapon == Weapons.PISTOL
+                || me.weapon == Weapons.WAND || me.weapon == Weapons.ICE_STAFF) ? 380f : 235f;
+        if (dist > maxSkillDist) {
+            return false;
+        }
+        boolean tacticalTrigger = tier >= 2 && (foe.shieldOn || foe.shieldBroken
+                || foe.reloadT > 0.25f || (me.weapon == Weapons.SCYTHE && me.health < me.maxHealth * 0.75f));
+        float rate = tier == 0 ? 0.35f : (tier == 1 ? 0.85f : (tier == 2 ? 1.8f : 3.2f));
+        if (tacticalTrigger) {
+            rate *= 2.4f;
+        }
+        return rnd.nextFloat() < rate * dt;
     }
 
     /** Choose and execute one platform-to-platform step toward the opponent. */

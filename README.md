@@ -2,7 +2,7 @@
 
 A native Android 2D stick-fighting game inspired by Neron's Brother's *Supreme Duelist Stickman*, built with original Java code and Canvas artwork.
 
-**Scope:** this is an independent, incomplete recreation—not a port and not feature-parity with the original. The current build has 12 weapons, 10 arenas and five mode families (six CPU/local entries). The larger content roster, 3–4 player party play, additional minigames, map editor and Wi-Fi multiplayer are still absent. See [the fidelity audit](docs/FIDELITY-AUDIT.md) for the exact boundary.
+**Scope:** this is an independent, incomplete recreation—not a port and not feature-parity with the original. The current build has 18 weapons, 10 arenas, 6 battle modifiers and five mode families (six CPU/local entries). The larger content roster, 3–4 player party play, additional minigames, map editor and Wi-Fi multiplayer are still absent. See [the fidelity audit](docs/FIDELITY-AUDIT.md) for the exact boundary.
 
 **Install (latest test build):** download the APK from the [latest release](https://github.com/kb019063-hue/jarvis-v2/releases/latest) and side-load it on Android 7.0 or newer (allow unknown sources). Landscape, touch-only and offline. Releases are debug-signed test builds, not store-ready production packages.
 
@@ -67,21 +67,27 @@ Select **FOOTBALL** or **2P BALL** from the title screen; football skips the wea
 
 This is an original implementation of the missing mode category, **not verified reproduction of the reference game's football rules or physics**.
 
-### Weapons and release skills (12)
+### Weapons and release skills (18)
 
 | Weapon | Release skill |
 |---|---|
 | Fists | Rushing power jab |
 | Sword | Directional dash slash |
-| Spear | Long lunge |
-| Dual Sabers | All-around spin/shockwave |
+| Katana | Lightning iaido flash cut |
 | Kunai | Three-blade fan |
-| Hammer | Heavy shockwave |
+| Spear | Long lunge |
+| Gauntlets | Leaping meteor uppercut + shockwave |
 | Bow | Triple-arrow volley |
+| Dual Sabers | All-around spin/shockwave |
+| Blink Dagger | Safe phase-blink step + backstab |
+| Hammer | Heavy shockwave |
 | Wand | Five seeking bolts |
+| Chain Hook | High-velocity harpoon yank pull |
 | Bomb | Cluster throw |
 | Boomerang | Twin returning blades |
+| Ice Staff | Frost shard fan + chilling nova |
 | Pistol | Three-bullet spread |
+| Reaper Scythe | Sweeping soul-reap harvest (+HP lifesteal) |
 | Energy Blade | Dash plus plasma wave |
 
 Basic ranged attacks consume their displayed ammo. Skills use their own cooldown. Weapons also drop during non-Survival matches and can be collected by walking over them.
@@ -450,7 +456,7 @@ gradle assembleDebug
 gradle testDebugUnitTest
 ```
 
-No Gradle wrapper is committed. CI installs Gradle 8.7 and the SDK, then publishes `stick-duelist-<run>.apk`. The application metadata is currently `versionCode 18`, `versionName 0.3.14`.
+No Gradle wrapper is committed. CI installs Gradle 8.7 and the SDK, then publishes `stick-duelist-<run>.apk`. The application metadata is currently `versionCode 20`, `versionName 0.3.16`.
 
 ## Structure
 
@@ -461,11 +467,11 @@ app/src/main/java/com/arena/duelist/
   Game.java           screens, match flow, combat, HUD, menus, one-stick input
   Fighter.java        movement, attacks, weapon pose, shield and fighter state
   Ragdoll.java        11-joint Verlet body, constraints and platform collision
-  Weapons.java        12 weapon definitions and skill descriptions
+  Weapons.java        18 weapon definitions and skill descriptions
   Projectile.java     thrown/projectile state and second-based lifetime
   Maps.java           10 arenas, platforms, hazards and themes
   Football.java       ball physics, contacts, power kicks, goals and pitch rendering
-  Cpu.java            engagement, ranged spacing, platform routes and edge checks
+  Cpu.java            4-tier tactical AI (predictive lead, shield bursts, blade parries, punishes)
   Particles.java      combat and movement effects
   Painter.java        Canvas drawing helpers
   SoundFx.java        on-device synthesized sound effects

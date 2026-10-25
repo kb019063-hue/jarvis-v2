@@ -12,14 +12,15 @@ mistakes; ignoring it means re-paying for them.
 An Android game written from scratch in plain Java + Canvas (no engine, no game
 framework), with the original as the fidelity target: one joystick where release
 casts the weapon skill, ragdoll knockouts, coins and weapon unlocks, the arena
-and mode structure, the menu. Current release is **0.3.15**, `versionCode 19`
+and mode structure, the menu. Current release is **0.3.16**, `versionCode 20`
 (bump `versionCode` and `versionName` on every round of changes).
 14 source files in `app/src/main/java/com/arena/duelist`.
 
-Shipped so far: 12 weapons, 10 arenas plus a football stadium, 6 modes (1P, 2P,
-survival, boss tournament, football vs CPU, 2P football), shields, ragdolls,
-weapon-specific poses, a shop/picker, persistent profile, and a menu arranged
-like the original's.
+Shipped so far: 18 weapons, 10 arenas plus a football stadium, 6 battle modifiers,
+6 modes (1P, 2P, survival, boss tournament, football vs CPU, 2P football), 4-tier
+tactical CPU AI (shield bursts, blade parries, predictive aim, punishes), shields,
+ragdolls, weapon-specific poses, 8 headgear archetypes, Verlet scarves, a
+shop/picker, persistent profile, and a menu arranged like the original's.
 
 The real game has 66 weapons and 46 maps. **Content volume is deliberately
 behind the systems.** Do not treat the gap as a bug; it is the schedule.
@@ -87,11 +88,11 @@ commit to get it tested; `gh workflow run` is not permitted.
 | `app/src/main/java/com/arena/duelist/Game.java` | the whole game loop, all screens, input, camera (~3,400 lines). The centre of gravity. |
 | `Fighter.java` | movement, attacks, poses, hit reactions |
 | `Ragdoll.java` | 11-joint Verlet body, knockdowns, recovery |
-| `Weapons.java` | the 12 weapon definitions (`DEFS`, costs, damage, reach, cooldown) |
+| `Weapons.java` | the 18 weapon definitions (`DEFS`, costs, damage, reach, cooldown) |
 | `Maps.java` | arenas as platform lists + palette |
 | `Profile.java` | coins, unlocks, settings, records (SharedPreferences) |
 | `Painter.java` | the drawing helper; every draw call goes through it |
-| `Cpu.java` | the bot; frozen until difficulties |
+| `Cpu.java` | 4-tier tactical bot (Easy, Normal, Hard, Insane) |
 | `Football.java` | ball physics and goals |
 | `tools/verify/*.java` | 32 headless probes |
 | `tools/headless/` | bootstrap, build script, stub library, JUnit fakes, `probe`, `battery` |

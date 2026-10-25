@@ -1319,7 +1319,7 @@ public class SmokeTest {
 
     @Test
     public void everyWeaponHasARealReleaseSkill() {
-        int[] expectedShots = {0, 0, 0, 0, 3, 0, 3, 5, 3, 2, 3, 1};
+        int[] expectedShots = {0, 0, 0, 0, 3, 0, 3, 5, 3, 2, 3, 1, 0, 0, 0, 1, 3, 0};
         boot();
         for (int w = 0; w < Weapons.COUNT; w++) {
             game.debugStartMatch(1, 3);
@@ -1339,10 +1339,13 @@ public class SmokeTest {
             assertTrue("skill should start cooldown for " + Weapons.name(w), p.abilityT > 0f);
             assertEquals("projectile skill count for " + Weapons.name(w),
                     expectedShots[w], game.debugShotCount());
-            if (w == 3 || w == 5) {
+            if (w == 3 || w == 5 || w == Weapons.GAUNTLETS
+                    || w == Weapons.ICE_STAFF || w == Weapons.SCYTHE) {
                 assertTrue("shockwave should damage for " + Weapons.name(w), foe.health < foeHealth);
             }
-            if (w == 0 || w == 1 || w == 2 || w == 11) {
+            if (w == 0 || w == 1 || w == 2 || w == 11
+                    || w == Weapons.KATANA || w == Weapons.GAUNTLETS
+                    || w == Weapons.BLINK_DAGGER || w == Weapons.SCYTHE) {
                 assertTrue("dash skill should swing for " + Weapons.name(w), p.attacking);
             }
         }
@@ -2104,6 +2107,191 @@ public class SmokeTest {
             game.tick(1f / 60f);
             assertEquals(h, game.profile.hairStyle);
         }
+    }
+
+    @Test
+    public void newSignatureWeaponsWorkEndToEnd() {
+        assertEquals(18, Weapons.COUNT);
+        assertEquals(Weapons.COUNT, Game.WEAPON_PRICE_ORDER.length);
+        for (int i = 1; i < Game.WEAPON_PRICE_ORDER.length; i++) {
+            int prev = Weapons.DEFS[Game.WEAPON_PRICE_ORDER[i - 1]].cost;
+            int cur = Weapons.DEFS[Game.WEAPON_PRICE_ORDER[i]].cost;
+            assertTrue("WEAPON_PRICE_ORDER must ascend in coin cost", cur >= prev);
+        }
+        assertEquals("Energy Blade must remain the ultimate top-cost weapon",
+                Weapons.ENERGY_BLADE, Game.WEAPON_PRICE_ORDER[Game.WEAPON_PRICE_ORDER.length - 1]);
+
+        boot();
+
+        // 1. Chain Hook yanks an unshielded target toward the shooter instead of knocking away.
+        game.debugStartMatch(1, 3);
+        game.debugStartFight();
+        Fighter p1 = game.debugFighter(0);
+        Fighter p2 = game.debugFighter(1);
+        p1.spawnT = 0f;
+        p2.spawnT = 0f;
+        p1.giveWeapon(Weapons.CHAIN_HOOK);
+        p2.giveWeapon(Weapons.FIST);
+        p1.cooldown = 0f;
+        p1.x = 460f;
+        p2.x = 640f;
+        p2.y = p1.y;
+        for (int i = 0; i < 25 && p2.health == p2.maxHealth; i++) {
+            p1.input(0f, 1f, 0f, false, true, false);
+            p2.input(0f, -1f, 0f, false, false, false);
+            game.tick(1f / 60f);
+        }
+        assertTrue("Chain Hook should damage target", p2.health < p2.maxHealth);
+        assertTrue("Chain Hook must yank target leftward toward shooter (vx=" + p2.vx + ")",
+                p2.vx < -200f);
+
+        // 2. Ice Staff inflicts chillT and slows horizontal run speed.
+        game.debugStartMatch(1, 3);
+        game.debugStartFight();
+        p1 = game.debugFighter(0);
+        p2 = game.debugFighter(1);
+        p1.spawnT = 0f;
+        p2.spawnT = 0f;
+        p1.giveWeapon(Weapons.ICE_STAFF);
+        p2.giveWeapon(Weapons.FIST);
+        p1.cooldown = 0f;
+        p1.x = 460f;
+        p2.x = 620f;
+        p2.y = p1.y;
+        for (int i = 0; i < 25 && p2.chillT <= 0f; i++) {
+            p1.input(0f, 1f, 0f, false, true, false);
+            p2.input(0f, -1f, 0f, false, false, false);
+            game.tick(1f / 60f);
+        }
+        assertTrue("Ice Staff hit should apply chillT", p2.chillT > 1.5f);
+        Fighter normal = new Fighter(1, "NORM", 500f, p2.y, false);
+        Fighter chilled = new Fighter(1, "CHILL", 500f, p2.y, false);
+        normal.spawnT = 0f;
+        chilled.spawnT = 0f;
+        chilled.chillT = 2.0f;
+        for (int i = 0; i < 20; i++) {
+            normal.input(1f, 1f, 0f, false, false, false);
+            chilled.input(1f, 1f, 0f, false, false, false);
+            normal.update(1f / 60f, Maps.ALL[3], true, true);
+            chilled.update(1f / 60f, Maps.ALL[3], true, true);
+        }
+        assertTrue("Chilled fighter must move slower than unchilled fighter",
+                chilled.x - 500f < (normal.x - 500f) * 0.78f);
+
+        // 3. Reaper Scythe heals wounded attacker on melee hit.
+        game.debugStartMatch(1, 3);
+        game.debugStartFight();
+        p1 = game.debugFighter(0);
+        p2 = game.debugFighter(1);
+        p1.spawnT = 0f;
+        p2.spawnT = 0f;
+        p1.giveWeapon(Weapons.SCYTHE);
+        p2.giveWeapon(Weapons.FIST);
+        p1.health = 60f;
+        p1.x = 500f;
+        p2.x = 562f;
+        p2.y = p1.y;
+        for (int i = 0; i < 40 && p2.health == p2.maxHealth; i++) {
+            p1.input(0f, 1f, 0f, false, true, false);
+            p2.input(0f, -1f, 0f, false, false, false);
+            game.tick(1f / 60f);
+        }
+        assertTrue("Scythe swing should hit foe", p2.health < p2.maxHealth);
+        assertTrue("Scythe hit should heal wounded wielder above 60 HP (hp=" + p1.health + ")",
+                p1.health > 60.5f);
+
+        // 4. Blink Dagger release skill phase-steps forward along aim.
+        game.debugStartMatch(1, 3);
+        game.debugStartFight();
+        p1 = game.debugFighter(0);
+        p1.spawnT = 0f;
+        p1.giveWeapon(Weapons.BLINK_DAGGER);
+        p1.abilityT = 0f;
+        p1.x = 420f;
+        assertTrue("Blink Dagger ability should activate", game.debugUseAbility(0, 1f, 0f));
+        assertTrue("Blink Dagger should phase-step forward > 100px", p1.x > 540f);
+        assertTrue("Blink Dagger should start empowered follow-up slash", p1.attacking);
+    }
+
+    @Test
+    public void fourTierTacticalCpuShieldsAndParriesProjectiles() {
+        Maps.Arena arena = Maps.ALL[0];
+        Fighter p1 = new Fighter(0, "P1", 360f, arena.spawnAy, false);
+        Fighter bot = new Fighter(1, "CPU", 700f, arena.spawnAy, true);
+        p1.spawnT = 0f;
+        bot.spawnT = 0f;
+        bot.onGround = true;
+
+        java.util.ArrayList<Projectile> incoming = new java.util.ArrayList<Projectile>();
+        incoming.add(new Projectile(Weapons.PISTOL, 0, 540f, arena.spawnAy - 8f, 1200f, 0f));
+
+        // EASY (0) does NOT raise Energy Shield reflexively against fast bullets
+        Cpu easyAi = new Cpu();
+        bot.giveWeapon(Weapons.FIST);
+        easyAi.think(bot, p1, arena, 1f / 60f, 0, incoming);
+        assertFalse("EASY CPU should not reflex-shield bullets", easyAi.shield());
+
+        // HARD (2) raises Energy Shield against imminent hostile projectiles
+        Cpu hardAi = new Cpu();
+        bot.giveWeapon(Weapons.FIST);
+        hardAi.think(bot, p1, arena, 1f / 60f, 2, incoming);
+        assertTrue("HARD CPU must raise Energy Shield against imminent bullet", hardAi.shield());
+
+        // INSANE (3) wielding Katana executes downward-torso blade parry against close bullet
+        Cpu insaneAi = new Cpu();
+        bot.giveWeapon(Weapons.KATANA);
+        incoming.clear();
+        incoming.add(new Projectile(Weapons.PISTOL, 0, 560f, arena.spawnAy - 8f, 1100f, 0f));
+        insaneAi.think(bot, p1, arena, 1f / 60f, 3, incoming);
+        assertTrue("INSANE CPU with Katana should trigger downward blade parry",
+                bot.whipSwinging() && bot.activeBladeParry());
+    }
+
+    @Test
+    public void battleModifiersCycleInLobbyAndTransformCombat() throws Exception {
+        boot();
+        tapAction("A_QUICK");
+        assertEquals(Game.MOD_STANDARD, game.debugBattleModifier());
+        for (int expected = 1; expected <= Game.MODIFIER_COUNT; expected++) {
+            tapAction("A_MODIFIER_NEXT");
+            assertEquals(expected % Game.MODIFIER_COUNT, game.debugBattleModifier());
+        }
+
+        // Giant Gear expands weaponReach by 1.55x
+        game.debugStartMatch(1, 0);
+        float normalReach = game.debugFighter(0).weaponReach();
+        game.debugSetBattleModifier(Game.MOD_GIANT_GEAR);
+        assertTrue("Giant Gear must scale weaponReach by 1.55x",
+                game.debugFighter(0).weaponReach() > normalReach * 1.45f);
+
+        // Super Jump boosts jump impulse
+        game.debugSetBattleModifier(Game.MOD_SUPER_JUMP);
+        Fighter jumper = game.debugFighter(0);
+        jumper.onGround = true;
+        jumper.jump();
+        assertTrue("Super Jump must boost vertical impulse beyond -1050", jumper.vy < -1050f);
+
+        // Vampire restores attacker HP on unshielded combat hits
+        game.debugStartMatch(1, 3);
+        game.debugStartFight();
+        game.debugSetBattleModifier(Game.MOD_VAMPIRE);
+        Fighter a = game.debugFighter(0);
+        Fighter b = game.debugFighter(1);
+        a.spawnT = 0f;
+        b.spawnT = 0f;
+        a.giveWeapon(Weapons.SWORD);
+        b.giveWeapon(Weapons.FIST);
+        a.health = 50f;
+        a.x = 500f;
+        b.x = 548f;
+        b.y = a.y;
+        for (int i = 0; i < 35 && b.health == b.maxHealth; i++) {
+            a.input(0f, 1f, 0f, false, true, false);
+            b.input(0f, -1f, 0f, false, false, false);
+            game.tick(1f / 60f);
+        }
+        assertTrue("Vampire modifier must heal wounded attacker on hit", a.health > 51f);
+        game.debugSetBattleModifier(Game.MOD_STANDARD);
     }
 
 }

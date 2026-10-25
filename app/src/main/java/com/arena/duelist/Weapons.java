@@ -50,6 +50,12 @@ public final class Weapons {
     public static final int BOOMERANG = 9;
     public static final int PISTOL = 10;
     public static final int ENERGY_BLADE = 11;
+    public static final int KATANA = 12;
+    public static final int GAUNTLETS = 13;
+    public static final int BLINK_DAGGER = 14;
+    public static final int CHAIN_HOOK = 15;
+    public static final int ICE_STAFF = 16;
+    public static final int SCYTHE = 17;
 
     /**
      * Attack cadence, in seconds between the starts of two swings.
@@ -85,6 +91,18 @@ public final class Weapons {
                     "Release: three-bullet spread. 8 ammo."),
             new Def("Energy Blade", MELEE, 18f, 66f, 0.60f, 440f, 0xFF7DF9FF, 1500, 0, -1, 0,
                     "Release: dash plus plasma wave."),
+            new Def("Katana", MELEE, 15f, 62f, 0.51f, 310f, 0xFFFF7A90, 220, 0, -1, 0,
+                    "Release: lightning iaido flash cut."),
+            new Def("Gauntlets", MELEE, 13f, 42f, 0.45f, 420f, 0xFFFFB347, 380, 0, -1, 0,
+                    "Release: leaping meteor slam."),
+            new Def("Blink Dagger", MELEE, 14f, 46f, 0.48f, 260f, 0xFF64DFDF, 620, 0, -1, 0,
+                    "Release: phase blink behind foe."),
+            new Def("Chain Hook", RANGED, 16f, 0f, 0.86f, 520f, 0xFF7AE582, 820, 1120f, 4, 4,
+                    "Release: harpoon yank pull. 4 ammo."),
+            new Def("Ice Staff", RANGED, 13f, 0f, 0.62f, 210f, 0xFF72EFDD, 1040, 920f, 5, 5,
+                    "Release: frost fan & chill nova. 5 ammo."),
+            new Def("Reaper Scythe", MELEE, 22f, 76f, 0.78f, 500f, 0xFFC77DFF, 1350, 0, -1, 0,
+                    "Hits heal +3 HP. Release: soul reap."),
     };
 
     public static final int COUNT = DEFS.length;
@@ -107,6 +125,8 @@ public final class Weapons {
             case BOMB: return 3.0f;
             case BOOMERANG: return 1.6f;
             case PISTOL: return 2.2f;
+            case CHAIN_HOOK: return 2.1f;
+            case ICE_STAFF: return 2.3f;
             default: return 0f;
         }
     }
@@ -223,6 +243,49 @@ public final class Weapons {
                 g.rrect(-16f, -4f, 10f, 8f, 2.5f, 0xFF384650);
                 g.rect(-6f, -3.2f, 22f, 6.4f, c);
                 g.rect(6f, -1.2f, 14f, 2.4f, Painter.withAlpha(0xFFFFFFFF, 210));
+                break;
+            }
+            case KATANA: {
+                g.stroke(-16f, 2f, -7f, 1f, 3.6f, 0xFF2B2430);
+                g.circle(-6.5f, 1f, 3.8f, 0xFFD9A648);
+                g.stroke(-5f, 1f, 8f, -1.5f, 3.4f, c);
+                g.stroke(8f, -1.5f, 18f, -5.5f, 2.8f, Painter.withAlpha(0xFFFFFFFF, 220));
+                break;
+            }
+            case GAUNTLETS: {
+                g.rrect(-13f, -6f, 12f, 11f, 3.5f, c);
+                g.rrect(1f, -9f, 13f, 12f, 4f, c);
+                g.stroke(-11f, -3f, -3f, -3f, 2f, 0xFFFFFFFF);
+                g.stroke(3f, -5f, 12f, -5f, 2f, 0xFFFFFFFF);
+                break;
+            }
+            case BLINK_DAGGER: {
+                g.stroke(-13f, 5f, -5f, 1f, 3.4f, 0xFF283442);
+                g.stroke(-6f, -4f, -3f, 5f, 2.4f, 0xFF8AA2B4);
+                g.stroke(-4f, 0.5f, 14f, -6f, 4.2f, c);
+                g.circle(2f, -2f, 2.2f, 0xFFFFFFFF);
+                break;
+            }
+            case CHAIN_HOOK: {
+                g.circle(-12f, 3f, 2.8f, 0xFF8A96A8);
+                g.circle(-6f, 1.5f, 2.8f, 0xFF8A96A8);
+                g.circle(0f, 0f, 2.8f, 0xFF8A96A8);
+                g.stroke(3f, -1f, 14f, -4f, 3.6f, c);
+                g.stroke(14f, -4f, 9f, -11f, 3.2f, c);
+                g.stroke(14f, -4f, 11f, 5f, 3.2f, c);
+                break;
+            }
+            case ICE_STAFF: {
+                g.stroke(-15f, 8f, 5f, -4f, 3.4f, 0xFF536B88);
+                g.circle(10f, -7f, 6.2f, c);
+                g.stroke(10f, -14f, 10f, 0f, 2.2f, 0xFFFFFFFF);
+                g.stroke(3f, -7f, 17f, -7f, 2.2f, 0xFFFFFFFF);
+                break;
+            }
+            case SCYTHE: {
+                g.stroke(-15f, 8f, 10f, -8f, 3.4f, 0xFF443750);
+                g.stroke(8f, -9f, 16f, 4f, 4.2f, c);
+                g.stroke(16f, 4f, 10f, 12f, 3.0f, Painter.withAlpha(0xFFFFFFFF, 210));
                 break;
             }
             default: {
