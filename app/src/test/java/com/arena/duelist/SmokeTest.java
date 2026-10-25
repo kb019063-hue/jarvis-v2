@@ -340,6 +340,7 @@ public class SmokeTest {
         // these are the shapes it can really be handed: 20:9, 5:3, 4:3 and the
         // square split-screen window, which is the narrowest design width.
         int[][] sizes = { { 1600, 720 }, { 800, 480 }, { 960, 720 }, { 720, 720 } };
+        boot();
         for (int[] size : sizes) {
             game.resize(size[0], size[1]);
             bmp = Bitmap.createBitmap(size[0], size[1], Bitmap.Config.ARGB_8888);
