@@ -463,6 +463,42 @@ public final class Shots {
         tap(tr, action("A_TROPHIES_TOGGLE"));
         shot(tr, dir, "trophies-daily");
 
+        // Phase 10 showcase 1: 4-Stickman Party Arena Lobby (2V2 TEAM · 4P LOCAL)
+        Game pl = game(pw, ph);
+        tap(pl, action("A_PARTY"));
+        call(pl, "debugConfigureParty", new Class<?>[] { int.class, int.class }, 1, 4);
+        for (int t = 0; t < 12; t++) pl.tick(1f / 60f);
+        shot(pl, dir, "party-lobby");
+
+        // Phase 10 showcase 2: Live 4-Fighter Party Brawl (4 corner joysticks + new 24-weapon gear!)
+        Game pb = game(pw, ph);
+        call(pb, "debugConfigureParty", new Class<?>[] { int.class, int.class }, 0, 4); // 4P FFA, 4 sticks
+        call(pb, "debugSetBattleModifier", new Class<?>[] { int.class }, 6); // RADIOACTIVE
+        call(pb, "debugStartMatch", new Class<?>[] { int.class, int.class }, action("M_PARTY"), 11); // Cyber Foundry
+        call(pb, "debugStartFight", new Class<?>[] {});
+        Fighter[] pfs = (Fighter[]) invoke(pb, "debugFighters", new Class<?>[] {});
+        float pfFloor = Maps.ALL[11].platforms.get(0).r.top - Fighter.FEET;
+        pfs[0].reset(720f, pfFloor);
+        pfs[1].reset(1080f, pfFloor);
+        pfs[2].reset(860f, pfFloor - 85f);
+        pfs[3].reset(1220f, pfFloor);
+        for (int pi = 0; pi < 4; pi++) pfs[pi].spawnT = 0f;
+        pfs[0].giveWeapon(Weapons.HOVER_BOOTS);
+        pfs[1].giveWeapon(Weapons.BATTLE_GUITAR);
+        pfs[2].giveWeapon(Weapons.SHURIKEN);
+        pfs[3].giveWeapon(Weapons.PORTAL_GUN);
+        pfs[0].facing = 1;
+        pfs[2].facing = 1;
+        pfs[1].facing = -1;
+        pfs[3].facing = -1;
+        for (int t = 0; t < 8; t++) {
+            pfs[2].input(0.3f, 1f, 0.08f, false, t == 0, false);
+            pfs[3].input(-0.3f, -1f, 0.02f, false, t == 1, false);
+            pfs[1].input(0f, -1f, 0f, false, t == 2, false);
+            pb.tick(1f / 60f);
+        }
+        shot(pb, dir, "party-4p-brawl");
+
         System.out.println("done");
     }
 }

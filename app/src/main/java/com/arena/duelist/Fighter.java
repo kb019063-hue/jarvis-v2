@@ -77,6 +77,10 @@ public final class Fighter {
     public int groundStyle;
     /** Incoming damage multiplier (1.0 normal; < 1.0 for IMPOSSIBLE apex armor). */
     public float damageScale = 1f;
+    /** Gravity multiplier (1.0 normal; modulated by MOD_RANDOM_GRAV). */
+    public float gravityScale = 1f;
+    /** Team index: distinct in FFA (0..3), paired in 2v2 (0 vs 1). */
+    public int team;
 
     public int weapon = Weapons.FIST;
     public int ammo = -1;
@@ -223,11 +227,12 @@ public final class Fighter {
 
     public Fighter(int id, String name, float x, float y, boolean cpu) {
         this.id = id;
+        this.team = id;
         this.name = name;
         this.x = x;
         this.y = y;
         this.cpu = cpu;
-        this.accent = id == 0 ? 0xFF4D9BFF : 0xFFFF4D6D;
+        this.accent = id == 0 ? 0xFF4D9BFF : (id == 2 ? 0xFF51E5FF : 0xFFFF4D6D);
     }
 
     public boolean alive() {
@@ -264,7 +269,8 @@ public final class Fighter {
         // The fist's reach is already mostly represented by the animated arm;
         // using its catalogue reach as an extra blade length made invisible hits.
         float base = weapon == Weapons.FIST ? 6f
-                : (weapon == Weapons.GAUNTLETS ? 12f : Weapons.DEFS[weapon].reach);
+                : (weapon == Weapons.GAUNTLETS ? 12f
+                : (weapon == Weapons.HOVER_BOOTS ? 22f : Weapons.DEFS[weapon].reach));
         return base * reachScale;
     }
 
@@ -504,19 +510,21 @@ public final class Fighter {
         if (d.type == Weapons.MELEE && swingBoost <= 0f) {
             float aimLen = (float) Math.sqrt(aimX * aimX + aimY * aimY);
             float dirX = aimLen < 0.2f ? facing : aimX / aimLen;
-            float lunge = weapon == Weapons.SPEAR ? 92f
+            float lunge = (weapon == Weapons.SPEAR || weapon == Weapons.TRIDENT) ? 92f
+                    : (weapon == Weapons.HOVER_BOOTS ? 98f
                     : (weapon == Weapons.KATANA ? 82f
                     : (weapon == Weapons.SWORD || weapon == Weapons.ENERGY_BLADE
-                            || weapon == Weapons.SCYTHE ? 72f
+                            || weapon == Weapons.SCYTHE || weapon == Weapons.BATTLE_GUITAR ? 72f
                     : (weapon == Weapons.FIST || weapon == Weapons.GAUNTLETS
                             || weapon == Weapons.BLINK_DAGGER ? 62f
-                    : (weapon == Weapons.HAMMER ? 28f : 46f))));
+                    : (weapon == Weapons.HAMMER ? 28f : 46f)))));
             vx += dirX * lunge;
         }
     }
 
     public boolean isFistStyle() {
-        return weapon == Weapons.FIST || weapon == Weapons.GAUNTLETS;
+        return weapon == Weapons.FIST || weapon == Weapons.GAUNTLETS
+                || weapon == Weapons.HOVER_BOOTS;
     }
 
     public boolean meleeActive() {
@@ -866,7 +874,7 @@ public final class Fighter {
 
         // Gravity (toggleable "space" rule)
         if (gravityOn) {
-            vy += 1400f * dt;
+            vy += 1400f * gravityScale * dt;
             if (vy > 1350f) {
                 vy = 1350f;
             }
@@ -1101,6 +1109,7 @@ public final class Fighter {
                 switch (weapon) {
                     case Weapons.FIST:
                     case Weapons.GAUNTLETS:
+                    case Weapons.HOVER_BOOTS:
                         offset = sign * (-0.10f * windup + 0.10f * strike * follow);
                         if (punchHand == 0) {
                             armLen += -5f * windup + 13f * strike * follow;
@@ -1110,6 +1119,7 @@ public final class Fighter {
                         attackLean = sign * (0.35f * strike * follow - 0.14f * windup);
                         break;
                     case Weapons.SPEAR:
+                    case Weapons.TRIDENT:
                         offset = sign * (-0.06f * windup + 0.06f * strike * follow);
                         armLen += -11f * windup + 16f * strike * follow;
                         attackLean = sign * (0.72f * strike * follow - 0.24f * windup);
@@ -1121,6 +1131,7 @@ public final class Fighter {
                         break;
                     case Weapons.HAMMER:
                     case Weapons.SCYTHE:
+                    case Weapons.BATTLE_GUITAR:
                         offset = sign * (-1.08f * windup + 1.48f * strike * follow);
                         armLen += -5f * windup + 3f * strike * follow;
                         attackLean = sign * (0.55f * strike * follow - 0.20f * windup);
@@ -1208,12 +1219,14 @@ public final class Fighter {
             switch (weapon) {
                 case Weapons.SPEAR:
                 case Weapons.SCYTHE:
+                case Weapons.TRIDENT:
                     // Forward grip hand guides the mid-shaft while HAND_R anchors the butt.
                     handXl = handXr + wx * 12.5f;
                     handYl = handYr + wy * 12.5f;
                     break;
                 case Weapons.HAMMER:
-                    // Two-handed heavy haft grip.
+                case Weapons.BATTLE_GUITAR:
+                    // Two-handed heavy haft / guitar neck grip.
                     handXl = handXr + wx * 9.5f;
                     handYl = handYr + wy * 9.5f;
                     break;
@@ -1249,12 +1262,19 @@ public final class Fighter {
                 }
                 case Weapons.PISTOL:
                 case Weapons.CHAIN_HOOK:
+                case Weapons.PORTAL_GUN:
                     // Two-handed tactical Weaver support grip underneath the frame/launcher.
                     handXl = handXr - wx * 3.2f;
                     handYl = handYr + 2.8f;
                     break;
+                case Weapons.CROSSBOW:
+                    // Fore-stock support hand bracing the crossbow limb rail.
+                    handXl = handXr + wx * 7.5f;
+                    handYl = handYr + wy * 7.5f + 1.6f;
+                    break;
                 case Weapons.FIST:
                 case Weapons.GAUNTLETS:
+                case Weapons.HOVER_BOOTS:
                     // Martial-arts guard + alternating left jab / right cross.
                     if (attacking && punchHand == 1) {
                         float jabLen = 19f - 4f * windupAmt + 12f * strikeAmt;
@@ -1566,6 +1586,7 @@ public final class Fighter {
         mantleCooldown = 0f;
         ledgeClimbed = false;
         groundStyle = 0;
+        gravityScale = 1f;
         dead = false;
         deadT = 0;
         body = null;
@@ -1717,6 +1738,17 @@ public final class Fighter {
         float fry = jy[Ragdoll.FOOT_R];
         bone(g, flx - sign * 1.4f, fly, flx + sign * 4.4f, fly, 2.7f, bodyColor, outline);
         bone(g, frx - sign * 1.4f, fry, frx + sign * 4.4f, fry, 2.7f, bodyColor, outline);
+        if (weapon == Weapons.HOVER_BOOTS) {
+            int bootCol = Weapons.DEFS[Weapons.HOVER_BOOTS].color;
+            g.rrect(flx - 4.5f, fly - 5.5f, 10.5f, 7.5f, 2.4f, outline);
+            g.rrect(flx - 3.5f, fly - 4.5f, 8.5f, 5.5f, 2.0f, bootCol);
+            g.rrect(frx - 4.5f, fry - 5.5f, 10.5f, 7.5f, 2.4f, outline);
+            g.rrect(frx - 3.5f, fry - 4.5f, 8.5f, 5.5f, 2.0f, bootCol);
+            if (!onGround || attacking) {
+                g.circle(flx, fly + 4.5f, 3.2f, 0xCC51E5FF);
+                g.circle(frx, fry + 4.5f, 3.2f, 0xCCFFD166);
+            }
+        }
 
         // Tapered V-torso, subtle shoulder breadth, and accented martial-arts belt.
         float cx = jx[Ragdoll.CHEST];
@@ -2343,6 +2375,77 @@ public final class Fighter {
                 crescent.close();
                 g.path(crescent, c);
                 g.stroke(bx + 2f, 1f, bx + 9.5f, 20f, 1.3f, fadeColor(0xCCFFFFFF, opacity));
+                break;
+            }
+            case Weapons.HOVER_BOOTS: {
+                // Kinetic jet-thruster emitter on lead strike limb
+                g.rrect(-4f, -4.5f, 12f, 9f, 3f, c);
+                g.circle(9f, 0f, 3.2f, fadeColor(0xEEFFFFFF, opacity));
+                if (attacking) {
+                    g.stroke(9f, 0f, 22f, 0f, 4.2f, fadeColor(0xAA4AD8FF, opacity));
+                }
+                break;
+            }
+            case Weapons.SHURIKEN: {
+                // Held 4-blade giant ninja star ready to hurl
+                g.stroke(-12f, 0f, 12f, 0f, 3.8f, c);
+                g.stroke(0f, -12f, 0f, 12f, 3.8f, c);
+                g.stroke(-8f, -8f, 8f, 8f, 2.4f, fadeColor(0xFFDFF9FF, opacity));
+                g.stroke(-8f, 8f, 8f, -8f, 2.4f, fadeColor(0xFFDFF9FF, opacity));
+                g.circle(0f, 0f, 3.2f, fadeColor(0xFF1E293B, opacity));
+                break;
+            }
+            case Weapons.CROSSBOW: {
+                if (Math.cos(wAng) < 0.0) {
+                    g.c.scale(1f, -1f);
+                }
+                g.rrect(-10f, -2.5f, 24f, 5f, 2f, fadeColor(0xFF5A402A, opacity));
+                g.rrect(-6f, 2f, 5f, 7f, 1.5f, fadeColor(0xFF3A281A, opacity));
+                g.stroke(9f, -12f, 15f, 0f, 3.0f, c);
+                g.stroke(9f, 12f, 15f, 0f, 3.0f, c);
+                g.stroke(9f, -12f, 1f, 0f, 1.2f, fadeColor(0xFFE8E8E8, opacity));
+                g.stroke(9f, 12f, 1f, 0f, 1.2f, fadeColor(0xFFE8E8E8, opacity));
+                if (ammo != 0) {
+                    g.rect(4f, -1.3f, 15f, 2.6f, fadeColor(0xFFFFFFFF, opacity));
+                }
+                break;
+            }
+            case Weapons.BATTLE_GUITAR: {
+                if (Math.cos(wAng) < 0.0) {
+                    g.c.scale(1f, -1f);
+                }
+                // Flying-V electric rock guitar held neck-forward like an axe
+                Path vBody = scratchPath;
+                vBody.reset();
+                vBody.moveTo(14f, 0f);
+                vBody.lineTo(-4f, -11f);
+                vBody.lineTo(2f, 0f);
+                vBody.lineTo(-4f, 11f);
+                vBody.close();
+                g.path(vBody, c);
+                g.stroke(8f, 0f, d.reach - 4f, 0f, 3.4f, fadeColor(0xFF282032, opacity));
+                g.rrect(d.reach - 6f, -3.2f, 8f, 6.4f, 1.8f, c);
+                g.circle(7f, 0f, 2.6f, fadeColor(0xFFFFFFFF, opacity));
+                break;
+            }
+            case Weapons.TRIDENT: {
+                float shaftEnd = d.reach - 15f;
+                g.stroke(-20f, 0f, shaftEnd, 0f, 3.4f, fadeColor(0xFF1B4D6B, opacity));
+                g.rrect(6f, -2.4f, 8f, 4.8f, 1.5f, fadeColor(0xFFFFD166, opacity));
+                g.stroke(shaftEnd, -7.5f, shaftEnd, 7.5f, 3.0f, c);
+                drawBlade(g, shaftEnd, 14f, 2.2f, c);
+                g.stroke(shaftEnd, -7.5f, shaftEnd + 12f, -6.5f, 2.5f, c);
+                g.stroke(shaftEnd, 7.5f, shaftEnd + 12f, 6.5f, 2.5f, c);
+                break;
+            }
+            case Weapons.PORTAL_GUN: {
+                if (Math.cos(wAng) < 0.0) {
+                    g.c.scale(1f, -1f);
+                }
+                g.rrect(-8f, -4.5f, 20f, 8.5f, 4f, fadeColor(0xFFF1F5F9, opacity));
+                g.rrect(-4f, 3f, 5.5f, 7.5f, 1.8f, fadeColor(0xFF334155, opacity));
+                g.circle(13.5f, -0.5f, 4.2f, fadeColor(0xFF38BDF8, opacity));
+                g.circle(13.5f, -0.5f, 2.1f, c);
                 break;
             }
             default:

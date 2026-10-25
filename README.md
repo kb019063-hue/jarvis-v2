@@ -2,7 +2,7 @@
 
 A native Android 2D stick-fighting game inspired by Neron's Brother's *Supreme Duelist Stickman*, built with original Java code and Canvas artwork.
 
-**Scope:** this is an independent, incomplete recreation—not a port and not feature-parity with the original. The current build has 18 weapons, 12 curated interactive arenas plus an in-game **Custom Map Editor** (persistent playable custom stage with ledges, blocks, jump pads, volatile fusion barrels, lava/spikes, and 6 themes), **Player Progression** (XP/Levels, Rank titles, 8 claimable Achievements, and a Daily Login Streak Chest), 5 CPU difficulty tiers up to `IMPOSSIBLE`, 6 battle modifiers and five mode families (six CPU/local entries). The larger content roster, 3–4 player party play, additional minigames and Wi-Fi multiplayer are still absent. See [the fidelity audit](docs/FIDELITY-AUDIT.md) for the exact boundary.
+**Scope:** this is an independent recreation—not a port and not content-volume parity with the original's ~66-weapon / ~46-map roster. Every major system from the reference game is now live: **24 weapons** with custom release skills, 2H/dual-wield IK grips, live stick-whip swinging, blade clashes & projectile parrying; **1–4 Fighter Party Play** (`4P FFA`, `2V2 TEAM`, and `3P FFA` with 1–4 simultaneous corner touch joysticks + CPU bots); **12 curated interactive arenas** plus an in-game **Custom Map Editor** (persistent playable custom stage with 7 brushes and 6 themes); **Player Progression** (XP/Levels, Rank titles, 8 claimable Achievements, and a Daily Login Streak Chest); **5 CPU difficulty tiers** up to `IMPOSSIBLE`; **8 battle modifiers** (including `Radioactive` and `Random Gravity`); and six mode families (seven CPU/local/party entries). See [the fidelity audit](docs/FIDELITY-AUDIT.md) for the exact boundary.
 
 **Install (latest test build):** download the APK from the [latest release](https://github.com/kb019063-hue/jarvis-v2/releases/latest) and side-load it on Android 7.0 or newer (allow unknown sources). Landscape, touch-only and offline. Releases are debug-signed test builds, not store-ready production packages.
 
@@ -38,6 +38,7 @@ There are **no separate attack, jump or defend buttons**. Each fighter uses one 
 
 - **1P:** touch anywhere on the left half; the stick floats to the thumb.
 - **Local 2P:** player 1 uses the lower-left stick and player 2 the lower-right stick, with independent pointer IDs.
+- **Party Arena (1–4P Local / CPU):** supports `4P FFA`, `2V2 TEAM`, and `3P FFA` with 1 to 4 simultaneous corner joysticks (bottom-left `P1`, bottom-right `P2`, top-left `P3`, top-right `P4`) and CPU bots filling any remaining slots.
 - The outer ring refills after a skill. A release with insufficient stick deflection does not spend the skill.
 
 ## What's in it

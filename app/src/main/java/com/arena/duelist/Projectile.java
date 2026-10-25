@@ -36,10 +36,10 @@ public final class Projectile {
         this.knock = d.knock;
         this.color = d.color;
         this.special = d.special;
-        this.r = special == 1 ? 16f : (special == 4 ? 11f : (special == 5 ? 10f : 9f));
+        this.r = special == 1 ? 16f : (special == 7 ? 12f : (special == 4 ? 11f : (special >= 5 ? 10f : 9f)));
         this.life = special == 4 ? 0.55f : 4f; // seconds, not frames: behaviour must not change with FPS
         this.angle = (float) Math.atan2(vy, vx);
-        this.spin = special == 3 ? 24f : 0f;
+        this.spin = (special == 3 || special == 7) ? 26f : 0f;
     }
 
     public void update(float dt) {
@@ -52,6 +52,10 @@ public final class Projectile {
             vy += 210f * dt;
         } else if (weapon == Weapons.KUNAI) {
             vy += 180f * dt;
+        } else if (weapon == Weapons.SHURIKEN) {
+            vy += 85f * dt;
+        } else if (weapon == Weapons.CROSSBOW) {
+            vy += 70f * dt;
         } else if (weapon == Weapons.CHAIN_HOOK) {
             vy += 95f * dt;
         }
@@ -59,7 +63,7 @@ public final class Projectile {
         y += vy * dt;
         if (spin != 0f) {
             angle += spin * dt;
-        } else if (weapon == Weapons.BOW || weapon == Weapons.KUNAI
+        } else if (weapon == Weapons.BOW || weapon == Weapons.KUNAI || weapon == Weapons.CROSSBOW
                 || weapon == Weapons.CHAIN_HOOK || weapon == Weapons.ICE_STAFF) {
             angle = (float) Math.atan2(vy, vx);
         }

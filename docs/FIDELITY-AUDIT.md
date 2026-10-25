@@ -32,21 +32,21 @@ its author in a way that could be read as closer than it is.
 
 ## Side by side
 
-| Area | Original | This build | Difference |
+| Area | Original | This build (`v0.3.19`) | Difference |
 |---|---|---|---|
 | Core duel | Ragdoll health duel with environmental K.O. | Same | Faithful in spirit |
-| Control scheme | One stick: move/aim, release = skill, up = jump, down = shield | Same | **Genuinely faithful** |
-| Ragdoll | Full-body physics ragdoll | 11-point physics ragdoll | Simplified but real |
-| Weapons | ~66, each with a distinct ability | 12, each with one ability | **~18 % of roster** |
-| Arenas | ~46 + map editor | 10, rebuilt in 0.3.9: 1,900–2,400 px, 3 tiers, 51 platforms; no editor | **~22 %, no editor** |
-| Players | 1–4 local | 1–2 (2nd is CPU or same-device stick) | No party play |
-| Modes | Duel, football, survival, modifiers | Duel (best of 3), football, survival, 5-boss tour | Own designs, not the original's |
-| Modifiers | 8+ battle rules | 3 house rules (gravity, instant KO, shield) | Partial |
-| Weapon clash/parry | Weapon-vs-weapon collisions matter | Not implemented | **Missing mechanic** |
-| Progression | Coins, XP/levels, unlocks, dailies, achievements | Coins, one-off weapon purchases | Much thinner |
-| Customisation | Skins, accessories, hair | Body colour + hairstyle | Thin |
+| Control scheme | One stick: move/aim, release = skill, up = jump, down = shield | Same + live stick-whip swinging & downward parry | **Genuinely faithful** |
+| Ragdoll | Full-body physics ragdoll | 11-point Verlet ragdoll + Verlet scarf | Simplified but real |
+| Weapons | ~66, each with a distinct ability | **24**, each with custom art, 2H/dual IK grips & release skill | **~36 % of roster** |
+| Arenas | ~46 + map editor | **12** interactive arenas + **in-game Custom Map Editor** (7 brushes, 6 themes) | **~26 % curated + Custom Map Editor** |
+| Players | 1–4 local | **1–4 local / CPU** (`4P FFA`, `2V2 TEAM`, `3P FFA` w/ 4 corner sticks) | **Full 1–4P Party parity** |
+| Modes | Duel, party, football, survival, modifiers | 1P, 2P, **Party Arena**, football (1P/2P), survival, 5-boss tour | Core modes + Boss Tour |
+| Modifiers | 8+ battle rules | **8 battle modifiers** + 3 house rules (gravity, instant KO, shield) | **8-modifier parity** |
+| Weapon clash/parry | Weapon-vs-weapon collisions matter | **Steel-on-steel blade clash + active/passive projectile deflection** | **Implemented** |
+| Progression | Coins, XP/levels, unlocks, dailies, achievements | **Coins, XP/Levels & Ranks, 8 Achievements, 7-Day Daily Chest** | **Implemented** |
+| Customisation | Skins, accessories, hair | **8 body colours + 8 headgear archetypes + Verlet waist sashes** | Expressive archetypes |
 | Online | None (local only) | None (`no INTERNET` permission) | Parity by absence |
-| Art / audio | Hand-drawn stickmen, music, SFX | Procedural Canvas art, synthesised SFX + TTS announcer | Clearly placeholder-tier |
+| Art / audio | Hand-drawn stickmen, music, SFX | Procedural Canvas art, synthesised SFX + TTS announcer | Original procedural style |
 
 ## What is genuinely there
 

@@ -347,10 +347,15 @@ public final class Cpu {
     }
 
     boolean skillSafe(Fighter me, Maps.Arena arena) {
+        if (me.weapon == Weapons.CROSSBOW) {
+            return Math.abs(aimY) < 0.30f && safeStep(me, arena, -aimX);
+        }
         boolean dash = me.weapon == Weapons.FIST || me.weapon == Weapons.SWORD
                 || me.weapon == Weapons.SPEAR || me.weapon == Weapons.ENERGY_BLADE
                 || me.weapon == Weapons.KATANA || me.weapon == Weapons.GAUNTLETS
-                || me.weapon == Weapons.BLINK_DAGGER || me.weapon == Weapons.SCYTHE;
+                || me.weapon == Weapons.BLINK_DAGGER || me.weapon == Weapons.SCYTHE
+                || me.weapon == Weapons.HOVER_BOOTS || me.weapon == Weapons.TRIDENT
+                || me.weapon == Weapons.PORTAL_GUN;
         return !dash || (Math.abs(aimY) < 0.30f && safeStep(me, arena, aimX));
     }
 
@@ -373,7 +378,9 @@ public final class Cpu {
         }
         float maxSkillDist = (me.weapon == Weapons.BLINK_DAGGER || me.weapon == Weapons.CHAIN_HOOK
                 || me.weapon == Weapons.BOW || me.weapon == Weapons.PISTOL
-                || me.weapon == Weapons.WAND || me.weapon == Weapons.ICE_STAFF) ? 380f : 235f;
+                || me.weapon == Weapons.WAND || me.weapon == Weapons.ICE_STAFF
+                || me.weapon == Weapons.SHURIKEN || me.weapon == Weapons.CROSSBOW
+                || me.weapon == Weapons.PORTAL_GUN) ? 380f : 235f;
         if (dist > maxSkillDist) {
             return false;
         }

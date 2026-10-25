@@ -56,6 +56,12 @@ public final class Weapons {
     public static final int CHAIN_HOOK = 15;
     public static final int ICE_STAFF = 16;
     public static final int SCYTHE = 17;
+    public static final int HOVER_BOOTS = 18;
+    public static final int SHURIKEN = 19;
+    public static final int CROSSBOW = 20;
+    public static final int BATTLE_GUITAR = 21;
+    public static final int TRIDENT = 22;
+    public static final int PORTAL_GUN = 23;
 
     /**
      * Attack cadence, in seconds between the starts of two swings.
@@ -103,6 +109,18 @@ public final class Weapons {
                     "Release: frost fan & chill nova. 5 ammo."),
             new Def("Reaper Scythe", MELEE, 22f, 76f, 0.78f, 500f, 0xFFC77DFF, 1350, 0, -1, 0,
                     "Hits heal +3 HP. Release: soul reap."),
+            new Def("Hover Boots", MELEE, 13f, 48f, 0.48f, 380f, 0xFF4AD8FF, 420, 0, -1, 0,
+                    "Release: jet uppercut boost."),
+            new Def("Giant Shuriken", THROW, 17f, 0f, 0.68f, 310f, 0xFFA5F3FC, 580, 980f, 2, 7,
+                    "Release: twin cyclone stars. 2 ammo."),
+            new Def("Crossbow", RANGED, 21f, 0f, 0.86f, 410f, 0xFFFFB703, 740, 1700f, 3, 0,
+                    "Release: recoil twin piercer. 3 ammo."),
+            new Def("Battle Guitar", MELEE, 19f, 58f, 0.68f, 460f, 0xFFFF4DA6, 860, 0, -1, 0,
+                    "Release: power-chord shockwave."),
+            new Def("Trident", MELEE, 16f, 84f, 0.64f, 390f, 0xFF38BDF8, 1080, 0, -1, 0,
+                    "Release: tidal lunge & hydro fan."),
+            new Def("Portal Gun", RANGED, 12f, 0f, 0.52f, 260f, 0xFFFF8C42, 1420, 920f, 5, 6,
+                    "Warps foes. Release: rift blink. 5 ammo."),
     };
 
     public static final int COUNT = DEFS.length;
@@ -127,6 +145,9 @@ public final class Weapons {
             case PISTOL: return 2.2f;
             case CHAIN_HOOK: return 2.1f;
             case ICE_STAFF: return 2.3f;
+            case SHURIKEN: return 1.9f;
+            case CROSSBOW: return 2.4f;
+            case PORTAL_GUN: return 2.1f;
             default: return 0f;
         }
     }
@@ -286,6 +307,55 @@ public final class Weapons {
                 g.stroke(-15f, 8f, 10f, -8f, 3.4f, 0xFF443750);
                 g.stroke(8f, -9f, 16f, 4f, 4.2f, c);
                 g.stroke(16f, 4f, 10f, 12f, 3.0f, Painter.withAlpha(0xFFFFFFFF, 210));
+                break;
+            }
+            case HOVER_BOOTS: {
+                g.rrect(-13f, -10f, 9f, 13f, 2.5f, c);
+                g.rrect(-13f, 0f, 15f, 7f, 2.5f, c);
+                g.rrect(2f, -8f, 9f, 13f, 2.5f, Painter.withAlpha(c, 210));
+                g.rrect(2f, 2f, 15f, 7f, 2.5f, Painter.withAlpha(c, 210));
+                g.circle(-7f, 10f, 3.2f, 0xFFFFD166);
+                g.circle(8f, 12f, 3.2f, 0xFFFFD166);
+                break;
+            }
+            case SHURIKEN: {
+                g.stroke(-13f, 0f, 13f, 0f, 4.2f, c);
+                g.stroke(0f, -13f, 0f, 13f, 4.2f, c);
+                g.stroke(-9f, -9f, 9f, 9f, 2.6f, Painter.withAlpha(c, 190));
+                g.stroke(-9f, 9f, 9f, -9f, 2.6f, Painter.withAlpha(c, 190));
+                g.circle(0f, 0f, 3.5f, 0xFF1E293B);
+                break;
+            }
+            case CROSSBOW: {
+                g.stroke(-14f, 0f, 12f, 0f, 3.6f, 0xFF6B4F35);
+                g.stroke(4f, -12f, 10f, 0f, 3.0f, c);
+                g.stroke(4f, 12f, 10f, 0f, 3.0f, c);
+                g.stroke(4f, -12f, -2f, 0f, 1.3f, 0xFFE8E8E8);
+                g.stroke(4f, 12f, -2f, 0f, 1.3f, 0xFFE8E8E8);
+                g.rect(10f, -1.6f, 7f, 3.2f, 0xFFFFFFFF);
+                break;
+            }
+            case BATTLE_GUITAR: {
+                g.stroke(-4f, 2f, 15f, -11f, 3.0f, 0xFF282032);
+                g.circle(15f, -11f, 2.8f, c);
+                g.stroke(-15f, 4f, -2f, 1f, 5.2f, c);
+                g.stroke(-9f, 14f, -2f, 1f, 5.2f, c);
+                g.circle(-5f, 4f, 2.5f, 0xFFFFFFFF);
+                break;
+            }
+            case TRIDENT: {
+                g.stroke(-17f, 0f, 8f, 0f, 3.4f, 0xFF1E4E68);
+                g.stroke(6f, -7f, 6f, 7f, 2.8f, c);
+                g.stroke(6f, -7f, 16f, -7f, 2.6f, c);
+                g.stroke(6f, 0f, 18f, 0f, 3.0f, 0xFFFFFFFF);
+                g.stroke(6f, 7f, 16f, 7f, 2.6f, c);
+                break;
+            }
+            case PORTAL_GUN: {
+                g.rrect(-13f, -6f, 22f, 10f, 4.5f, 0xFFEFF6FF);
+                g.rrect(-8f, 2f, 7f, 8f, 2f, 0xFF334155);
+                g.circle(11f, -1f, 4.4f, 0xFF38BDF8);
+                g.circle(11f, -1f, 2.2f, c);
                 break;
             }
             default: {

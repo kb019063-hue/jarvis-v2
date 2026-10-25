@@ -1319,7 +1319,11 @@ public class SmokeTest {
 
     @Test
     public void everyWeaponHasARealReleaseSkill() {
-        int[] expectedShots = {0, 0, 0, 0, 3, 0, 3, 5, 3, 2, 3, 1, 0, 0, 0, 1, 3, 0};
+        int[] expectedShots = {
+                0, 0, 0, 0, 3, 0, 3, 5, 3, 2, 3, 1,
+                0, 0, 0, 1, 3, 0,
+                0, 2, 2, 0, 3, 1
+        };
         boot();
         for (int w = 0; w < Weapons.COUNT; w++) {
             game.debugStartMatch(1, 3);
@@ -1340,12 +1344,14 @@ public class SmokeTest {
             assertEquals("projectile skill count for " + Weapons.name(w),
                     expectedShots[w], game.debugShotCount());
             if (w == 3 || w == 5 || w == Weapons.GAUNTLETS
-                    || w == Weapons.ICE_STAFF || w == Weapons.SCYTHE) {
+                    || w == Weapons.ICE_STAFF || w == Weapons.SCYTHE
+                    || w == Weapons.HOVER_BOOTS || w == Weapons.BATTLE_GUITAR) {
                 assertTrue("shockwave should damage for " + Weapons.name(w), foe.health < foeHealth);
             }
             if (w == 0 || w == 1 || w == 2 || w == 11
                     || w == Weapons.KATANA || w == Weapons.GAUNTLETS
-                    || w == Weapons.BLINK_DAGGER || w == Weapons.SCYTHE) {
+                    || w == Weapons.BLINK_DAGGER || w == Weapons.SCYTHE
+                    || w == Weapons.HOVER_BOOTS || w == Weapons.TRIDENT) {
                 assertTrue("dash skill should swing for " + Weapons.name(w), p.attacking);
             }
         }
@@ -2111,7 +2117,7 @@ public class SmokeTest {
 
     @Test
     public void newSignatureWeaponsWorkEndToEnd() {
-        assertEquals(18, Weapons.COUNT);
+        assertEquals(24, Weapons.COUNT);
         assertEquals(Weapons.COUNT, Game.WEAPON_PRICE_ORDER.length);
         for (int i = 1; i < Game.WEAPON_PRICE_ORDER.length; i++) {
             int prev = Weapons.DEFS[Game.WEAPON_PRICE_ORDER[i - 1]].cost;
@@ -2617,6 +2623,216 @@ public class SmokeTest {
                         ox > 1.5f && oy > 1.5f);
             }
         }
+    }
+
+    @Test
+    public void partyFfaAnd2v2TeamModesSupportFourCornerJoysticksAndTeamRules() {
+        boot();
+        game.draw(canvas);
+        // Open Party Arena from Title chip
+        assertTrue(tapAction("A_PARTY"));
+        game.draw(canvas);
+        assertButtonsInBoundsAndDisjoint(game, SCREEN_W, SCREEN_H, "party-lobby");
+
+        // Configure 4P FFA with 4 local human players (4 corner joysticks)
+        game.debugConfigureParty(0, 4);
+        game.debugStartMatch(Game.M_PARTY, 0);
+        game.debugStartFight();
+        assertEquals(4, game.debugActiveFighterCount());
+        Fighter[] fs = game.debugFighters();
+        for (int i = 0; i < 4; i++) {
+            assertFalse("4-human party sets fighter " + i + " to human control", fs[i].cpu);
+            assertEquals("FFA assigns distinct team per fighter", i, fs[i].team);
+            fs[i].spawnT = 0f;
+            fs[i].giveWeapon(Weapons.FIST);
+        }
+
+        // Drive all 4 corner joysticks simultaneously via multi-touch pointers 1..4
+        float k = SCREEN_H / 540f;
+        float viewW = SCREEN_W / k;
+        game.pointerDown(1, 118f * k, 434f * k);
+        game.pointerMove(1, 165f * k, 434f * k); // P1 right
+        game.pointerDown(2, (viewW - 118f) * k, 434f * k);
+        game.pointerMove(2, (viewW - 165f) * k, 434f * k); // P2 left
+        game.pointerDown(3, 118f * k, 152f * k);
+        game.pointerMove(3, 165f * k, 152f * k); // P3 right
+        game.pointerDown(4, (viewW - 118f) * k, 152f * k);
+        game.pointerMove(4, (viewW - 165f) * k, 152f * k); // P4 left
+        step(8);
+        game.draw(canvas);
+        assertTrue("P1 stick moves fighter 0 right", fs[0].vx > 40f);
+        assertTrue("P2 stick moves fighter 1 left", fs[1].vx < -40f);
+        assertTrue("P3 top-left stick moves fighter 2 right", fs[2].vx > 40f);
+        assertTrue("P4 top-right stick moves fighter 3 left", fs[3].vx < -40f);
+        for (int p = 1; p <= 4; p++) {
+            game.pointerUp(p, 0f, 0f);
+        }
+
+        // Eliminating 2 rivals leaves 2 alive -> round continues; eliminating 3rd awards P1 a crown!
+        fs[1].kill(0);
+        fs[2].kill(0);
+        step(2);
+        assertEquals("FFA continues while 2 fighters remain alive", 1, game.debugPhase());
+        fs[3].kill(0);
+        step(2);
+        assertEquals("last survivor earns FFA crown", 1, game.debugPartyCrown(0));
+
+        // Verify 2V2 TEAM mode: P1 & P3 share team 0 (no friendly fire) vs P2 & P4 on team 1
+        game.debugConfigureParty(1, 4);
+        game.debugStartMatch(Game.M_PARTY, 0);
+        game.debugStartFight();
+        fs = game.debugFighters();
+        assertEquals(0, fs[0].team);
+        assertEquals(0, fs[2].team);
+        assertEquals(1, fs[1].team);
+        assertEquals(1, fs[3].team);
+        float floorY = Maps.ALL[0].platforms.get(0).r.top - Fighter.FEET;
+        fs[0].reset(600f, floorY);
+        fs[2].reset(632f, floorY); // ally standing right in front of P1's blade!
+        fs[1].reset(648f, floorY); // enemy right beside ally!
+        fs[3].reset(1200f, floorY);
+        for (int i = 0; i < 4; i++) {
+            fs[i].spawnT = 0f;
+            fs[i].giveWeapon(Weapons.FIST);
+        }
+        fs[0].giveWeapon(Weapons.SWORD);
+        fs[0].cooldown = 0f;
+        fs[0].facing = 1;
+        fs[0].startAttack();
+        step(12);
+        assertEquals("2v2 ally takes zero friendly-fire sword damage", 100f, fs[2].health, 0.001f);
+        assertTrue("2v2 enemy takes sword damage", fs[1].health < 100f);
+
+        // Knocking out only 1 enemy does not end 2v2 round until teammate is also down
+        fs[1].kill(0);
+        step(2);
+        assertEquals("2v2 round continues while enemy teammate lives", 1, game.debugPhase());
+        fs[3].kill(0);
+        step(2);
+        assertTrue("2v2 round ends once whole opposing team is KO'd", game.debugPhase() != 1);
+    }
+
+    @Test
+    public void phase10SixNewSupremeDuelistWeaponsDeliverDistinctMechanicsAndSkills() {
+        boot();
+        assertEquals(24, Weapons.COUNT);
+        game.debugStartMatch(1, 0);
+        game.debugStartFight();
+        game.debugSuppressPickups();
+        Fighter p1 = game.debugFighter(0);
+        Fighter p2 = game.debugFighter(1);
+        float floorY = Maps.ALL[0].platforms.get(0).r.top - Fighter.FEET;
+
+        // 1. HOVER_BOOTS: fist-style martial thrusters + jet uppercut shockwave skill
+        p1.reset(640f, floorY);
+        p2.reset(720f, floorY);
+        p1.spawnT = p2.spawnT = 0f;
+        p1.giveWeapon(Weapons.HOVER_BOOTS);
+        p2.giveWeapon(Weapons.FIST);
+        p1.abilityT = 0f;
+        assertTrue(p1.isFistStyle());
+        assertTrue(game.debugUseAbility(0, 0.85f, -0.52f));
+        assertTrue("Hover Boots jet uppercut launches P1 upward and damages nearby foe",
+                p1.vy < -150f && p2.health < 100f);
+
+        // 2. SHURIKEN: spinning 4-blade star + twin cyclone star skill
+        p1.reset(560f, floorY);
+        p2.reset(740f, floorY);
+        p1.spawnT = p2.spawnT = 0f;
+        p2.health = 100f;
+        p1.giveWeapon(Weapons.SHURIKEN);
+        p1.abilityT = 0f;
+        assertTrue(game.debugUseAbility(0, 1f, -0.04f));
+        step(24);
+        assertTrue("Giant Shuriken cyclone stars strike ranged target", p2.health < 100f);
+
+        // 3. CROSSBOW: 2H grip + backward recoil twin-piercer skill
+        p1.reset(700f, floorY);
+        p2.reset(940f, floorY);
+        p1.spawnT = p2.spawnT = 0f;
+        p2.health = 100f;
+        p1.giveWeapon(Weapons.CROSSBOW);
+        p1.abilityT = 0f;
+        step(2);
+        assertTrue("Crossbow uses two-handed forward support grip", p1.offHandX() > p1.handX() + 2f);
+        float preX = p1.x;
+        assertTrue(game.debugUseAbility(0, 1f, 0f));
+        step(18);
+        assertTrue("Crossbow skill recoils shooter backward and pierces foe",
+                p1.x < preX - 15f && p2.health < 100f);
+
+        // 4. BATTLE_GUITAR: 2H grip + amplified power-chord shockwave
+        p1.reset(660f, floorY);
+        p2.reset(760f, floorY);
+        p1.spawnT = p2.spawnT = 0f;
+        p2.health = 100f;
+        p1.giveWeapon(Weapons.BATTLE_GUITAR);
+        p1.abilityT = 0f;
+        assertTrue(game.debugUseAbility(0, 1f, 0f));
+        step(2);
+        assertTrue("Battle Guitar power-chord shockwave blasts nearby foe", p2.health < 100f);
+
+        // 5. TRIDENT: 2H grip + tidal lunge + 3-prong frost wave chill
+        p1.reset(620f, floorY);
+        p2.reset(800f, floorY);
+        p1.spawnT = p2.spawnT = 0f;
+        p2.health = 100f;
+        p2.chillT = 0f;
+        p1.giveWeapon(Weapons.TRIDENT);
+        p1.abilityT = 0f;
+        assertTrue(game.debugUseAbility(0, 1f, 0f));
+        step(16);
+        assertTrue("Trident hydro wave damages and chills enemy", p2.health < 100f && p2.chillT > 0f);
+
+        // 6. PORTAL_GUN: dimensional rift blink + warp orb displacing hit enemy upward
+        p1.reset(520f, floorY);
+        p2.reset(860f, floorY);
+        p1.spawnT = p2.spawnT = 0f;
+        p2.health = 100f;
+        p1.giveWeapon(Weapons.PORTAL_GUN);
+        p1.abilityT = 0f;
+        float startX = p1.x;
+        float foeStartY = p2.y;
+        assertTrue(game.debugUseAbility(0, 1f, 0f));
+        assertTrue("Portal Gun skill warps P1 forward across space", p1.x > startX + 120f);
+        step(16);
+        assertTrue("Portal Gun rift orb damages and warps foe into the air",
+                p2.health < 100f && p2.y < foeStartY - 10f);
+    }
+
+    @Test
+    public void radioactiveAndRandomGravityModifiersTransformCombatPhysics() {
+        boot();
+        // 1. RADIOACTIVE modifier: fallout drains down to 1 HP floor + +20% damage intake
+        game.debugSetBattleModifier(6); // MOD_RADIOACTIVE
+        game.debugStartMatch(1, 0);
+        game.debugStartFight();
+        game.debugSuppressPickups();
+        Fighter p1 = game.debugFighter(0);
+        Fighter p2 = game.debugFighter(1);
+        assertEquals(1.20f, p1.damageScale, 0.01f);
+        p1.health = 3.0f;
+        step(120); // 2.0s -> 5 HP fallout, clamped cleanly at 1.0 HP!
+        assertEquals("Radioactive fallout clamps at 1 HP without sudden-death self-KO",
+                1.0f, p1.health, 0.05f);
+        assertFalse(p1.dead);
+
+        // 2. RANDOM GRAV modifier: cycles gravityScale across fighters every 4.5s
+        game.debugSetBattleModifier(7); // MOD_RANDOM_GRAV
+        game.debugStartMatch(1, 0);
+        game.debugStartFight();
+        game.debugSuppressPickups();
+        boolean sawShiftedGrav = false;
+        for (int cycle = 0; cycle < 6; cycle++) {
+            step(275); // ~4.58s per cycle
+            if (Math.abs(game.debugFighter(0).gravityScale - 1.0f) > 0.1f) {
+                sawShiftedGrav = true;
+                assertEquals(game.debugFighter(0).gravityScale,
+                        game.debugFighter(1).gravityScale, 0.001f);
+                break;
+            }
+        }
+        assertTrue("Random Gravity modifier shifts world gravity across cycles", sawShiftedGrav);
     }
 
 }
