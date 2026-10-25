@@ -651,6 +651,34 @@ public final class Shots {
         }
         shot(an, dir, "astral-nexus-turret");
 
+        // Phase 14 showcase: Hyperion Spire (Armed Gold Skill Joystick + Skill Pylons + Meteor Staff Astral Rain + Rocket Salvo)
+        Game hs = game(pw, ph);
+        call(hs, "debugStartMatch", new Class<?>[] { int.class, int.class }, 1, 24); // Hyperion Spire
+        call(hs, "debugStartFight", new Class<?>[] {});
+        Fighter hsA = (Fighter) invoke(hs, "debugFighter", new Class<?>[] { int.class }, 0);
+        Fighter hsB = (Fighter) invoke(hs, "debugFighter", new Class<?>[] { int.class }, 1);
+        hsA.reset(640f, 845f - Fighter.FEET);
+        hsB.reset(1280f, 705f - Fighter.FEET);
+        hsA.spawnT = hsB.spawnT = 0f;
+        hsA.backGear = 2; // Archangel Wings
+        hsB.backGear = 6; // Demon Wings
+        hsA.giveWeapon(Weapons.METEOR_STAFF);
+        hsB.giveWeapon(Weapons.ROCKET);
+        hsA.facing = 1;
+        hsB.facing = -1;
+        hsA.abilityT = hsB.abilityT = 0f;
+        call(hs, "debugUseAbility", new Class<?>[] { int.class, float.class, float.class }, 0, 1f, -0.08f);
+        call(hs, "debugUseAbility", new Class<?>[] { int.class, float.class, float.class }, 1, -1f, 0.08f);
+        for (int t = 0; t < 8; t++) {
+            hs.tick(1f / 60f);
+        }
+        // Re-arm P1's skill and hold stick deflected right-up so the Armed Gold Aim Vector renders live!
+        hsA.abilityT = 0f;
+        hs.pointerDown(1, 140f * ks, 420f * ks);
+        hs.pointerMove(1, 215f * ks, 392f * ks);
+        hs.tick(1f / 60f);
+        shot(hs, dir, "hyperion-skill-overhaul");
+
         System.out.println("done");
     }
 }

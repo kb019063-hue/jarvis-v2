@@ -31,6 +31,8 @@ public final class Projectile {
     public int elemKind;
     /** Fire cadence timer for deployed Engi Wrench Auto-Turret drones (special == 13). */
     public float turretFireCd;
+    /** True when spawned by a charged Special Skill (unlocks enhanced homing/yank/splash). */
+    public boolean skillShot;
     /** True after a melee weapon has deflected/parried this projectile. */
     public boolean deflected;
 
@@ -49,8 +51,8 @@ public final class Projectile {
         this.color = d.color;
         this.special = d.special;
         this.r = special == 1 ? 16f
-                : (special == 11 || special == 14 ? 13.5f
-                : (special == 7 || special == 9 || special == 10 || special == 15 ? 12f
+                : (special == 11 || special == 14 || special == 19 ? 13.5f
+                : (special == 7 || special == 9 || special == 10 || special == 15 || special == 18 || special == 20 ? 12f
                 : (special == 4 || special == 16 || special == 17 ? 11f
                 : (special >= 5 ? 10f : 9f))));
         this.life = special == 4 ? 0.55f
@@ -58,11 +60,12 @@ public final class Projectile {
                 : (special == 10 ? 1.35f
                 : (special == 11 ? 1.15f
                 : (special == 8 || special == 12 ? 1.4f
-                : (special == 15 ? 2.4f
-                : (special == 9 ? 2.6f : 4f)))))); // seconds, not frames: behaviour must not change with FPS
+                : (special == 19 || special == 20 ? 2.3f
+                : (special == 15 || special == 18 ? 2.4f
+                : (special == 9 ? 2.6f : 4f))))))); // seconds, not frames: behaviour must not change with FPS
         this.angle = (float) Math.atan2(vy, vx);
         this.spin = weapon == Weapons.CARDS || special == 10 || special == 15 ? 34f
-                : ((special == 3 || special == 7) ? 26f : 0f);
+                : ((special == 3 || special == 7 || special == 18) ? 24f : 0f);
     }
 
     public void update(float dt) {
@@ -86,6 +89,17 @@ public final class Projectile {
         }
         if (special == 1) {
             vy += 900f * dt;
+        } else if (special == 18) {
+            vy += 460f * dt;
+        } else if (special == 19) {
+            float spd = (float) Math.hypot(vx, vy);
+            if (spd > 1f && spd < 1380f) {
+                float mult = Math.min(1380f / spd, 1f + 0.58f * dt);
+                vx *= mult;
+                vy *= mult;
+            }
+        } else if (special == 20) {
+            vy += 65f * dt;
         } else if (special == 14) {
             vy -= 120f * dt;
             vx *= (float) Math.exp(-0.9f * dt);
@@ -109,7 +123,8 @@ public final class Projectile {
         } else if (weapon == Weapons.BOW || weapon == Weapons.KUNAI || weapon == Weapons.CROSSBOW
                 || weapon == Weapons.CHAIN_HOOK || weapon == Weapons.ICE_STAFF
                 || weapon == Weapons.LASER_GUN || weapon == Weapons.SNIPER
-                || special == 11 || special == 16 || special == 17) {
+                || special == 11 || special == 16 || special == 17
+                || special == 19 || special == 20) {
             angle = (float) Math.atan2(vy, vx);
         }
         life -= dt;

@@ -80,6 +80,12 @@ public final class Weapons {
     public static final int SCROLL = 39;
     public static final int GRIMOIRE = 40;
     public static final int TWINBLADE = 41;
+    public static final int TONFA = 42;
+    public static final int POTION = 43;
+    public static final int BELL = 44;
+    public static final int ROCKET = 45;
+    public static final int WHIP = 46;
+    public static final int METEOR_STAFF = 47;
 
     /**
      * Attack cadence, in seconds between the starts of two swings.
@@ -175,6 +181,18 @@ public final class Weapons {
                     "Fire/Frost/Volt cycle. Release: tri-cast. 4 ammo."),
             new Def("Plasma Glaive", MELEE, 17f, 64f, 0.58f, 410f, 0xFFFF2E93, 1490, 0f, -1, 0,
                     "Twin-emitter plasma staff. Release: vortex dash."),
+            new Def("Cyber Tonfa", MELEE, 12f, 46f, 0.42f, 280f, 0xFF38BDF8, 400, 0f, -1, 0,
+                    "Dual guard batons. Release: counter blitz."),
+            new Def("Alchemist Flask", THROW, 15f, 0f, 0.66f, 280f, 0xFF4ADE80, 640, 780f, 3, 18,
+                    "Splash brew flask. Release: elixir + 3 flasks. 3 ammo."),
+            new Def("Thunder Bell", MELEE, 18f, 56f, 0.68f, 450f, 0xFFFBBF24, 800, 0f, -1, 0,
+                    "Resonance temple bell. Release: sonic gong."),
+            new Def("Rocket Launcher", RANGED, 26f, 0f, 1.05f, 680f, 0xFFFB7185, 1220, 860f, 2, 19,
+                    "HE warhead tube. Release: salvo rocket-jump. 2 ammo."),
+            new Def("Plasma Whip", MELEE, 16f, 90f, 0.62f, 340f, 0xFFF472B6, 1380, 0f, -1, 0,
+                    "Long-reach energy lash. Release: snare crack."),
+            new Def("Astral Staff", RANGED, 16f, 0f, 0.68f, 350f, 0xFFFB923C, 1470, 840f, 4, 20,
+                    "Solar meteor staff. Release: starfall barrage. 4 ammo."),
     };
 
     public static final int COUNT = DEFS.length;
@@ -211,6 +229,9 @@ public final class Weapons {
             case LIGHT_WHEELS: return 1.5f;
             case SCROLL: return 1.75f;
             case GRIMOIRE: return 1.85f;
+            case POTION: return 1.80f;
+            case ROCKET: return 2.50f;
+            case METEOR_STAFF: return 2.00f;
             default: return 0f;
         }
     }
@@ -553,6 +574,49 @@ public final class Weapons {
                 g.stroke(-5f, 2f, 5f, -2f, 3.8f, 0xFFE2E8F0);
                 g.stroke(-17f, 6.5f, -6f, 2.3f, 1.5f, 0xFFFFFFFF);
                 g.stroke(6f, -2.3f, 17f, -6.5f, 1.5f, 0xFFFFFFFF);
+                break;
+            }
+            case TONFA: {
+                g.stroke(-13f, -2f, 13f, -2f, 4.2f, 0xFF334155);
+                g.stroke(-12f, -2f, 12f, -2f, 2.2f, c);
+                g.stroke(-4f, -2f, -4f, 6f, 3.6f, 0xFF1E293B);
+                g.stroke(-10f, 5f, 12f, 5f, 3.8f, c);
+                break;
+            }
+            case POTION: {
+                g.circle(0f, 3f, 8.8f, 0xCCF8FAFC);
+                g.circle(0f, 3.5f, 6.8f, c);
+                g.rrect(-3.5f, -10.5f, 7f, 6f, 1.5f, 0xFFE2E8F0);
+                g.rrect(-2.5f, -13f, 5f, 3f, 1f, 0xFFB45309);
+                g.circle(-2.2f, 1.5f, 2.0f, 0xFFFFFFFF);
+                break;
+            }
+            case BELL: {
+                g.stroke(-14f, 6f, 0f, -2f, 3.4f, 0xFF78350F);
+                g.rrect(0f, -8f, 14f, 15f, 5.5f, c);
+                g.rect(10f, -9f, 4.5f, 17f, 0xFFFDE68A);
+                g.circle(14.5f, 0f, 2.8f, 0xFFFFFFFF);
+                break;
+            }
+            case ROCKET: {
+                g.rrect(-16f, -4.5f, 26f, 9f, 2.5f, 0xFF334155);
+                g.rrect(-6f, 4f, 5f, 6f, 1.5f, 0xFF1E293B);
+                g.rrect(10f, -3.5f, 7f, 7f, 3f, c);
+                g.circle(16f, 0f, 2.2f, 0xFFFFEA70);
+                break;
+            }
+            case WHIP: {
+                g.rrect(-16f, 3f, 8f, 4.5f, 2f, 0xFF334155);
+                g.stroke(-9f, 5f, 1f, -6f, 3.2f, c);
+                g.stroke(1f, -6f, 11f, 3f, 2.6f, c);
+                g.stroke(11f, 3f, 17f, -5f, 2.0f, 0xFFFFFFFF);
+                break;
+            }
+            case METEOR_STAFF: {
+                g.stroke(-16f, 8f, 6f, -4f, 3.4f, 0xFF7C2D12);
+                g.circle(10f, -6f, 7.2f, 0x55FB923C);
+                g.circle(10f, -6f, 4.6f, c);
+                g.circle(10f, -6f, 2.2f, 0xFFFFFFFF);
                 break;
             }
             default: {

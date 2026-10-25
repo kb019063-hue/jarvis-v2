@@ -1325,7 +1325,8 @@ public class SmokeTest {
                 0, 2, 2, 0, 3, 1,
                 3, 0, 5, 0, 0, 1,
                 0, 2, 1, 0, 1, 0,
-                1, 4, 3, 3, 3, 0
+                1, 4, 3, 3, 3, 0,
+                0, 3, 0, 2, 0, 3
         };
         boot();
         for (int w = 0; w < Weapons.COUNT; w++) {
@@ -1347,23 +1348,27 @@ public class SmokeTest {
             assertEquals("projectile skill count for " + Weapons.name(w),
                     expectedShots[w], game.debugShotCount());
             if (w == 3 || w == 5 || w == Weapons.GAUNTLETS
+                    || w == Weapons.DUAL_SABERS
                     || w == Weapons.ICE_STAFF || w == Weapons.SCYTHE
                     || w == Weapons.HOVER_BOOTS || w == Weapons.BATTLE_GUITAR
                     || w == Weapons.FLAIL || w == Weapons.PICKAXE
                     || w == Weapons.UMBRELLA || w == Weapons.NUNCHUCKS
                     || w == Weapons.CHAINSAW || w == Weapons.TITAN_GAUNTLET
-                    || w == Weapons.TWINBLADE) {
+                    || w == Weapons.TWINBLADE || w == Weapons.TONFA
+                    || w == Weapons.BELL || w == Weapons.WHIP) {
                 assertTrue("shockwave should damage for " + Weapons.name(w), foe.health < foeHealth);
             }
             if (w == 0 || w == 1 || w == 2 || w == 11
                     || w == Weapons.KATANA || w == Weapons.GAUNTLETS
+                    || w == Weapons.DUAL_SABERS
                     || w == Weapons.BLINK_DAGGER || w == Weapons.SCYTHE
                     || w == Weapons.HOVER_BOOTS || w == Weapons.TRIDENT
                     || w == Weapons.FLAIL || w == Weapons.PICKAXE
                     || w == Weapons.UMBRELLA || w == Weapons.NUNCHUCKS
                     || w == Weapons.PAINT_BRUSH || w == Weapons.CHAINSAW
                     || w == Weapons.TITAN_GAUNTLET || w == Weapons.WRENCH
-                    || w == Weapons.TWINBLADE) {
+                    || w == Weapons.TWINBLADE || w == Weapons.TONFA
+                    || w == Weapons.BELL || w == Weapons.WHIP) {
                 assertTrue("dash skill should swing for " + Weapons.name(w), p.attacking);
             }
         }
@@ -2129,7 +2134,7 @@ public class SmokeTest {
 
     @Test
     public void newSignatureWeaponsWorkEndToEnd() {
-        assertEquals(42, Weapons.COUNT);
+        assertEquals(48, Weapons.COUNT);
         assertEquals(Weapons.COUNT, Game.WEAPON_PRICE_ORDER.length);
         for (int i = 1; i < Game.WEAPON_PRICE_ORDER.length; i++) {
             int prev = Weapons.DEFS[Game.WEAPON_PRICE_ORDER[i - 1]].cost;
@@ -2393,7 +2398,7 @@ public class SmokeTest {
 
     @Test
     public void interactiveStagePadsBarrelsAndOrbsWorkCleanly() {
-        assertEquals("expanded roster should have 24 arenas (6x4 / 4x6 grid)", 24, Maps.ALL.length);
+        assertEquals("expanded roster should have 28 arenas (7x4 / 4x7 grid)", 28, Maps.ALL.length);
         assertEquals("Sky Citadel", Maps.ALL[10].name);
         assertEquals("Cyber Foundry", Maps.ALL[11].name);
         assertEquals("Factory Belt", Maps.ALL[12].name);
@@ -2408,6 +2413,10 @@ public class SmokeTest {
         assertEquals("Bumper Dome", Maps.ALL[21].name);
         assertEquals("Solar Forge", Maps.ALL[22].name);
         assertEquals("Astral Nexus", Maps.ALL[23].name);
+        assertEquals("Hyperion Spire", Maps.ALL[24].name);
+        assertEquals("Alchemist Vault", Maps.ALL[25].name);
+        assertEquals("Thunder Sanctum", Maps.ALL[26].name);
+        assertEquals("Omega Reactor", Maps.ALL[27].name);
 
         // 1. Kinetic Jump Pad launches jumping fighter cleanly above -850 vy
         boot();
@@ -2739,7 +2748,7 @@ public class SmokeTest {
     @Test
     public void phase10SixNewSupremeDuelistWeaponsDeliverDistinctMechanicsAndSkills() {
         boot();
-        assertEquals(42, Weapons.COUNT);
+        assertEquals(48, Weapons.COUNT);
         game.debugStartMatch(1, 0);
         game.debugStartFight();
         game.debugSuppressPickups();
@@ -3503,6 +3512,231 @@ public class SmokeTest {
         p1.startAttack();
         step(12);
         assertTrue("Plasma Glaive rear emitter damages foe standing behind grip", p2.health < 100f);
+        game.draw(canvas);
+    }
+
+    @Test
+    public void phase14SpecialSkillGuardReleasePeelBufferAndCliffBrakeWorkEndToEnd() {
+        boot();
+        game.debugStartMatch(0, 0); // Solo on Rooftop Dusk (floating stickA anchors wherever pointerDown lands)
+        game.debugStartFight();
+        game.debugSuppressPickups();
+        Fighter p1 = game.debugFighter(0);
+        Fighter p2 = game.debugFighter(1);
+        p2.cpu = false;
+        float floorY = Maps.ALL[0].platforms.get(0).r.top - Fighter.FEET;
+        p1.reset(800f, floorY);
+        p2.reset(1500f, floorY);
+        p1.spawnT = p2.spawnT = 0f;
+        p1.giveWeapon(Weapons.SWORD);
+        p1.abilityT = 0f;
+        float hx = 220f;
+        float hy = 400f;
+
+        // 1. Holding straight down to shield (>= 0.12s) and releasing straight down does NOT waste skill!
+        game.pointerDown(1, hx, hy);
+        game.pointerMove(1, hx, hy + 130f); // dy = +1.0 straight down
+        step(14); // > 0.17s downward blade-parry transition -> active shield hold!
+        assertTrue("shield should be held active", p1.shieldOn);
+        game.pointerUp(1, hx, hy + 130f);
+        assertEquals("releasing straight-down shield must not spend ability cooldown", 0f, p1.abilityT, 0.001f);
+
+        // Flicking sideways out of shield hold DOES fire a Guard-Counter Special Skill!
+        game.pointerDown(1, hx, hy);
+        game.pointerMove(1, hx, hy + 130f);
+        step(14);
+        game.pointerUp(1, hx + 130f, hy); // sideways flick
+        assertTrue("sideways flick from shield hold triggers guard-counter skill", p1.abilityT > 0f);
+
+        // 2. Thumb Peel-Off Stabilizer (0.09s): brief inward drift into deadzone right before lift still fires!
+        p1.reset(800f, floorY);
+        p1.spawnT = 0f;
+        p1.giveWeapon(Weapons.BOW);
+        p1.abilityT = 0f;
+        game.pointerDown(2, hx, hy);
+        game.pointerMove(2, hx + 130f, hy); // full right deflection
+        step(2); // records intentDx/intentDy
+        game.pointerMove(2, hx + 12f, hy); // thumb peels inward (< 0.35f deadzone) 1 frame before lift
+        step(1);
+        game.pointerUp(2, hx + 12f, hy);
+        assertTrue("peel-off stabilizer preserves intended rightward skill", p1.abilityT > 0f);
+        assertEquals("Bow fan-of-3 skill fires cleanly", 3, game.debugShotCount());
+
+        // 3. Skill Input Buffer (0.22s): releasing in final 0.08s of cooldown fires on the exact recharge frame!
+        game.debugStartMatch(0, 0);
+        game.debugStartFight();
+        game.debugSuppressPickups();
+        p1 = game.debugFighter(0);
+        p2 = game.debugFighter(1);
+        p2.cpu = false;
+        p1.reset(800f, floorY);
+        p2.reset(1500f, floorY);
+        p1.spawnT = p2.spawnT = 0f;
+        p1.giveWeapon(Weapons.PISTOL);
+        p1.abilityT = 0.08f; // 5 frames before ready
+        game.pointerDown(3, hx, hy);
+        game.pointerMove(3, hx + 130f, hy);
+        game.pointerUp(3, hx + 130f, hy);
+        assertTrue("skill buffers into queuedSkillT when nearly charged", p1.queuedSkillT > 0f && p1.abilityT > 0f);
+        step(7);
+        assertTrue("buffered skill fires automatically once cooldown hits 0", p1.abilityT > 1.0f && game.debugShotCount() >= 3);
+
+        // pointerCancel clears queuedSkillT immediately!
+        p1.abilityT = 0.08f;
+        game.pointerDown(4, hx, hy);
+        game.pointerMove(4, hx + 130f, hy);
+        game.pointerUp(4, hx + 130f, hy);
+        assertTrue(p1.queuedSkillT > 0f);
+        game.pointerCancel();
+        assertEquals("pointerCancel clears buffered skill", 0f, p1.queuedSkillT, 0.001f);
+
+        // 4. Cliff-Edge Safety Brake: horizontal SWORD dash toward Lava Core's left drop (x=100) brakes on stage!
+        game.debugStartMatch(1, 2); // Lava Core: floor 100..2300 above lava!
+        game.debugStartFight();
+        game.debugSuppressPickups();
+        p1 = game.debugFighter(0);
+        p2 = game.debugFighter(1);
+        float lavaFloorY = Maps.ALL[2].platforms.get(0).r.top - Fighter.FEET;
+        p1.reset(175f, lavaFloorY);
+        p2.reset(1500f, lavaFloorY);
+        p1.spawnT = p2.spawnT = 0f;
+        p1.giveWeapon(Weapons.SWORD);
+        p1.abilityT = 0f;
+        assertTrue(game.debugUseAbility(0, -1f, 0f)); // horizontal dash toward left lava cliff at x=100
+        step(25);
+        assertTrue("cliff-edge safety brake keeps horizontal dash fighter alive on stage",
+                !p1.dead && p1.x >= 98f);
+
+        // 5. Ranged Reload Synergy: firing a ranged Special Skill while reloading cuts reloadT!
+        p1.giveWeapon(Weapons.PISTOL);
+        p1.ammo = 0;
+        p1.reloadT = 1.20f;
+        p1.abilityT = 0f;
+        assertTrue(game.debugUseAbility(0, 1f, 0f));
+        assertTrue("ranged skill quick-reloads magazine timer", p1.reloadT < 0.65f);
+    }
+
+    @Test
+    public void phase14SkillPylonsCustomCodecAndFourNewArenasWorkCleanly() {
+        boot();
+        for (int idx = 24; idx < 28; idx++) {
+            assertTrue("stage " + idx + " should feature SkillPylons", !Maps.ALL[idx].pylons.isEmpty());
+            game.debugStartMatch(1, idx);
+            game.debugStartFight();
+            step(10);
+            game.draw(canvas);
+        }
+
+        // Touching a ready SkillPylon recharges abilityT -> 0 and boosts shield!
+        game.debugStartMatch(1, 24); // Hyperion Spire
+        game.debugStartFight();
+        game.debugSuppressPickups();
+        Fighter p1 = game.debugFighter(0);
+        Maps.SkillPylon sp = game.debugActiveArena().pylons.get(0);
+        sp.cooldown = 0f;
+        p1.reset(sp.x, sp.y - Fighter.FEET);
+        p1.spawnT = 0f;
+        p1.abilityT = 2.4f;
+        p1.shield = 40f;
+        step(2);
+        assertEquals("SkillPylon instantly refills Special Skill", 0f, p1.abilityT, 0.001f);
+        assertTrue("SkillPylon boosts shield energy and enters recharge",
+                p1.shield > 55f && sp.cooldown > 6.0f);
+
+        // Custom Map Editor codec round-trips ;K,x,y,color cleanly!
+        Maps.Arena custom = Maps.createCustomArena();
+        custom.pylons.add(new Maps.SkillPylon(1100f, 620f, 0xFFFACC15));
+        String encoded = Maps.serializeCustom(custom);
+        assertTrue("serialized custom map includes ;K pylon token", encoded.contains(";K,"));
+        Maps.Arena decoded = Maps.createCustomArena();
+        Maps.deserializeCustom(decoded, encoded);
+        assertEquals(1, decoded.pylons.size());
+        assertEquals(1100f, decoded.pylons.get(0).x, 0.5f);
+        assertEquals(620f, decoded.pylons.get(0).y, 0.5f);
+    }
+
+    @Test
+    public void phase14SixNewWeapons42To47DeliverDistinctMechanicsAndSkills() {
+        boot();
+        game.debugStartMatch(1, 0);
+        game.debugStartFight();
+        game.debugSuppressPickups();
+        Fighter p1 = game.debugFighter(0);
+        Fighter p2 = game.debugFighter(1);
+        float floorY = Maps.ALL[0].platforms.get(0).r.top - Fighter.FEET;
+
+        // 1. TONFA (42) & WHIP (46): dual-baton / long-reach melee + bullet deflection
+        p1.reset(700f, floorY);
+        p2.reset(748f, floorY);
+        p1.spawnT = p2.spawnT = 0f;
+        p1.giveWeapon(Weapons.TONFA);
+        p2.giveWeapon(Weapons.FIST);
+        p1.abilityT = 0f;
+        assertTrue(game.debugUseAbility(0, 1f, 0f));
+        assertTrue("Tonfa Vaulting Spin Breaker damages adjacent rival", p2.health < 100f);
+
+        p1.reset(700f, floorY);
+        p2.reset(784f, floorY);
+        p1.spawnT = p2.spawnT = 0f;
+        p2.health = 100f;
+        p1.giveWeapon(Weapons.WHIP);
+        p1.faceDirection(1);
+        p1.aimX = 1f;
+        p1.aimY = 0f;
+        p1.cooldown = 0f;
+        p1.startAttack();
+        step(12);
+        assertTrue("Chain Whip 90f reach strikes mid-range rival", p2.health < 100f);
+
+        // 2. POTION (43): Alchemist Flask shatters on floor/foe and applies Acid Burn / Cryo Chill!
+        p1.reset(640f, floorY);
+        p2.reset(710f, floorY);
+        p1.spawnT = p2.spawnT = 0f;
+        p2.health = 100f;
+        p2.burnT = 0f;
+        p2.chillT = 0f;
+        p1.giveWeapon(Weapons.POTION);
+        p1.abilityT = 0f;
+        assertTrue(game.debugUseAbility(0, 1f, 0f));
+        assertEquals(3, game.debugShotCount());
+        step(12);
+        assertTrue("Alchemist Flask Tri-Brew splashes rival with Acid/Cryo",
+                p2.health < 100f && (p2.burnT > 0f || p2.chillT > 0f));
+
+        // 3. BELL (44): Mystic Bell Grand Toll stuns and launches nearby foe!
+        p1.reset(700f, floorY);
+        p2.reset(760f, floorY);
+        p1.spawnT = p2.spawnT = 0f;
+        p2.health = 100f;
+        p2.hurtT = 0f;
+        p1.giveWeapon(Weapons.BELL);
+        p1.abilityT = 0f;
+        assertTrue(game.debugUseAbility(0, 1f, 0f));
+        assertTrue("Mystic Bell Grand Toll damages and stuns foe", p2.health < 100f && p2.hurtT > 0f);
+
+        // 4. ROCKET (45) & METEOR_STAFF (47): AoE Rocket detonation + Solar Meteor Starfire burn!
+        game.debugStartMatch(1, 0);
+        game.debugStartFight();
+        game.debugSuppressPickups();
+        p1 = game.debugFighter(0);
+        p2 = game.debugFighter(1);
+        p1.reset(620f, floorY);
+        p2.reset(760f, floorY);
+        p1.spawnT = p2.spawnT = 0f;
+        p2.health = 100f;
+        Projectile rocket = new Projectile(Weapons.ROCKET, 0, 740f, floorY - 6f, 650f, 0f);
+        game.debugAddShot(rocket);
+        step(4);
+        assertTrue("Rocket Launcher warhead detonates for AoE blast damage", rocket.dead && p2.health < 100f);
+
+        p2.reset(760f, floorY);
+        p2.spawnT = 0f;
+        p2.health = 100f;
+        p2.burnT = 0f;
+        Projectile meteor = new Projectile(Weapons.METEOR_STAFF, 0, 735f, floorY - 6f, 600f, 0f);
+        game.debugAddShot(meteor);
+        step(4);
+        assertTrue("Meteor Staff starfire orb ignites target with burnT", p2.health < 100f && p2.burnT > 0f);
         game.draw(canvas);
     }
 

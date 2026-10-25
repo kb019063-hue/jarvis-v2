@@ -141,6 +141,19 @@ public final class Maps {
         }
     }
 
+    /** Hyper-Charge Skill Pylon: standing in its beam rapidly recharges a fighter's Special Skill. */
+    public static final class SkillPylon {
+        public final float x, y;
+        public final int color;
+        public float cooldown;
+
+        public SkillPylon(float x, float y, int color) {
+            this.x = x;
+            this.y = y;
+            this.color = color;
+        }
+    }
+
     public static final String[] THEME_NAMES = {
         "DUSK", "NEON", "INFERNO", "GLACIER", "CYBER", "VOID"
     };
@@ -167,6 +180,7 @@ public final class Maps {
         public final ArrayList<PortalPair> portals = new ArrayList<PortalPair>();
         public final ArrayList<WindZone> winds = new ArrayList<WindZone>();
         public final ArrayList<Bumper> bumpers = new ArrayList<Bumper>();
+        public final ArrayList<SkillPylon> pylons = new ArrayList<SkillPylon>();
         public final ArrayList<float[]> barrelSpawns = new ArrayList<float[]>();
         public final float spawnAy, spawnBy;
         public final float spawnAx, spawnBx;
@@ -206,6 +220,9 @@ public final class Maps {
             for (int i = 0, n = platforms.size(); i < n; i++) {
                 platforms.get(i).resetMotion();
             }
+            for (int i = 0, n = pylons.size(); i < n; i++) {
+                pylons.get(i).cooldown = 0f;
+            }
         }
 
         public void stepMotion(float time) {
@@ -236,6 +253,11 @@ public final class Maps {
 
         Arena bumper(float x, float y, float r, float bounce, int color) {
             bumpers.add(new Bumper(x, y, r, bounce, color));
+            return this;
+        }
+
+        Arena pylon(float cx, float topY, int color) {
+            pylons.add(new SkillPylon(cx, topY, color));
             return this;
         }
 
@@ -284,6 +306,7 @@ public final class Maps {
         a.portals.clear();
         a.winds.clear();
         a.bumpers.clear();
+        a.pylons.clear();
         a.barrelSpawns.clear();
         // Platform 0 is always the guaranteed spawn floor so fighters never spawn over void.
         a.add(200, 820, 1800, 180, 2);
@@ -346,6 +369,12 @@ public final class Maps {
                     .append(Math.round(pp.by)).append(',')
                     .append(pp.color);
         }
+        for (int i = 0; i < a.pylons.size(); i++) {
+            SkillPylon sp = a.pylons.get(i);
+            sb.append(";K,").append(Math.round(sp.x)).append(',')
+                    .append(Math.round(sp.y)).append(',')
+                    .append(sp.color);
+        }
         return sb.toString();
     }
 
@@ -384,6 +413,9 @@ public final class Maps {
                     a.portal(Float.parseFloat(tok[1]), Float.parseFloat(tok[2]),
                             Float.parseFloat(tok[3]), Float.parseFloat(tok[4]),
                             Integer.parseInt(tok[5]));
+                } else if ("K".equals(kind) && tok.length >= 4 && a.pylons.size() < 4) {
+                    a.pylon(Float.parseFloat(tok[1]), Float.parseFloat(tok[2]),
+                            Integer.parseInt(tok[3]));
                 }
             } catch (NumberFormatException ignored) {
             }
@@ -636,7 +668,50 @@ public final class Maps {
                     .portal(245, 645, 2055, 645, 0xFF72EFDD)
                     .bumper(820, 555, 28f, 640f, 0xFFA855F7)
                     .bumper(1480, 555, 28f, 640f, 0xFFFFD166)
-                    .haz(0, 885, 200, 155, HAZ_WATER).haz(2100, 885, 200, 155, HAZ_WATER)
+                    .haz(0, 885, 200, 155, HAZ_WATER).haz(2100, 885, 200, 155, HAZ_WATER),
+            new Arena("Hyperion Spire", 0xFF0B1026, 0xFF1E3A5F, 0xFF182844, 0xFFFFD166, 0xFF2C4870,
+                    2200, 1040, 836, 1364, 810)
+                    .add(180, 840, 1840, 200, 2)
+                    .add(300, 705, 340, 20, 2).add(930, 705, 340, 20, 2)
+                    .add(1560, 705, 340, 20, 2).add(980, 570, 240, 20, 3)
+                    .pylon(1100, 570, 0xFFFFD166)
+                    .pylon(470, 705, 0xFF38BDF8).pylon(1730, 705, 0xFF38BDF8)
+                    .pad(740, 840, 70).pad(1460, 840, 70)
+                    .haz(0, 885, 180, 155, HAZ_SPIKES).haz(2020, 885, 180, 155, HAZ_SPIKES),
+            new Arena("Alchemist Vault", 0xFF091B15, 0xFF1E4632, 0xFF162D24, 0xFF4ADE80, 0xFF27523E,
+                    2300, 1040, 874, 1426, 810)
+                    .add(180, 840, 1940, 200, 0)
+                    .add(320, 705, 360, 20, 0).add(970, 705, 360, 20, 0)
+                    .add(1620, 705, 360, 20, 0).add(1020, 570, 260, 20, 3)
+                    .pylon(500, 705, 0xFF4ADE80).pylon(1800, 705, 0xFF4ADE80)
+                    .bumper(820, 555, 28f, 640f, 0xFF4ADE80)
+                    .bumper(1480, 555, 28f, 640f, 0xFFA855F7)
+                    .haz(0, 885, 180, 155, HAZ_WATER).haz(2120, 885, 180, 155, HAZ_WATER)
+                    .barrel(1150, 705),
+            new Arena("Thunder Sanctum", 0xFF14112B, 0xFF3A2B68, 0xFF211C42, 0xFFFBBF24, 0xFF3D3470,
+                    2200, 1040, 836, 1364, 810)
+                    .add(180, 840, 1840, 200, 1)
+                    .add(300, 705, 340, 20, 1).add(930, 705, 340, 20, 1)
+                    .add(1560, 705, 340, 20, 1).add(980, 570, 240, 20, 3)
+                    .wind(680, 560, 150, 275, 0f, -1560f)
+                    .wind(1370, 560, 150, 275, 0f, -1560f)
+                    .pylon(1100, 570, 0xFFFBBF24)
+                    .portal(225, 645, 1975, 645, 0xFFFBBF24)
+                    .haz(0, 885, 180, 155, HAZ_SPIKES).haz(2020, 885, 180, 155, HAZ_SPIKES),
+            new Arena("Omega Reactor", 0xFF070B18, 0xFF1A1438, 0xFF15192E, 0xFF00F5D4, 0xFF2C2654,
+                    2400, 1060, 912, 1488, 830)
+                    .add(180, 860, 2040, 200, 2)
+                    .add(340, 725, 360, 20, 2)
+                    .addMoving(1020, 725, 360, 20, 2, 42f, 0f, 1.35f, 0f)
+                    .add(1700, 725, 360, 20, 2)
+                    .add(1080, 590, 240, 20, 3)
+                    .belt(220, 860, 260, -165f).belt(1920, 860, 260, 165f)
+                    .portal(255, 685, 2145, 685, 0xFF38BDF8)
+                    .bumper(860, 565, 28f, 650f, 0xFFFF2E93)
+                    .bumper(1540, 565, 28f, 650f, 0xFFFFD166)
+                    .pylon(520, 725, 0xFF00F5D4).pylon(1880, 725, 0xFF00F5D4)
+                    .pylon(1200, 590, 0xFFFFD166)
+                    .haz(0, 900, 180, 160, HAZ_LAVA).haz(2220, 900, 160, 160, HAZ_LAVA)
         };
     }
 

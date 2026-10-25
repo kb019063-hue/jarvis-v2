@@ -192,7 +192,7 @@ public final class Game {
     };
 
     private static final String[] EDITOR_TOOL_NAMES = {
-            "LEDGE", "BLOCK", "PAD", "BARREL", "LAVA", "SPIKES", "ERASE", "BUMPER", "PORTAL"
+            "LEDGE", "BLOCK", "PAD", "BARREL", "LAVA", "SPIKES", "ERASE", "BUMPER", "PORTAL", "PYLON"
     };
 
     static final int MOD_STANDARD = 0;
@@ -252,6 +252,7 @@ public final class Game {
             Weapons.KUNAI,          // 260
             Weapons.SPEAR,          // 320
             Weapons.GAUNTLETS,      // 380
+            Weapons.TONFA,          // 400
             Weapons.HOVER_BOOTS,    // 420
             Weapons.NUNCHUCKS,      // 440
             Weapons.BOW,            // 460
@@ -262,6 +263,7 @@ public final class Game {
             Weapons.PICKAXE,        // 560
             Weapons.SHURIKEN,       // 580
             Weapons.BLINK_DAGGER,   // 620
+            Weapons.POTION,         // 640
             Weapons.FLAIL,          // 660
             Weapons.PAINT_BRUSH,    // 680
             Weapons.HAMMER,         // 700
@@ -269,6 +271,7 @@ public final class Game {
             Weapons.CROSSBOW,       // 740
             Weapons.WAND,           // 760
             Weapons.UMBRELLA,       // 780
+            Weapons.BELL,           // 800
             Weapons.CHAIN_HOOK,     // 820
             Weapons.CHAINSAW,       // 840
             Weapons.BATTLE_GUITAR,  // 860
@@ -280,11 +283,14 @@ public final class Game {
             Weapons.TRIDENT,        // 1080
             Weapons.PISTOL,         // 1100
             Weapons.SNIPER,         // 1160
+            Weapons.ROCKET,         // 1220
             Weapons.LASER_GUN,      // 1280
             Weapons.GRIMOIRE,       // 1320
             Weapons.SCYTHE,         // 1350
+            Weapons.WHIP,           // 1380
             Weapons.PORTAL_GUN,     // 1420
             Weapons.SCEPTER,        // 1460
+            Weapons.METEOR_STAFF,   // 1470
             Weapons.TITAN_GAUNTLET, // 1480
             Weapons.TWINBLADE,      // 1490
             Weapons.ENERGY_BLADE    // 1500
@@ -667,25 +673,25 @@ public final class Game {
             // Sample it before interpreting the release direction.
             stickA.move(id, x, y);
             if (screen == S_PLAY && !paused && phase == PH_FIGHT) {
-                useAbility(fighters[0], stickA.dx, stickA.dy);
+                triggerHumanAbility(fighters[0], stickA);
             }
         }
         if ((isLocal() || (mode == M_PARTY && partyHumans >= 2)) && stickB.pointer == id) {
             stickB.move(id, x, y);
             if (screen == S_PLAY && !paused && phase == PH_FIGHT) {
-                useAbility(fighters[1], stickB.dx, stickB.dy);
+                triggerHumanAbility(fighters[1], stickB);
             }
         }
         if (mode == M_PARTY && partyHumans >= 3 && activeFighterCount >= 3 && stickC.pointer == id) {
             stickC.move(id, x, y);
             if (screen == S_PLAY && !paused && phase == PH_FIGHT) {
-                useAbility(fighters[2], stickC.dx, stickC.dy);
+                triggerHumanAbility(fighters[2], stickC);
             }
         }
         if (mode == M_PARTY && partyHumans >= 4 && activeFighterCount >= 4 && stickD.pointer == id) {
             stickD.move(id, x, y);
             if (screen == S_PLAY && !paused && phase == PH_FIGHT) {
-                useAbility(fighters[3], stickD.dx, stickD.dy);
+                triggerHumanAbility(fighters[3], stickD);
             }
         }
         stickA.release(id);
@@ -703,6 +709,9 @@ public final class Game {
         stickB.release();
         stickC.release();
         stickD.release();
+        for (int i = 0; i < activeFighterCount; i++) {
+            fighters[i].queuedSkillT = 0f;
+        }
     }
 
     private boolean handleMenuTap(float x, float y) {
@@ -871,16 +880,16 @@ public final class Game {
                 p2WeaponsOpen = !p2WeaponsOpen;
                 break;
             case A_P1_SCROLL_UP:
-                p1WeaponScroll = Math.max(0f, p1WeaponScroll - 285f);
+                p1WeaponScroll = Math.max(0f, p1WeaponScroll - 300f);
                 break;
             case A_P1_SCROLL_DOWN:
-                p1WeaponScroll = Math.min(p1MaxScroll, p1WeaponScroll + 285f);
+                p1WeaponScroll = Math.min(p1MaxScroll, p1WeaponScroll + 300f);
                 break;
             case A_P2_SCROLL_UP:
-                p2WeaponScroll = Math.max(0f, p2WeaponScroll - 285f);
+                p2WeaponScroll = Math.max(0f, p2WeaponScroll - 300f);
                 break;
             case A_P2_SCROLL_DOWN:
-                p2WeaponScroll = Math.min(p2MaxScroll, p2WeaponScroll + 285f);
+                p2WeaponScroll = Math.min(p2MaxScroll, p2WeaponScroll + 300f);
                 break;
             case A_MODIFIER_NEXT:
                 battleModifier = (battleModifier + 1) % MODIFIER_COUNT;
@@ -1873,9 +1882,19 @@ public final class Game {
             f.ledgeClimbed = false;
             float preVy = f.vy;
             f.update(dt, arena, profile.gravity, profile.energyShield);
+            if (f.queuedSkillT > 0f) {
+                f.queuedSkillT = Math.max(0f, f.queuedSkillT - dt);
+                if (f.dead || f.down) {
+                    f.queuedSkillT = 0f;
+                } else if (f.abilityT <= 0f && f.hurtT <= 0f && f.mantleT <= 0f) {
+                    useAbility(f, f.queuedSkillDx, f.queuedSkillDy);
+                    f.queuedSkillT = 0f;
+                }
+            }
             updateJumpPads(f, wasGround);
             updateStagePortals(f);
             updateStageBumpers(f);
+            updateSkillPylons(f, dt);
             fireIfNeeded(f);
             if (f.ledgeClimbed) {
                 fx.dust(f.x + f.facing * 12f, f.y + 4f, surfaceDustColor(f.groundStyle), 5, 28f);
@@ -2145,8 +2164,55 @@ public final class Game {
 
         // Directional movement is also the basic weapon action. Releasing the
         // same stick fires the separate charged skill in pointerUp().
+        boolean pureGuardDown = jy > 0.50f && Math.abs(jx) < 0.34f;
+        if (shield || pureGuardDown) {
+            s.shieldHoldT += dt;
+        } else if (mag > 0.36f) {
+            s.shieldHoldT = 0f;
+        }
+        if (mag >= 0.40f && !pureGuardDown) {
+            s.intentDx = jx;
+            s.intentDy = jy;
+            s.intentAge = 0f;
+        } else {
+            s.intentAge += dt;
+        }
         boolean attack = mag > 0.32f && !shield && s.downSlashT <= 0f;
         f.input(mx, ax, ay, jump, attack, shield);
+    }
+
+    /**
+     * Human joystick release handler:
+     * 1) Protects straight-down shield/crouch releases from wasting Special Skills into the floor,
+     *    while allowing sideways/upward flicks out of guard to trigger a Guard-Counter Skill.
+     * 2) Stabilizes capacitive thumb-peel inward roll during the final <=90 ms of lift-off.
+     * 3) Buffers human skill releases for 0.22 s across brief hitstun, ledge mantles, or >=94% charge.
+     */
+    private void triggerHumanAbility(Fighter f, Stick s) {
+        float rx = s.dx;
+        float ry = s.dy;
+        float mag = (float) Math.sqrt(rx * rx + ry * ry);
+        if (s.shieldHoldT >= 0.12f && ry > 0.48f && Math.abs(rx) < 0.36f) {
+            return;
+        }
+        if (mag < 0.35f && s.intentAge <= 0.09f) {
+            rx = s.intentDx;
+            ry = s.intentDy;
+            mag = (float) Math.sqrt(rx * rx + ry * ry);
+        }
+        if (mag < 0.35f) {
+            return;
+        }
+        if (useAbility(f, rx, ry)) {
+            f.queuedSkillT = 0f;
+            return;
+        }
+        if (!f.dead && !f.down && f.spawnT <= 0f && f.hurtT <= 0f
+                && (f.mantleT > 0f || (f.abilityT > 0f && f.abilityT <= 0.20f))) {
+            f.queuedSkillDx = rx / mag;
+            f.queuedSkillDy = ry / mag;
+            f.queuedSkillT = 0.22f;
+        }
     }
 
     /** Spawn a projectile at the start of a ranged/throw swing. */
@@ -2178,6 +2244,11 @@ public final class Game {
     /** Creates one visible projectile without consuming basic-attack ammo. */
     private void spawnShot(Fighter f, int weapon, float dirX, float dirY,
                            float damageScale, float speedScale) {
+        spawnShot(f, weapon, dirX, dirY, damageScale, speedScale, false);
+    }
+
+    private void spawnShot(Fighter f, int weapon, float dirX, float dirY,
+                           float damageScale, float speedScale, boolean isSkill) {
         float len = (float) Math.sqrt(dirX * dirX + dirY * dirY);
         if (len < 0.2f) {
             dirX = f.facing;
@@ -2195,14 +2266,21 @@ public final class Game {
         if (weapon == Weapons.BOW || weapon == Weapons.KUNAI) {
             // Subtle sight-loft compensates for gravitational drop at mid range.
             vy -= 36f * Math.abs(dirX);
+        } else if (weapon == Weapons.POTION) {
+            vy -= 92f * Math.abs(dirX);
         }
         Projectile p = new Projectile(weapon, f.id, ox, oy, vx, vy);
         p.damage = d.damage * damageScale;
+        p.skillShot = isSkill;
         if (weapon == Weapons.GRIMOIRE) {
             p.elemKind = f.grimoireCycle % 3;
             p.color = p.elemKind == 0 ? 0xFFFF6B35
                     : (p.elemKind == 1 ? 0xFF38BDF8 : 0xFFFACC15);
             f.grimoireCycle = (f.grimoireCycle + 1) % 3;
+        } else if (weapon == Weapons.POTION) {
+            p.elemKind = f.potionCycle & 1;
+            p.color = p.elemKind == 0 ? 0xFF4ADE80 : 0xFF38BDF8;
+            f.potionCycle = (f.potionCycle + 1) & 1;
         }
         shots.add(p);
         if (weapon == Weapons.PISTOL || weapon == Weapons.CROSSBOW) {
@@ -2212,6 +2290,10 @@ public final class Game {
             fx.dust(ox + dirX * 6f, oy + dirY * 6f, 0x88CFD6E6, 3, 28f);
             f.vx -= dirX * 34f;
             f.wobX -= dirX * 1.3f;
+        } else if (weapon == Weapons.ROCKET) {
+            fx.ring(ox + dirX * 4f, oy + dirY * 4f, 0xFFFFB703, 12f, 0.16f);
+            fx.dust(ox - dirX * 18f, oy - dirY * 8f, 0x99CBD5E1, 5, 42f);
+            f.vx -= dirX * 52f;
         } else {
             fx.sparks(ox, oy, d.color, 8, 150f);
         }
@@ -2222,7 +2304,7 @@ public final class Game {
      * Supreme Duelist. Every weapon has a real, distinct skill and a cooldown.
      */
     private boolean useAbility(Fighter f, float dirX, float dirY) {
-        if (f.dead || f.down || f.hurtT > 0f || f.spawnT > 0f || f.abilityT > 0f) {
+        if (f.dead || f.down || f.hurtT > 0f || f.mantleT > 0f || f.spawnT > 0f || f.abilityT > 0f) {
             return false;
         }
         float len = (float) Math.sqrt(dirX * dirX + dirY * dirY);
@@ -2238,12 +2320,15 @@ public final class Game {
         if (isFootball()) {
             if (!football.powerKick(f, dirX, dirY)) return false;
             f.abilityT = 2.4f;
+            f.skillFlashT = 0.28f;
             sfx(SoundFx.HIT);
             fx.ring(football.x, football.y, 0xFFFFD166, 32f, 0.3f);
             return true;
         }
         int w = f.weapon;
         f.abilityT = abilityCooldown(w);
+        f.skillFlashT = 0.30f;
+        f.skillArmorT = Math.max(f.skillArmorT, 0.14f);
         float angle = f.weaponAngle;
 
         switch (w) {
@@ -2256,8 +2341,9 @@ public final class Game {
             case 2: // Spear: long lunge
                 abilityDash(f, dirX, dirY, 940f, 1.35f);
                 break;
-            case 3: // Dual sabers: spinning all-around strike
-                abilityShockwave(f, 16f, 430f, 135f);
+            case 3: // Dual sabers: cyclone lunge + spinning all-around strike
+                abilityDash(f, dirX, dirY, 520f, 1.32f);
+                abilityShockwave(f, 16f, 430f, 138f);
                 break;
             case 4: // Kunai: three-blade fan
                 spreadShots(f, w, angle, 3, 0.17f, 0.80f, 1.08f);
@@ -2282,7 +2368,7 @@ public final class Game {
                 break;
             case 11: // Energy blade: dash plus a plasma wave
                 abilityDash(f, dirX, dirY, 880f, 1.35f);
-                spawnShot(f, w, dirX, dirY, 0.65f, 1.20f);
+                spawnShot(f, w, dirX, dirY, 0.65f, 1.20f, true);
                 break;
             case Weapons.KATANA: // Katana: Iai flash-cut dash with brief phase step
                 f.iframes = Math.max(f.iframes, 0.14f);
@@ -2330,7 +2416,7 @@ public final class Game {
                 break;
             }
             case Weapons.CHAIN_HOOK: // Chain Hook: high-velocity harpoon yank
-                spawnShot(f, w, dirX, dirY, 1.22f, 1.24f);
+                spawnShot(f, w, dirX, dirY, 1.22f, 1.24f, true);
                 break;
             case Weapons.ICE_STAFF: { // Ice Staff: glacier nova + triple frost shards
                 for (int fi = 0; fi < activeFighterCount; fi++) {
@@ -2565,8 +2651,91 @@ public final class Game {
                 abilityShockwave(f, 16f, 470f, 142f);
                 fx.sparks(f.x, f.y - 6f, 0xFFFF2E93, 18, 290f);
                 break;
+            case Weapons.TONFA: { // Cyber Tonfa: Aegis Counter Blitz (reflects nearby shots + dash)
+                f.iframes = Math.max(f.iframes, 0.18f);
+                for (int si = 0; si < shots.size(); si++) {
+                    Projectile sp = shots.get(si);
+                    if (sp.owner != f.id && Math.hypot(sp.x - f.x, sp.y - f.y) < 135f) {
+                        sp.owner = f.id;
+                        sp.vx = -sp.vx * 1.15f;
+                        sp.vy = -sp.vy * 1.15f;
+                        sp.deflected = true;
+                    }
+                }
+                abilityDash(f, dirX, dirY, 760f, 1.45f);
+                abilityShockwave(f, 15f, 440f, 128f);
+                fx.ring(f.x, f.y - 6f, 0xFF38BDF8, 32f, 0.28f);
+                break;
+            }
+            case Weapons.POTION: { // Alchemist Flask: Vitality Elixir (+6 HP + cleanse) & 3-flask arc
+                float heal = Math.min(f.maxHealth - f.health, 6f);
+                if (heal > 0.2f) {
+                    f.health += heal;
+                    fx.floatText(f.x, f.y - 64f, "+" + Math.max(1, Math.round(heal)) + " HP", 0xFF4ADE80);
+                }
+                f.burnT = 0f;
+                f.chillT = 0f;
+                spreadShots(f, w, angle, 3, 0.19f, 0.78f, 1.04f);
+                break;
+            }
+            case Weapons.BELL: { // Thunder Bell: Resonance Temple Gong shockwave + projectile reflect
+                f.swingBoost = 1.32f;
+                f.startAttack();
+                abilityShockwave(f, 19f, 610f, 168f);
+                for (int si = 0; si < shots.size(); si++) {
+                    Projectile sp = shots.get(si);
+                    if (sp.owner != f.id && Math.hypot(sp.x - f.x, sp.y - f.y) < 165f) {
+                        sp.owner = f.id;
+                        sp.vx = -sp.vx * 1.12f;
+                        sp.vy = -sp.vy * 1.12f;
+                        sp.deflected = true;
+                    }
+                }
+                fx.ring(f.x, f.y - 6f, 0xFFFDE68A, 58f, 0.42f);
+                break;
+            }
+            case Weapons.ROCKET: // Rocket Launcher: 2-warhead barrage + tactical Rocket-Jump vault
+                spreadShots(f, w, angle, 2, 0.11f, 0.80f, 1.06f);
+                f.vx = -dirX * 350f;
+                f.vy = Math.min(f.vy, -360f);
+                f.onGround = false;
+                f.impulseT = Math.max(f.impulseT, 0.22f);
+                break;
+            case Weapons.WHIP: { // Plasma Whip: Lasso Crack Snare (reels rivals in + supersonic crack)
+                for (int fi = 0; fi < activeFighterCount; fi++) {
+                    Fighter foe = fighters[fi];
+                    if (foe == f || foe.team == f.team || foe.dead) continue;
+                    float dx = (f.x + dirX * 56f) - foe.x;
+                    float dy = (f.y - 6f) - foe.y;
+                    float d = (float) Math.hypot(dx, dy) + 0.01f;
+                    if (d < 195f) {
+                        foe.vx += (dx / d) * 390f;
+                        foe.vy = Math.min(foe.vy, -155f);
+                        foe.impulseT = Math.max(foe.impulseT, 0.22f);
+                    }
+                }
+                f.swingBoost = 1.38f;
+                f.startAttack();
+                abilityShockwave(f, 15f, 380f, 165f);
+                break;
+            }
+            case Weapons.METEOR_STAFF: // Astral Staff: 3-meteor Starfall Barrage + solar flare pulse
+                spreadShots(f, w, angle, 3, 0.16f, 0.80f, 1.08f);
+                abilityShockwave(f, 12f, 390f, 132f);
+                fx.ring(f.x, f.y - 6f, 0xFFFB923C, 42f, 0.34f);
+                break;
             default:
                 return false;
+        }
+        if (Weapons.DEFS[w].type != Weapons.MELEE || !f.attacking) {
+            f.skillCastT = 0.24f;
+        }
+        if (Weapons.DEFS[w].type != Weapons.MELEE) {
+            if (f.reloadT > 0f) {
+                f.reloadT *= 0.45f;
+            } else if (f.ammo >= 0 && f.ammo < Weapons.DEFS[w].ammo) {
+                f.ammo++;
+            }
         }
         fx.ring(f.x, f.y - 6f, Weapons.color(w), 34f, 0.35f);
         sfx(SoundFx.THROW);
@@ -2575,6 +2744,7 @@ public final class Game {
     }
 
     private void abilityDash(Fighter f, float dx, float dy, float speed, float boost) {
+        boolean groundHoriz = f.onGround && dy >= -0.22f;
         f.vx = dx * speed;
         f.vy = dy < -0.1f ? Math.min(f.vy, dy * speed) : dy * speed;
         if (f.onGround && dy >= -0.2f) {
@@ -2583,6 +2753,8 @@ public final class Game {
         f.onGround = false;
         f.swingBoost = boost;
         f.startAttack();
+        f.skillDashT = Math.max(0.24f, f.attackDur * 0.90f);
+        f.skillGroundSafe = groundHoriz && mode != M_KOOUT;
     }
 
     private void spreadShots(Fighter f, int weapon, float angle, int count,
@@ -2590,7 +2762,7 @@ public final class Game {
         for (int i = 0; i < count; i++) {
             float a = angle + (i - (count - 1) * 0.5f) * spread;
             spawnShot(f, weapon, (float) Math.cos(a), (float) Math.sin(a),
-                    damageScale, speedScale);
+                    damageScale, speedScale, true);
         }
     }
 
@@ -2700,6 +2872,12 @@ public final class Game {
             case Weapons.SCROLL: return 3.9f;
             case Weapons.GRIMOIRE: return 3.8f;
             case Weapons.TWINBLADE: return 3.6f;
+            case Weapons.TONFA: return 3.1f;
+            case Weapons.POTION: return 3.7f;
+            case Weapons.BELL: return 3.9f;
+            case Weapons.ROCKET: return 4.4f;
+            case Weapons.WHIP: return 3.5f;
+            case Weapons.METEOR_STAFF: return 3.8f;
             default: return 3.5f;
         }
     }
@@ -2717,20 +2895,23 @@ public final class Game {
         switch (weapon) {
             case Weapons.HAMMER: return 1.45f;
             case Weapons.SCYTHE:
-            case Weapons.FLAIL: return 1.35f;
+            case Weapons.FLAIL:
+            case Weapons.BELL: return 1.35f;
             case Weapons.PICKAXE: return 1.30f;
             case Weapons.CHAINSAW: return 1.28f;
             case Weapons.BATTLE_GUITAR: return 1.25f;
             case Weapons.TRIDENT: return 1.20f;
             case Weapons.SPEAR: return 1.15f;
             case Weapons.WRENCH:
-            case Weapons.TWINBLADE: return 1.14f;
+            case Weapons.TWINBLADE:
+            case Weapons.WHIP: return 1.14f;
             case Weapons.PAINT_BRUSH: return 1.08f;
             case Weapons.ENERGY_BLADE: return 1.10f;
             case Weapons.KATANA:
             case Weapons.UMBRELLA: return 0.95f;
             case Weapons.DUAL_SABERS:
-            case Weapons.NUNCHUCKS: return 0.85f;
+            case Weapons.NUNCHUCKS:
+            case Weapons.TONFA: return 0.85f;
             case Weapons.BLINK_DAGGER: return 0.80f;
             default: return 1.0f;
         }
@@ -2768,13 +2949,24 @@ public final class Game {
         b.whipHitCd = Math.max(b.whipHitCd, 0.25f);
         float massA = weaponMass(a.weapon);
         float massB = weaponMass(b.weapon);
+        float clashPush = (a.swingBoost > 0f || b.swingBoost > 0f) ? 320f : 220f;
         float dir = b.x >= a.x ? 1f : -1f;
-        a.vx = -dir * (220f * (massB / massA));
-        b.vx = dir * (220f * (massA / massB));
+        a.vx = -dir * (clashPush * (massB / massA));
+        b.vx = dir * (clashPush * (massA / massB));
+        a.skillDashT = 0f;
+        b.skillDashT = 0f;
+        a.skillGroundSafe = false;
+        b.skillGroundSafe = false;
         a.impulseT = Math.max(a.impulseT, 0.18f);
         b.impulseT = Math.max(b.impulseT, 0.18f);
         a.wobX -= dir * 2.2f;
         b.wobX += dir * 2.2f;
+        if (a.abilityT > 0f) {
+            a.abilityT = Math.max(0f, a.abilityT - 0.45f);
+        }
+        if (b.abilityT > 0f) {
+            b.abilityT = Math.max(0f, b.abilityT - 0.45f);
+        }
         float mx = (a.tipX() + b.tipX()) * 0.5f;
         float my = (a.tipY() + b.tipY()) * 0.5f;
         sfx(SoundFx.SHIELD);
@@ -2826,19 +3018,25 @@ public final class Game {
         float tx = a.tipX();
         float ty = a.tipY();
         float contact = sweptWeaponContactDistance(a, b, hx, hy, tx, ty);
-        if (a.weapon == Weapons.DUAL_SABERS) {
+        if (a.weapon == Weapons.DUAL_SABERS || a.weapon == Weapons.TONFA) {
             contact = Math.min(contact, weaponContactDistance(
                     b, a.offHandX(), a.offHandY(), a.offTipX(), a.offTipY()));
         } else if (a.hasRearBlade()) {
             contact = Math.min(contact, weaponContactDistance(
                     b, hx, hy, a.rearTipX(), a.rearTipY()));
         }
-        if (contact > 23f) {
+        float hitRadius = (normalSwing && a.skillDashT > 0f) ? 28f : 23f;
+        if (contact > hitRadius) {
             return;
         }
 
         if (normalSwing) {
             a.hitThisSwing = true;
+            if (a.skillDashT > 0f) {
+                a.vx *= 0.28f;
+                a.skillDashT = 0f;
+                a.skillGroundSafe = false;
+            }
         } else {
             a.whipHitCd = 0.28f;
             a.whipSlashT = 0f;
@@ -2861,6 +3059,9 @@ public final class Game {
                 - 90f - d.knock * 0.12f;
         b.facing = a.x >= b.x ? 1 : -1;
         float dealt = b.damage(damage, kx, ky, false, poiseScale);
+        if (a.weapon == Weapons.TRIDENT && normalSwing && a.swingBoost > 0f && !shielded && dealt > 0f) {
+            b.chillT = Math.max(b.chillT, 1.45f);
+        }
         recordCombatHit(a, b, dealt, shielded);
         if (mode == M_CROWN && !shielded && dealt >= 9f && crownCarrier == b.id) {
             dropCrown(b, kx >= 0f ? 1f : -1f);
@@ -2889,6 +3090,9 @@ public final class Game {
             shake = Math.max(shake, zone == 2 ? 7.5f : 6f);
             hitStop = zone == 2 ? 0.055f : 0.045f;
             host.vibrate(12);
+            if (zone == 2 && a.abilityT > 0f) {
+                a.abilityT = Math.max(0f, a.abilityT - 0.35f);
+            }
             String hitLabel = (zone == 2 ? "HEADSHOT -" : "-") + Math.max(1, Math.round(dealt));
             fx.floatText(ix, iy - 34f, hitLabel, zone == 2 ? 0xFFFFE38A : 0xFFFF8FA0);
             if (a.weapon == Weapons.SCYTHE && !a.dead) {
@@ -3120,8 +3324,11 @@ public final class Game {
             shake = Math.max(shake, 4.5f);
             hitStop = Math.max(hitStop, 0.025f);
             host.vibrate(10);
+            if (foe.abilityT > 0f) {
+                foe.abilityT = Math.max(0f, foe.abilityT - 0.65f);
+            }
 
-            if (p.special == 1) {
+            if (p.special == 1 || p.special == 19) {
                 p.owner = foe.id;
                 p.vx = rdx * 620f;
                 p.vy = Math.min(-220f, rdy * 420f - 180f);
@@ -3132,6 +3339,8 @@ public final class Game {
                     || foe.weapon == Weapons.UMBRELLA
                     || foe.weapon == Weapons.NUNCHUCKS
                     || foe.weapon == Weapons.DUAL_SABERS
+                    || foe.weapon == Weapons.TONFA
+                    || foe.weapon == Weapons.WHIP
                     || foe.weapon == Weapons.TWINBLADE
                     || foe.weapon == Weapons.ENERGY_BLADE) {
                 float spd = Math.max(560f,
@@ -3242,9 +3451,10 @@ public final class Game {
                 float dx = seekTarget.x - p.x;
                 float dy = seekTarget.y - 6f - p.y;
                 float len = (float) Math.sqrt(dx * dx + dy * dy) + 0.001f;
-                float sp = 560f;
-                p.vx += (dx / len) * 900f * dt;
-                p.vy += (dy / len) * 900f * dt;
+                float sp = p.skillShot ? 660f : 560f;
+                float steer = p.skillShot ? 1350f : 900f;
+                p.vx += (dx / len) * steer * dt;
+                p.vy += (dy / len) * steer * dt;
                 float cur = (float) Math.sqrt(p.vx * p.vx + p.vy * p.vy);
                 p.vx = p.vx / cur * sp;
                 p.vy = p.vy / cur * sp;
@@ -3395,6 +3605,10 @@ public final class Game {
                     || p.y > arena.bounds.bottom + 300) {
                 if (p.special == 1) {
                     explode(p);
+                } else if (p.special == 19) {
+                    detonateRocket(p);
+                } else if (p.special == 18) {
+                    shatterPotion(p, false);
                 } else if (p.special == 9) {
                     implodeSingularity(p);
                 } else {
@@ -3415,6 +3629,10 @@ public final class Game {
                         p.y = p.prevY + (p.y - p.prevY) * bt;
                         if (p.special == 1) {
                             explode(p);
+                            p.dead = true;
+                        } else if (p.special == 19) {
+                            detonateRocket(p);
+                            detonateBarrel(br, p.owner);
                             p.dead = true;
                         } else {
                             br.hp -= p.damage;
@@ -3454,6 +3672,8 @@ public final class Game {
                     }
                     if (p.special == 1) {
                         explode(p);
+                    } else if (p.special == 19) {
+                        detonateRocket(p);
                     } else {
                         float n = 1f;
                         if (p.special == 3 || p.special == 10) {
@@ -3468,8 +3688,9 @@ public final class Game {
                         float poiseScale = zone == 1 ? 1.30f : 1f;
                         foe.facing = p.vx >= 0 ? -1 : 1;
                         boolean isHook = (p.special == 4) || (p.special == 10 && p.returning);
+                        float hookYank = p.special == 4 ? (p.skillShot ? 680f : 560f) : 310f;
                         float knockX = isHook
-                                ? ((self.x >= foe.x ? 1f : -1f) * (p.special == 4 ? 560f : 310f))
+                                ? ((self.x >= foe.x ? 1f : -1f) * hookYank)
                                 : ((p.vx > 0 ? 1 : -1) * p.knock);
                         float knockY = isHook
                                 ? Math.max(-360f, Math.min(-150f, (self.y - foe.y) * 1.4f - 140f))
@@ -3495,10 +3716,16 @@ public final class Game {
                             }
                         } else if (dealt > 0f) {
                             sfx(SoundFx.HIT);
+                            if (zone == 2 && self.abilityT > 0f) {
+                                self.abilityT = Math.max(0f, self.abilityT - 0.35f);
+                            }
                             fx.sparks(p.x, p.y, zone == 2 ? 0xFFFFF29E : p.color,
                                     zone == 2 ? 18 : 12, 260f);
                             if (isHook) {
                                 foe.impulseT = Math.max(foe.impulseT, 0.28f);
+                                if (p.special == 4 && p.skillShot) {
+                                    foe.stun(0.20f);
+                                }
                                 fx.floatText(foe.x, foe.y - 48f, "HOOKED!", 0xFF7AE582);
                             } else if (p.special == 5) {
                                 foe.chillT = Math.max(foe.chillT, 2.2f);
@@ -3545,6 +3772,20 @@ public final class Game {
                                     fx.ring(foe.x, foe.y - 6f, 0xFFFACC15, 24f, 0.26f);
                                     fx.floatText(foe.x, foe.y - 48f, "VOLT!", 0xFFFACC15);
                                 }
+                            } else if (p.special == 18) {
+                                shatterPotion(p, true);
+                                if (p.elemKind == 0) {
+                                    foe.burnT = Math.max(foe.burnT, 2.1f);
+                                    fx.floatText(foe.x, foe.y - 48f, "ACID BURN!", 0xFF4ADE80);
+                                } else {
+                                    foe.chillT = Math.max(foe.chillT, 1.9f);
+                                    fx.floatText(foe.x, foe.y - 48f, "CRYO BREW!", 0xFF38BDF8);
+                                }
+                            } else if (p.special == 20) {
+                                foe.burnT = Math.max(foe.burnT, 2.0f);
+                                fx.ring(p.x, p.y, 0xFFFB923C, 32f, 0.30f);
+                                fx.sparks(p.x, p.y, 0xFFFACC15, 14, 240f);
+                                fx.floatText(foe.x, foe.y - 48f, "STARFIRE!", 0xFFFB923C);
                             }
                             String hitLabel = (zone == 2 ? "HEADSHOT -" : "-")
                                     + Math.max(1, Math.round(dealt));
@@ -3588,6 +3829,72 @@ public final class Game {
                 f.vy = Math.min(f.vy, -140f - 120f * t);
                 f.impulseT = Math.max(f.impulseT, 0.24f);
                 fx.floatText(f.x, f.y - 52f, "VORTEX!", 0xFF48CAE4);
+            }
+        }
+    }
+
+    private void shatterPotion(Projectile p, boolean directHit) {
+        int col = p.elemKind == 0 ? 0xFF4ADE80 : 0xFF38BDF8;
+        fx.ring(p.x, p.y, col, 32f, 0.32f);
+        fx.sparks(p.x, p.y, col, 16, 230f);
+        fx.sparks(p.x, p.y, 0xFFF8FAFC, 6, 150f);
+        sfx(SoundFx.SHIELD);
+        Fighter owner = fighters[Math.max(0, Math.min(3, p.owner))];
+        for (int i = 0; i < activeFighterCount; i++) {
+            Fighter f = fighters[i];
+            if (f.dead || f == owner || f.team == owner.team) continue;
+            float d = (float) Math.hypot(f.x - p.x, (f.y - 6f) - p.y);
+            if (d < 74f) {
+                boolean shielded = f.shieldOn && f.shield > 0f;
+                if (!directHit && f.iframes <= 0f) {
+                    float dealt = f.damage(8f * (1f - d / 90f), (f.x >= p.x ? 1f : -1f) * 190f, -130f, false);
+                    recordCombatHit(owner, f, dealt, shielded);
+                }
+                if (!shielded) {
+                    if (p.elemKind == 0) {
+                        f.burnT = Math.max(f.burnT, 2.0f);
+                    } else {
+                        f.chillT = Math.max(f.chillT, 1.8f);
+                    }
+                }
+            }
+        }
+    }
+
+    private void detonateRocket(Projectile p) {
+        sfx(SoundFx.KO);
+        fx.ring(p.x, p.y, 0xFFFB7185, 30f, 0.38f);
+        fx.ring(p.x, p.y, 0xFFFFB703, 52f, 0.48f);
+        fx.sparks(p.x, p.y, 0xFFFFEA70, 26, 420f);
+        fx.dust(p.x, p.y, 0xAA94A3B8, 8, 95f);
+        shake = Math.max(shake, 11f);
+        host.vibrate(24);
+        Fighter owner = fighters[Math.max(0, Math.min(3, p.owner))];
+        for (int i = 0; i < activeFighterCount; i++) {
+            Fighter f = fighters[i];
+            if (f.dead || f.iframes > 0f || f == owner || f.team == owner.team) {
+                continue;
+            }
+            float dx = f.x - p.x;
+            float dy = (f.y - 6f) - p.y;
+            float d = (float) Math.sqrt(dx * dx + dy * dy);
+            if (d < 106f) {
+                float t = 1f - d / 106f;
+                boolean shielded = f.shieldOn && f.shield > 0f;
+                float dealt = f.damage(p.damage * (0.45f + 0.55f * t),
+                        (dx >= 0f ? 1f : -1f) * (540f * t + 140f),
+                        -280f * t - 80f, false);
+                recordCombatHit(owner, f, dealt, shielded);
+                if (mode == M_CROWN && !shielded && dealt >= 9f && crownCarrier == f.id) {
+                    dropCrown(f, dx >= 0f ? 1f : -1f);
+                } else if (mode == M_BOMBTAG && !shielded && dealt > 0f
+                        && bombTagPassCd <= 0f && bombTagCarrier == owner.id && f.id < 2) {
+                    passBombTag(f.id);
+                }
+                if (dealt > 0f) {
+                    fx.floatText(f.x, f.y - 54f, "-" + Math.max(1, Math.round(dealt)),
+                            shielded ? 0xFF8FF0FF : 0xFFFF8FA0);
+                }
             }
         }
     }
@@ -3643,6 +3950,9 @@ public final class Game {
         }
         for (int i = 0; i < padPulse.length; i++) {
             padPulse[i] = 0f;
+        }
+        for (int i = 0, n = arena.pylons.size(); i < n; i++) {
+            arena.pylons.get(i).cooldown = 0f;
         }
         if (isFootball() || spawnTimer > 1e6f) {
             return;
@@ -3715,6 +4025,32 @@ public final class Game {
                 fx.sparks(bm.x, bm.y, bm.color, 12, 230f);
                 sfx(SoundFx.JUMP);
                 return;
+            }
+        }
+    }
+
+    private void updateSkillPylons(Fighter f, float dt) {
+        if (f.dead || f.down || arena.pylons.isEmpty()) {
+            return;
+        }
+        for (int i = 0, n = arena.pylons.size(); i < n; i++) {
+            Maps.SkillPylon sp = arena.pylons.get(i);
+            if (sp.cooldown > 0f) {
+                continue;
+            }
+            if (Math.abs(f.x - sp.x) <= 36f && Math.abs((f.y + Fighter.FEET) - sp.y) <= 68f) {
+                if (f.abilityT > 0.05f || f.shield < f.maxShield * 0.85f) {
+                    f.abilityT = 0f;
+                    f.shield = Math.min(f.maxShield, f.shield + 22f);
+                    f.shieldBroken = false;
+                    f.skillFlashT = 0.28f;
+                    sp.cooldown = 7.0f;
+                    sfx(SoundFx.PICKUP);
+                    fx.ring(sp.x, sp.y - 26f, sp.color, 30f, 0.34f);
+                    fx.sparks(sp.x, sp.y - 26f, sp.color, 14, 220f);
+                    fx.floatText(f.x, f.y - 54f, "SKILL READY!", sp.color);
+                    return;
+                }
             }
         }
     }
@@ -4069,6 +4405,12 @@ public final class Game {
         for (int i = 0; i < padPulse.length; i++) {
             if (padPulse[i] > 0f) {
                 padPulse[i] = Math.max(0f, padPulse[i] - dt);
+            }
+        }
+        for (int i = 0, n = arena.pylons.size(); i < n; i++) {
+            Maps.SkillPylon sp = arena.pylons.get(i);
+            if (sp.cooldown > 0f) {
+                sp.cooldown = Math.max(0f, sp.cooldown - dt);
             }
         }
         if (isFootball() || spawnTimer > 1e6f) {
@@ -5344,6 +5686,29 @@ public final class Game {
             g.circle(bm.x, bm.y, bm.r * 0.48f, bm.color);
             g.circle(bm.x, bm.y, bm.r * 0.22f, 0xFFFFFFFF);
         }
+
+        // Hyper-Charge Skill Pylons on contested stage decks
+        for (int i = 0; i < arena.pylons.size(); i++) {
+            Maps.SkillPylon sp = arena.pylons.get(i);
+            boolean ready = sp.cooldown <= 0f;
+            g.rrect(sp.x - 16f, sp.y - 8f, 32f, 8f, 3f, 0xFF1E293B);
+            g.rrectStroke(sp.x - 16f, sp.y - 8f, 32f, 8f, 3f, 1.4f, sp.color);
+            if (ready) {
+                float bob = (float) Math.sin(time * 5.2f + i) * 3.5f;
+                g.rrect(sp.x - 9f, sp.y - 54f, 18f, 46f, 6f, Painter.withAlpha(sp.color, 44));
+                g.circle(sp.x, sp.y - 30f + bob, 9.5f, Painter.withAlpha(sp.color, 95));
+                g.circle(sp.x, sp.y - 30f + bob, 5.5f, sp.color);
+                g.circle(sp.x, sp.y - 30f + bob, 2.4f, 0xFFFFFFFF);
+            } else {
+                float pct = 1f - Math.min(1f, sp.cooldown / 7.0f);
+                g.circle(sp.x, sp.y - 24f, 6.5f, 0x551E293B);
+                g.line.setColor(Painter.withAlpha(sp.color, 150));
+                g.line.setStrokeWidth(2.4f);
+                drawRect.set(sp.x - 8f, sp.y - 32f, sp.x + 8f, sp.y - 16f);
+                g.c.drawArc(drawRect, -90f, 360f * pct, false, g.line);
+                g.reset();
+            }
+        }
     }
 
     private void drawPortalNode(Painter g, float px, float py, int col, float phaseAngle) {
@@ -5460,26 +5825,33 @@ public final class Game {
         // World-space supersonic tracer / parry streak behind fast projectiles.
         float spd = (float) Math.sqrt(p.vx * p.vx + p.vy * p.vy);
         if (spd > 10f && (p.weapon == Weapons.PISTOL || p.weapon == Weapons.CROSSBOW
-                || p.special == 12 || p.deflected || p.special == 5 || p.special == 6)) {
+                || p.special == 12 || p.deflected || p.special == 5 || p.special == 6
+                || p.special == 19 || p.special == 20)) {
             float dirX = p.vx / spd;
             float dirY = p.vy / spd;
-            float tailLen = p.special == 12 ? 78f : (p.special == 6 ? 34f : (p.special == 5 ? 30f : (p.deflected ? 38f : 44f)));
+            float tailLen = p.special == 12 ? 78f : (p.special == 19 ? 46f : (p.special == 20 ? 38f
+                    : (p.special == 6 ? 34f : (p.special == 5 ? 30f : (p.deflected ? 38f : 44f)))));
             float tx = p.x - dirX * tailLen;
             float ty = p.y - dirY * tailLen;
             int glowCol = p.special == 12 ? 0x8838BDF8
+                    : (p.special == 19 || p.special == 20 ? 0x77FB923C
                     : (p.special == 6 ? 0x6638BDF8
                     : (p.special == 5 ? 0x6672EFDD
                     : (p.deflected ? 0x664AF2FF
-                    : (p.weapon == Weapons.CROSSBOW ? 0x66FF7B72 : 0x55FFD87A))));
+                    : (p.weapon == Weapons.CROSSBOW ? 0x66FF7B72 : 0x55FFD87A)))));
             int coreCol = p.special == 12 ? 0xFFFFFFFF
+                    : (p.special == 19 || p.special == 20 ? 0xFFFFEA70
                     : (p.special == 6 ? 0xFFFFB703
-                    : (p.special == 5 ? 0xDDDCFFFF : (p.deflected ? 0xDD9EFFFF : 0xCCFFF4B8)));
+                    : (p.special == 5 ? 0xDDDCFFFF : (p.deflected ? 0xDD9EFFFF : 0xCCFFF4B8))));
             g.stroke(tx, ty, p.x, p.y, 5.2f, glowCol);
             g.stroke(tx + dirX * 12f, ty + dirY * 12f, p.x, p.y, 2.2f, coreCol);
         }
         g.c.save();
         g.c.translate(p.x, p.y);
         g.c.rotate((float) Math.toDegrees(p.angle));
+        if (p.skillShot && p.special != 13) {
+            g.circle(0f, 0f, p.r + 3.5f, 0x38FFD166);
+        }
         if (p.special == 1) {
             g.circle(0, 0, p.r, 0xFF3A3A44);
             g.circle(-3, -3, 3, 0xFF6A6A78);
@@ -5556,6 +5928,22 @@ public final class Game {
             g.circle(0f, 0f, 11f, Painter.withAlpha(p.color, 95));
             g.path(diamond(0, 0, 14), p.color);
             g.circle(0f, 0f, 3.4f, 0xFFFFFFFF);
+        } else if (p.special == 18) {
+            g.circle(0f, 1.5f, 9.8f, 0xCCF8FAFC);
+            g.circle(0f, 2f, 7.4f, p.color);
+            g.rrect(-3.2f, -10.5f, 6.4f, 5.2f, 1.4f, 0xFFE2E8F0);
+            g.circle(-2.2f, 0.5f, 2.0f, 0xFFFFFFFF);
+        } else if (p.special == 19) {
+            g.circle(-14f, 0f, 6.5f, 0x99FF6B35);
+            g.circle(-11f, 0f, 3.8f, 0xFFFFEA70);
+            g.rrect(-10f, -4.5f, 20f, 9f, 4f, 0xFF334155);
+            g.path(triangle(8f, -5.2f, 18f, 0f, 8f, 5.2f), p.color);
+            g.stroke(-10f, -6.5f, -5f, -3.5f, 2.0f, p.color);
+            g.stroke(-10f, 6.5f, -5f, 3.5f, 2.0f, p.color);
+        } else if (p.special == 20) {
+            g.circle(-4f, 0f, 12.5f, 0x66FB923C);
+            g.circle(0f, 0f, 8.8f, p.color);
+            g.circle(2.5f, 0f, 4.4f, 0xFFFFF3B0);
         } else if (p.weapon == Weapons.CARDS) {
             g.rrect(-9f, -6f, 18f, 12f, 2f, 0xFFF8FAFC);
             g.rrect(-6.5f, -4f, 13f, 8f, 1.4f, p.color);
@@ -5638,17 +6026,36 @@ public final class Game {
         g.circle(s.baseX, s.baseY, s.radius, 0x14000000);
         float kx = s.baseX + s.dx * s.radius * 0.8f;
         float ky = s.baseY + s.dy * s.radius * 0.8f;
-        g.circle(kx, ky, 34, Painter.withAlpha(color, 120));
-        g.circle(kx, ky, 28, Painter.withAlpha(color, 220));
+        float charge = 1f - Math.max(0f, Math.min(1f,
+                f.abilityT / abilityCooldown(f.weapon)));
+        boolean ready = f.abilityT <= 0f && !f.dead;
+        float mag = (float) Math.sqrt(s.dx * s.dx + s.dy * s.dy);
+        boolean guardHold = s.active() && s.shieldHoldT >= 0.12f
+                && s.dy > 0.48f && Math.abs(s.dx) < 0.36f;
+        boolean armed = ready && s.active() && !guardHold
+                && (mag >= 0.35f || s.intentAge <= 0.09f);
+
+        if (armed && mag > 0.08f) {
+            float ux = s.dx / mag;
+            float uy = s.dy / mag;
+            float ax1 = s.baseX + ux * (s.radius + 13f);
+            float ay1 = s.baseY + uy * (s.radius + 13f);
+            float ax2 = s.baseX + ux * (s.radius + 25f);
+            float ay2 = s.baseY + uy * (s.radius + 25f);
+            g.stroke(s.baseX, s.baseY, ax2, ay2, 2.6f, 0xAAFFD166);
+            g.stroke(ax2, ay2, ax1 - uy * 6.5f, ay1 + ux * 6.5f, 2.6f, 0xFFFFD166);
+            g.stroke(ax2, ay2, ax1 + uy * 6.5f, ay1 - ux * 6.5f, 2.6f, 0xFFFFD166);
+        }
+
+        int knobColor = armed ? 0xFFFFD166 : (guardHold ? 0xFF7DE8FF : color);
+        g.circle(kx, ky, 34, Painter.withAlpha(knobColor, 120));
+        g.circle(kx, ky, 28, Painter.withAlpha(knobColor, 220));
         g.line.setColor(0x22FFFFFF);
         g.line.setStrokeWidth(2);
         g.c.drawCircle(s.baseX, s.baseY, s.radius * 0.55f, g.line);
 
-        float charge = 1f - Math.max(0f, Math.min(1f,
-                f.abilityT / abilityCooldown(f.weapon)));
-        boolean ready = f.abilityT <= 0f && !f.dead;
         g.line.setColor(ready ? 0xFFFFD166 : Painter.withAlpha(color, 150));
-        g.line.setStrokeWidth(4f);
+        g.line.setStrokeWidth(armed ? 5.2f : 4f);
         float ring = s.radius + 8f;
         drawRect.set(s.baseX - ring, s.baseY - ring, s.baseX + ring, s.baseY + ring);
         g.c.drawArc(drawRect, -90f, 360f * charge, false, g.line);
@@ -5657,8 +6064,12 @@ public final class Game {
         if (labelY > viewH - 5f) {
             labelY = s.baseY - s.radius - 12f;
         }
-        g.textCenter(ready ? (isFootball() ? "RELEASE · POWER KICK" : "RELEASE · SKILL") : "SKILL " + (int) (charge * 100f) + "%",
-                s.baseX, labelY, ready ? 0xFFFFD166 : 0x99FFFFFF);
+        String label = guardHold ? "GUARD \u00b7 FLICK TO COUNTER"
+                : (ready ? (isFootball() ? "RELEASE \u00b7 POWER KICK"
+                : (armed ? "RELEASE \u2192 FIRE SKILL!" : "RELEASE \u00b7 SKILL"))
+                : "SKILL " + (int) (charge * 100f) + "%");
+        int labelCol = guardHold ? 0xFF7DE8FF : (ready ? 0xFFFFD166 : 0x99FFFFFF);
+        g.textCenter(label, s.baseX, labelY, labelCol);
     }
 
 
@@ -6377,11 +6788,11 @@ public final class Game {
         // card wide enough for the name, where three columns left a lone card.
         // Narrower windows drop to three or two columns so names stay readable
         // and the cards never shrink past the size of a thumb.
-        int cols = gridW >= 620f ? 6 : (viewW >= 520f ? 4 : 3);
-        float gap = viewW >= 700f ? 8f : 5f;
+        int cols = gridW >= 620f ? 7 : 4;
+        float gap = viewW >= 700f ? 7f : 4f;
         float cw = (gridW - (cols - 1) * gap) / cols;
         float startX = 40f;
-        float startY = 118f;
+        float startY = 114f;
 
         // Without the sidebar the grid has to carry its own actions, otherwise
         // a narrow window has no way to start the match at all.
@@ -6425,6 +6836,12 @@ public final class Game {
                 float bx = x + 6 + (bm.x / a.bounds.width()) * (cw - 12);
                 float by = y + 6 + (bm.y / a.bounds.height()) * pvH;
                 g.circle(bx, by, 3.0f, bm.color);
+            }
+            for (int kIdx = 0; kIdx < a.pylons.size() && kIdx < 3; kIdx++) {
+                Maps.SkillPylon sp = a.pylons.get(kIdx);
+                float kx = x + 6 + (sp.x / a.bounds.width()) * (cw - 12);
+                float ky = y + 6 + (sp.y / a.bounds.height()) * pvH - 3f;
+                g.circle(kx, ky, 3.2f, sp.color);
             }
             g.rrectStroke(x, y, cw, ch, 12, sel ? 3f : 1.5f,
                     sel ? 0xFFFFC46B : 0x33FFFFFF);
@@ -6514,20 +6931,20 @@ public final class Game {
         drawCoinPillAt(g, coinX, 32f, 128f, 40f);
 
         boolean wide = viewW >= 820f;
-        int cols = wide ? 7 : 6;
-        float m = wide ? 30f : 16f;
-        float gapX = wide ? 6f : 5f;
+        int cols = wide ? 8 : 6;
+        float m = wide ? 26f : 14f;
+        float gapX = wide ? 5f : 4f;
         float cw = (viewW - m * 2f - (cols - 1) * gapX) / cols;
-        float gapY = wide ? 5f : 3.5f;
+        float gapY = wide ? 4.5f : 3.0f;
         int rows = (Weapons.COUNT + cols - 1) / cols;
-        float stripY = viewH - (wide ? 150f : 122f);
-        float stripH = wide ? 118f : 96f;
-        float gridTop = wide ? 104f : 90f;
+        float stripY = viewH - (wide ? 148f : 118f);
+        float stripH = wide ? 116f : 94f;
+        float gridTop = wide ? 102f : 86f;
         // Cards grow to fill the room between the header and the detail strip,
         // so the grid reads as one block instead of floating in empty space.
         float ch = Math.min(wide ? 132f : 108f,
-                (stripY - 8f - gridTop - (rows - 1) * gapY) / rows);
-        float startY = gridTop + Math.max(0f, (stripY - 8f - gridTop - (rows * ch + (rows - 1) * gapY)) / 2f);
+                (stripY - 6f - gridTop - (rows - 1) * gapY) / rows);
+        float startY = gridTop + Math.max(0f, (stripY - 6f - gridTop - (rows * ch + (rows - 1) * gapY)) / 2f);
 
         g.size(wide ? 13f : 11f);
         g.text(preMatch
@@ -6561,20 +6978,20 @@ public final class Game {
             if (nameW > cw - 8f) {
                 g.size(Math.max(8.0f, nameSz * (cw - 8f) / nameW));
             }
-            g.textCenter(d.name, x + cw / 2f, y + ch * (ch < 68f ? 0.56f : 0.61f),
+            g.textCenter(d.name, x + cw / 2f, y + ch * (ch < 56f ? 0.54f : (ch < 68f ? 0.56f : 0.61f)),
                     owned ? 0xFFFFFFFF : 0x99FFFFFF);
             if (!owned) {
                 // The price tag is a small coin pill, so a shopper reads it as
                 // "this costs coins" the same way the balance does up top.
                 float tagW = Math.min(cw - 10f, 70f);
-                float tagH = ch < 74f ? 15f : (ch < 84f ? 16.5f : 19f);
+                float tagH = ch < 58f ? 13.5f : (ch < 74f ? 15f : (ch < 84f ? 16.5f : 19f));
                 float tagX = x + (cw - tagW) / 2f;
-                float tagY = y + ch - tagH - 4f;
+                float tagY = y + ch - tagH - 3f;
                 g.rrect(tagX, tagY, tagW, tagH, tagH * 0.5f, 0x66000000);
                 g.rrectStroke(tagX, tagY, tagW, tagH, tagH * 0.5f, 1.1f, 0x55FFC46B);
-                g.circle(tagX + 9.5f, tagY + tagH * 0.5f, 4.8f, 0xFFFFC46B);
-                g.size(Math.min(11.5f, tagW * 0.19f));
-                g.text(String.valueOf(d.cost), tagX + 17.5f, tagY + tagH - 4.5f, 0xFFFFC46B);
+                g.circle(tagX + 9.0f, tagY + tagH * 0.5f, 4.2f, 0xFFFFC46B);
+                g.size(Math.min(11.0f, tagW * 0.19f));
+                g.text(String.valueOf(d.cost), tagX + 16.5f, tagY + tagH - 3.8f, 0xFFFFC46B);
             } else if (equipped) {
                 g.size(Math.min(10f, cw * 0.125f));
                 g.textCenter("EQUIPPED", x + cw / 2f, y + ch - 9f, 0xAAFFC46B);
@@ -7217,6 +7634,13 @@ public final class Game {
             g.circle(bmx, bmy, 3.6f, bm.color);
             g.circle(bmx, bmy, 1.5f, 0xFFFFFFFF);
         }
+        for (int i = 0; i < a.pylons.size(); i++) {
+            Maps.SkillPylon sp = a.pylons.get(i);
+            float spx = pvX + ((sp.x - a.bounds.left) / bw) * pvW;
+            float spy = pvY + ((sp.y - a.bounds.top) / bh) * pvH - 4f;
+            g.circle(spx, spy, 3.8f, sp.color);
+            g.circle(spx, spy, 1.6f, 0xFFFFFFFF);
+        }
 
         // Spawn markers so player sees stage spacing at a glance
         float sAx = pvX + ((a.spawnAx - a.bounds.left) / bw) * pvW;
@@ -7282,10 +7706,11 @@ public final class Game {
                 Maps.THEME_NAMES[customArena.themeIdx], A_ED_THEME, 0xFFFFC46B);
 
         // Interactive Stage Canvas (2200 x 1000 world mapped proportionally)
+        boolean twoRowTools = viewW < 760f;
         float cx = 24f;
         float cy = 58f;
         float cw = viewW - 48f;
-        float ch = 408f;
+        float ch = twoRowTools ? 386f : 408f;
         editorCanvasRect.set(cx, cy, cx + cw, cy + ch);
         g.gradient(cx, cy, cw, ch, customArena.skyTop, customArena.skyBottom);
 
@@ -7348,7 +7773,8 @@ public final class Game {
         }
         // Linked Portals
         for (int i = 0; i < customArena.portals.size(); i++) {
-            Maps.PortalPair pp = customArena.portals.get(i);
+            Maps.PortalPair pp = customArena.portals.size() > i ? customArena.portals.get(i) : null;
+            if (pp == null) continue;
             float pax = cx + (pp.ax / bw) * cw;
             float pay = cy + (pp.ay / bh) * ch;
             float pbx = cx + (pp.bx / bw) * cw;
@@ -7356,6 +7782,15 @@ public final class Game {
             g.stroke(pax, pay, pbx, pby, 1.4f, 0x5572EFDD);
             g.oval(pax, pay, 6.5f, 10f, pp.color);
             g.oval(pbx, pby, 6.5f, 10f, pp.color);
+        }
+        // Skill Pylons
+        for (int i = 0; i < customArena.pylons.size(); i++) {
+            Maps.SkillPylon sp = customArena.pylons.get(i);
+            float spx = cx + (sp.x / bw) * cw;
+            float spy = cy + (sp.y / bh) * ch;
+            g.rrect(spx - 6f, spy - 3f, 12f, 4f, 1.5f, 0xFF1E293B);
+            g.circle(spx, spy - 10f, 5.5f, sp.color);
+            g.circle(spx, spy - 10f, 2.2f, 0xFFFFFFFF);
         }
         // P1 & P2 spawn pins
         float sAx = cx + (customArena.spawnAx / bw) * cw;
@@ -7370,19 +7805,24 @@ public final class Game {
 
         g.rrectStroke(cx, cy, cw, ch, 12f, 2f, 0x888AB4F8);
 
-        // Bottom 9-brush palette (y = 476..524; 0..6 preserve exact existing indices)
+        // Bottom 10-brush palette (0..8 preserve exact existing indices; 9 = PYLON)
         int nTools = EDITOR_TOOL_NAMES.length;
-        float bgap = 5f;
-        float btnW = (cw - bgap * (nTools - 1)) / nTools;
-        float by = 476f;
+        int toolColsPerRow = twoRowTools ? 5 : nTools;
+        float bgap = twoRowTools ? 5f : 4f;
+        float btnW = (cw - bgap * (toolColsPerRow - 1)) / toolColsPerRow;
+        float btnH = twoRowTools ? 41f : 48f;
+        float by = twoRowTools ? 450f : 476f;
         int[] toolCols = {
                 0xFF7BE8FF, 0xFF9BA8C0, 0xFF51E5FF, 0xFFFF6E2E,
-                0xFFFF4D2E, 0xFFD0D8E8, 0xFFFF5C8A, 0xFFFF2E93, 0xFF00F5D4
+                0xFFFF4D2E, 0xFFD0D8E8, 0xFFFF5C8A, 0xFFFF2E93, 0xFF00F5D4, 0xFFFACC15
         };
         for (int i = 0; i < nTools; i++) {
             boolean active = editorTool == i;
-            float bx = cx + i * (btnW + bgap);
-            drawLobbyChip(g, bx, by, btnW, 48f, EDITOR_TOOL_NAMES[i],
+            int col = i % toolColsPerRow;
+            int row = i / toolColsPerRow;
+            float bx = cx + col * (btnW + bgap);
+            float tyRow = by + row * (btnH + 3f);
+            drawLobbyChip(g, bx, tyRow, btnW, btnH, EDITOR_TOOL_NAMES[i],
                     A_ED_TOOL_BASE + i, toolCols[i], active);
         }
     }
@@ -7470,6 +7910,14 @@ public final class Game {
                     changed = true;
                 }
                 break;
+            case 9: // SKILL PYLON
+                if (customArena.pylons.size() < 4) {
+                    float yClamped = Math.max(180f, Math.min(820f, wy));
+                    int kCol = customArena.pylons.size() % 2 == 0 ? 0xFFFACC15 : 0xFF38BDF8;
+                    customArena.pylons.add(new Maps.SkillPylon(wx, yClamped, kCol));
+                    changed = true;
+                }
+                break;
         }
         if (changed) {
             sfx(SoundFx.CLICK);
@@ -7546,6 +7994,15 @@ public final class Game {
                 bestIdx = i;
             }
         }
+        for (int i = 0; i < customArena.pylons.size(); i++) {
+            Maps.SkillPylon sp = customArena.pylons.get(i);
+            float d2 = (sp.x - wx) * (sp.x - wx) + (sp.y - wy) * (sp.y - wy);
+            if (d2 < bestD2) {
+                bestD2 = d2;
+                kind = 7;
+                bestIdx = i;
+            }
+        }
         if (kind == 1) {
             customArena.platforms.remove(bestIdx);
             return true;
@@ -7564,6 +8021,9 @@ public final class Game {
         } else if (kind == 6) {
             customArena.portals.remove(bestIdx);
             return true;
+        } else if (kind == 7) {
+            customArena.pylons.remove(bestIdx);
+            return true;
         }
         return false;
     }
@@ -7578,6 +8038,9 @@ public final class Game {
     }
 
     private static String arenaHazardTag(Maps.Arena a) {
+        if (!a.pylons.isEmpty() && !a.portals.isEmpty()) return "PYLONS + PORTALS";
+        if (!a.pylons.isEmpty() && !a.bumpers.isEmpty()) return "PYLONS + BUMPERS";
+        if (!a.pylons.isEmpty()) return "SKILL PYLONS";
         if (!a.portals.isEmpty() && !a.bumpers.isEmpty()) return "PORTALS + BUMPERS";
         if (!a.bumpers.isEmpty()) return "SHOCK BUMPERS";
         if (!a.portals.isEmpty() && !a.winds.isEmpty()) return "PORTALS + GALE";
@@ -7660,8 +8123,8 @@ public final class Game {
             p2ListRect.set(dx + 4f, listTop, dx + dw - 4f, listBot);
         }
 
-        int totalRows = Weapons.COUNT + 1; // Row 0 = ? Random, Rows 1..42 = WEAPON_PRICE_ORDER
-        float rowH = 31f;
+        int totalRows = Weapons.COUNT + 1; // Row 0 = ? Random, Rows 1..48 = WEAPON_PRICE_ORDER
+        float rowH = 29f;
         float rowGap = 2f;
         float contentH = totalRows * (rowH + rowGap) + 4f;
         float maxScroll = Math.max(0f, contentH - listH);
@@ -7739,7 +8202,7 @@ public final class Game {
 
             float visTop = Math.max(listTop + 2f, ry);
             float visBot = Math.min(listBot - 2f, ry + rowH);
-            if (!bossLocked && visBot - visTop >= 29f) {
+            if (!bossLocked && visBot - visTop >= 26f) {
                 int rowAction = r == 0
                         ? (leftSide ? A_P1_WEAPON_RANDOM : A_P2_WEAPON_RANDOM)
                         : ((leftSide ? A_WEAPON_BASE : A_P2_WEAPON_BASE) + WEAPON_PRICE_ORDER[r - 1]);
@@ -7997,7 +8460,7 @@ public final class Game {
                 + "  \u00b7  Best streak " + profile.bestStreak
                 + "  \u00b7  Best wave " + profile.bestWave
                 + "  \u00b7  Boss clears " + profile.bossClears, x, viewH - 30, 0x88FFFFFF);
-        g.text("Stick Duelist v0.3.22 \u00b7 built in Arena Agent Mode", x, viewH - 13, 0x66FFFFFF);
+        g.text("Stick Duelist v0.3.23 \u00b7 built in Arena Agent Mode", x, viewH - 13, 0x66FFFFFF);
         c.restore();
     }
 
@@ -8269,6 +8732,7 @@ public final class Game {
             f.jumpQueued = false;
             f.attackQueued = false;
             f.shieldHeld = false;
+            f.queuedSkillT = 0f;
         }
     }
 
@@ -8610,6 +9074,9 @@ public final class Game {
         boolean hadAngle;
         float whipT;
         float downSlashT;
+        float shieldHoldT;
+        float intentDx, intentDy;
+        float intentAge = 1f;
         float startX, startY;
         boolean jumpReady = true;
 
@@ -8702,6 +9169,10 @@ public final class Game {
                 hadAngle = false;
                 whipT = 0f;
                 downSlashT = 0f;
+                shieldHoldT = 0f;
+                intentDx = 0f;
+                intentDy = 0f;
+                intentAge = 1f;
                 jumpReady = true;
                 baseX = homeX;
                 baseY = homeY;
@@ -8720,6 +9191,10 @@ public final class Game {
             hadAngle = false;
             whipT = 0f;
             downSlashT = 0f;
+            shieldHoldT = 0f;
+            intentDx = 0f;
+            intentDy = 0f;
+            intentAge = 1f;
             jumpReady = true;
             baseX = homeX;
             baseY = homeY;

@@ -122,6 +122,8 @@ public final class Cpu {
             aimDy += foe.vy * tFlight * 0.35f;
             if (me.weapon == Weapons.BOMB) {
                 aimDy -= 0.5f * 680f * tFlight * tFlight;
+            } else if (me.weapon == Weapons.POTION) {
+                aimDy -= 0.5f * 420f * tFlight * tFlight;
             } else if (me.weapon == Weapons.BOW) {
                 aimDy -= 0.5f * 140f * tFlight * tFlight;
             } else if (me.weapon == Weapons.CHAIN_HOOK) {
@@ -380,17 +382,20 @@ public final class Cpu {
 
     boolean skillSafe(Fighter me, Maps.Arena arena) {
         if (me.weapon == Weapons.CROSSBOW || me.weapon == Weapons.LASER_GUN
-                || me.weapon == Weapons.SNIPER || me.weapon == Weapons.YOYO) {
+                || me.weapon == Weapons.SNIPER || me.weapon == Weapons.YOYO
+                || me.weapon == Weapons.FLAMETHROWER || me.weapon == Weapons.ROCKET) {
             return Math.abs(aimY) < 0.30f && safeStep(me, arena, -aimX);
         }
         boolean dash = me.weapon == Weapons.FIST || me.weapon == Weapons.SWORD
-                || me.weapon == Weapons.SPEAR || me.weapon == Weapons.ENERGY_BLADE
+                || me.weapon == Weapons.SPEAR || me.weapon == Weapons.DUAL_SABERS
+                || me.weapon == Weapons.ENERGY_BLADE
                 || me.weapon == Weapons.KATANA || me.weapon == Weapons.GAUNTLETS
                 || me.weapon == Weapons.BLINK_DAGGER || me.weapon == Weapons.SCYTHE
                 || me.weapon == Weapons.HOVER_BOOTS || me.weapon == Weapons.TRIDENT
                 || me.weapon == Weapons.PORTAL_GUN || me.weapon == Weapons.FLAIL
                 || me.weapon == Weapons.UMBRELLA || me.weapon == Weapons.NUNCHUCKS
-                || me.weapon == Weapons.CHAINSAW;
+                || me.weapon == Weapons.CHAINSAW || me.weapon == Weapons.SCROLL
+                || me.weapon == Weapons.TWINBLADE || me.weapon == Weapons.TONFA;
         return !dash || (Math.abs(aimY) < 0.30f && safeStep(me, arena, aimX));
     }
 
@@ -418,7 +423,10 @@ public final class Cpu {
                 || me.weapon == Weapons.PORTAL_GUN || me.weapon == Weapons.LASER_GUN
                 || me.weapon == Weapons.CARDS || me.weapon == Weapons.SCEPTER
                 || me.weapon == Weapons.YOYO || me.weapon == Weapons.PAINT_BRUSH
-                || me.weapon == Weapons.SNIPER) ? 380f : 235f;
+                || me.weapon == Weapons.SNIPER || me.weapon == Weapons.LIGHT_WHEELS
+                || me.weapon == Weapons.SCROLL || me.weapon == Weapons.GRIMOIRE
+                || me.weapon == Weapons.POTION || me.weapon == Weapons.ROCKET
+                || me.weapon == Weapons.WHIP || me.weapon == Weapons.METEOR_STAFF) ? 380f : 235f;
         if (dist > maxSkillDist) {
             return false;
         }

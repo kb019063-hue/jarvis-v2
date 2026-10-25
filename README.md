@@ -2,7 +2,7 @@
 
 A native Android 2D stick-fighting game inspired by Neron's Brother's *Supreme Duelist Stickman*, built with original Java code and Canvas artwork.
 
-**Scope:** this is an independent recreation—not a port and not content-volume parity with the original's ~66-weapon / ~46-map roster. Every major system from the reference game is now live: **42 weapons** with custom release skills, 2H/dual-wield/twin-emitter IK grips, auto-turret drones, thermal burn & frost elements, ricocheting chakrams, live stick-whip swinging, blade clashes & projectile parrying; **`Bomb Tag` (`TAG`) Hot-Potato Mode** (`10.0s` sizzling fuse, `+18%` carrier speed haste, pass via melee/projectile hit or body tag with `>= 2.2s` fuse floor, 1P vs CPU or 2P Local); **`Crown Rush` (`CROWN`) Objective Mode** (claim & hold the gleaming Golden Crown for `12.0s` per round, knock it loose with heavy hits, `+2.5s` K.O. bonus & instant mid-round respawns, 1P vs CPU or 2P Local); **Sumo `KOOUT` Ring-Out Mode** (infinite HP, Smash-style escalating `%` knockback meter, side/pit blast zones, 1P vs CPU or 2P Local); **1–4 Fighter Party Play** (`4P FFA`, `2V2 TEAM`, and `3P FFA` with 1–4 simultaneous corner touch joysticks + CPU bots); **24 curated bumper, warp, wind-tunnel, kinetic & interactive arenas** (with radial Shock-Ring Bumpers, linked bidirectional Warp Portals, aerodynamic Wind-Tunnel updrafts/gales, motorized conveyor belts, oscillating hover platforms, jump pads, fusion barrels, and power orbs) plus an in-game **Custom Map Editor** (persistent playable custom stage with **9 brushes** including Shock Bumpers & Mirrored Warp Portals, and 6 themes); **3-Tier Stickman Wardrobe** (8 body colors, 8 headgear archetypes, and **8 Wings & Back Gear styles** including Angel Wings, Demon Wings, Cyber Jetpack, Crossed Katanas, and Raijin Ring); **Player Progression** (XP/Levels, Rank titles, 8 claimable Achievements, and a Daily Login Streak Chest); **5 CPU difficulty tiers** up to `IMPOSSIBLE`; **10 battle modifiers** (including `Mirror Match`, `Blind Health`, `Radioactive`, and `Random Gravity`); and nine mode families (ten CPU/local/party/minigame entries). See [the fidelity audit](docs/FIDELITY-AUDIT.md) for the exact boundary.
+**Scope:** this is an independent recreation—not a port and not content-volume parity with the original's ~66-weapon / ~46-map roster. Every major system from the reference game is now live: **48 weapons** with an **overhauled Special Skill engine** (guard-release protection + guard-counter flicks, `90 ms` thumb peel-off aim stabilization, `0.22 s` near-ready/mantle skill input buffering, cliff-edge dash safety brakes, hit-stop lunge anchoring, startup poise armor, active clash/parry/headshot cooldown momentum, ranged reload synergy, armed gold joystick aim chevrons, and dedicated cast stances), 2H/dual-wield/twin-emitter IK grips, auto-turret drones, thermal burn & frost elements, ricocheting chakrams, live stick-whip swinging, blade clashes & projectile parrying; **`Bomb Tag` (`TAG`) Hot-Potato Mode** (`10.0s` sizzling fuse, `+18%` carrier speed haste, pass via melee/projectile hit or body tag with `>= 2.2s` fuse floor, 1P vs CPU or 2P Local); **`Crown Rush` (`CROWN`) Objective Mode** (claim & hold the gleaming Golden Crown for `12.0s` per round, knock it loose with heavy hits, `+2.5s` K.O. bonus & instant mid-round respawns, 1P vs CPU or 2P Local); **Sumo `KOOUT` Ring-Out Mode** (infinite HP, Smash-style escalating `%` knockback meter, side/pit blast zones, 1P vs CPU or 2P Local); **1–4 Fighter Party Play** (`4P FFA`, `2V2 TEAM`, and `3P FFA` with 1–4 simultaneous corner touch joysticks + CPU bots); **28 curated skill-shrine, bumper, warp, wind-tunnel, kinetic & interactive arenas** (with Hyper-Charge **Skill Pylons**, radial Shock-Ring Bumpers, linked bidirectional Warp Portals, aerodynamic Wind-Tunnel updrafts/gales, motorized conveyor belts, oscillating hover platforms, jump pads, fusion barrels, and power orbs) plus an in-game **Custom Map Editor** (persistent playable custom stage with **10 brushes** including Skill Pylons, Shock Bumpers & Mirrored Warp Portals, and 6 themes); **3-Tier Stickman Wardrobe** (8 body colors, 8 headgear archetypes, and **8 Wings & Back Gear styles** including Angel Wings, Demon Wings, Cyber Jetpack, Crossed Katanas, and Raijin Ring); **Player Progression** (XP/Levels, Rank titles, 8 claimable Achievements, and a Daily Login Streak Chest); **5 CPU difficulty tiers** up to `IMPOSSIBLE`; **10 battle modifiers** (including `Mirror Match`, `Blind Health`, `Radioactive`, and `Random Gravity`); and nine mode families (ten CPU/local/party/minigame entries). See [the fidelity audit](docs/FIDELITY-AUDIT.md) for the exact boundary.
 
 **Install (latest test build):** download the APK from the [latest release](https://github.com/kb019063-hue/jarvis-v2/releases/latest) and side-load it on Android 7.0 or newer (allow unknown sources). Landscape, touch-only and offline. Releases are debug-signed test builds, not store-ready production packages.
 
@@ -21,7 +21,7 @@ The Robolectric suite renders real game frames to PNG on every CI push; these ar
 | ![Lava Core](docs/screenshots/08-lava-core.png) | ![How to play](docs/screenshots/15-how-to-play.png) |
 | ![Knockdown](docs/screenshots/18-knockdown.png) | ![Recovered](docs/screenshots/19-recovered.png) |
 | ![Football CPU](docs/screenshots/23-football-cpu.png) | ![Football local](docs/screenshots/24-football-local.png) |
-| ![Bomb Tag & Shock Bumpers](docs/screenshots/bomb-tag-bumpers.png) | ![Auto-Turret & Pyro Torch](docs/screenshots/astral-nexus-turret.png) |
+| ![Bomb Tag & Shock Bumpers](docs/screenshots/bomb-tag-bumpers.png) | ![Hyperion Skill Overhaul](docs/screenshots/hyperion-skill-overhaul.png) |
 
 More frames, including every arena and ragdoll states, are in [`docs/screenshots`](docs/screenshots).
 
@@ -458,7 +458,7 @@ gradle assembleDebug
 gradle testDebugUnitTest
 ```
 
-No Gradle wrapper is committed. CI installs Gradle 8.7 and the SDK, then publishes `stick-duelist-<run>.apk`. The application metadata is currently `versionCode 26`, `versionName 0.3.22`.
+No Gradle wrapper is committed. CI installs Gradle 8.7 and the SDK, then publishes `stick-duelist-<run>.apk`. The application metadata is currently `versionCode 27`, `versionName 0.3.23`.
 
 ## Structure
 
@@ -466,14 +466,14 @@ No Gradle wrapper is committed. CI installs Gradle 8.7 and the SDK, then publish
 app/src/main/java/com/arena/duelist/
   MainActivity.java   activity, immersive fullscreen, TTS announcer, haptics
   GameView.java       SurfaceView, fixed-step loop, multi-touch routing
-  Game.java           screens, match flow, Bomb Tag / Crown Rush / KOOUT / Party, combat, stage interactives, map editor
-  Fighter.java        movement, thermal burn & frost, wind tunnels, smooth jump/mantle, attacks, weapon pose, back gear, shield
+  Game.java           screens, match flow, overhauled Special Skill engine, Bomb Tag / Crown Rush / KOOUT / Party, combat, stage interactives, map editor
+  Fighter.java        movement, skill dash cliff-brake & armor, thermal burn & frost, wind tunnels, smooth jump/mantle, attacks, weapon pose, back gear, shield
   Ragdoll.java        11-joint Verlet body, constraints and one-way safe collision
-  Weapons.java        42 weapon definitions, icons and skill descriptions
-  Projectile.java     thrown/projectile state, auto-turrets, ricochet chakrams, tethers, portal/bumper cooldowns
-  Maps.java           24 arenas + custom arena serializer, shock bumpers, portals, wind zones, conveyors, moving ledges
+  Weapons.java        48 weapon definitions, icons and skill descriptions
+  Projectile.java     thrown/projectile state, rockets, potions, meteors, auto-turrets, ricochet chakrams, tethers, portal/bumper cooldowns
+  Maps.java           28 arenas + custom arena serializer, skill pylons, shock bumpers, portals, wind zones, conveyors, moving ledges
   Football.java       ball physics, contacts, power kicks, goals and pitch rendering
-  Cpu.java            5-tier tactical AI (EASY..IMPOSSIBLE, Bomb Tag chase/kite, parries, micro-guards, punishes)
+  Cpu.java            5-tier tactical AI (EASY..IMPOSSIBLE, 48-weapon skill spacing & potion arc lead, Bomb Tag chase/kite, parries, micro-guards)
   Particles.java      combat and movement effects
   Painter.java        Canvas drawing helpers
   SoundFx.java        on-device synthesized sound effects
@@ -486,12 +486,12 @@ tools/headless/                        bootstrap, build, stubs, JUnit fakes, bat
 ## Remaining parity work
 
 - [ ] Side-by-side visual, animation and physics tuning against a selected current-version reference
-- [ ] Full 66-weapon / 46-arena roster volume (currently at **42 weapons** / **24 curated arenas**)
+- [ ] Full 66-weapon / 46-arena roster volume (currently at **48 weapons** / **28 curated arenas**)
 - [x] 3–4 player local party matches (`4P FFA`, `2V2 TEAM`, `3P FFA` with 4 corner joysticks)
 - [x] `Bomb Tag` (`TAG`), Sumo `KOOUT` Ring-Out & `Crown Rush` (`CROWN`) objective minigames
 - [x] Football category: independent CPU/local implementation
 - [ ] Reference-verified football fidelity and additional original modes
-- [x] In-game Custom Map Editor (persistent playable custom stage with ledges, solid blocks, jump pads, fusion barrels, hazards, shock bumpers, mirrored warp portals & 6 themes)
+- [x] In-game Custom Map Editor (persistent playable custom stage with ledges, solid blocks, jump pads, fusion barrels, hazards, shock bumpers, mirrored warp portals, skill pylons & 6 themes)
 - [x] Player Progression, Rank XP, Achievements, Daily Login Rewards & 3-Tier Wardrobe (Skins, Headgear, Wings & Back Gear)
 - [ ] Wi-Fi/LAN multiplayer
 - [ ] Physical-device gameplay/performance validation
