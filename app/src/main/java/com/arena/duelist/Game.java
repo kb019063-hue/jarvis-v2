@@ -60,6 +60,21 @@ public final class Game {
     private static final float GUNGAME_SECONDS = 95f;
     private static final int PLAYER_COLOR = 0xFF48E879;
     private static final int CPU_COLOR = 0xFFFFE52E;
+
+    // Human jump thresholds: leave room for diagonal takeoffs without making
+    // modest upward aiming gestures trigger a jump by accident.
+    private static final float JUMP_STICK_PRESS = -0.52f;
+    private static final float JUMP_STICK_RELEASE = -0.38f;
+
+    // Finger-friendly thresholds for the lateral double-move dodge gesture.
+    private static final float EVADE_STICK_X = 0.32f;
+    private static final float EVADE_DIAGONAL_RATIO = 0.70f;
+    private static final float EVADE_NEUTRAL_X = 0.28f;
+    private static final float EVADE_NEUTRAL_MAG = 0.50f;
+    private static final float EVADE_FIRST_NUDGE_TIMEOUT = 0.34f;
+    private static final float EVADE_SECOND_NUDGE_TIMEOUT = 0.42f;
+    private static final float EVADE_FLICK_MAX_HOLD = 0.30f;
+    private static final float EVADE_FLICK_GAP = 0.42f;
     private static final int PARTY_COLOR_3 = 0xFF38BDF8;
     private static final int PARTY_COLOR_4 = 0xFFFF5C8A;
 
@@ -364,6 +379,8 @@ public final class Game {
     private final int[] gunGameTier = new int[2];
     private final float[] gunGameRespawnT = new float[2];
     private boolean dailyBountyActive;
+    private DailyBountyLobbySnapshot dailyBountyLobbySnapshot;
+    private boolean keepScreenAwake;
     private float randomGravTimer = 4.5f;
     private float currentGravScale = 1f;
     private float stageMotionTime = 0f;
@@ -623,6 +640,7 @@ public final class Game {
                 // stale button from the screen we came from
                 uiBtnCount = 0;
                 releaseControls();
+                updateScreenPolicy();
                 return;
             }
             // Combat input only belongs to FIGHT, but the stick itself may be
@@ -1251,22 +1269,33 @@ public final class Game {
             case A_RESUME:
                 paused = false;
                 break;
-            case A_RESTART:
+            case A_RESTART: {
+                boolean restartBounty = dailyBountyActive;
                 paused = false;
                 resetMatch(mode, arenaIndex, true);
+                // A restart within the challenge remains a bounty attempt.
+                dailyBountyActive = restartBounty;
+                if (restartBounty) {
+                    fighters[1].name = "BOUNTY";
+                }
                 break;
+            }
             case A_QUIT:
+                restoreDailyBountyLobby();
                 paused = false;
                 screen = S_TITLE;
                 profile.save();
                 break;
             case A_REMATCH:
+                restoreDailyBountyLobby();
                 resetMatch(mode, arenaIndex, true);
                 break;
             case A_MENU:
+                restoreDailyBountyLobby();
                 screen = S_TITLE;
                 break;
             case A_MAPS_FROM_PAUSE:
+                restoreDailyBountyLobby();
                 paused = false;
                 // keep the mode we are actually playing; otherwise picking an
                 // arena after a pause silently restarted as Quick Fight
@@ -1377,6 +1406,7 @@ public final class Game {
             default:
                 break;
         }
+        updateScreenPolicy();
     }
 
     /** System interruptions pause explicitly; resuming requires a deliberate tap. */
@@ -1386,6 +1416,7 @@ public final class Game {
             paused = true;
             uiBtnCount = 0;
         }
+        updateScreenPolicy();
     }
 
     public synchronized boolean backPressed() {
@@ -1393,11 +1424,13 @@ public final class Game {
             if (paused) {
                 screen = S_TITLE;
                 paused = false;
+                restoreDailyBountyLobby();
             } else {
                 paused = true;
             }
             uiBtnCount = 0;
             releaseControls();
+            updateScreenPolicy();
             return true;
         }
         if (screen == S_TITLE && trophiesOpen) {
@@ -1411,6 +1444,7 @@ public final class Game {
             return true;
         }
         if (screen != S_TITLE) {
+            restoreDailyBountyLobby();
             screen = S_TITLE;
             confirmReset = false;
             mapsFromLoadout = false;
@@ -1423,6 +1457,7 @@ public final class Game {
             // buttons tappable until the next draw rebuilds the title hitboxes.
             uiBtnCount = 0;
             releaseControls();
+            updateScreenPolicy();
             return true;
         }
         return false;
@@ -1435,6 +1470,7 @@ public final class Game {
             return;
         }
         dt = Math.min(dt, 0.05f);
+        updateScreenPolicy();
         time += dt;
         fx.update(dt);
         if (shake > 0) {
@@ -1450,6 +1486,19 @@ public final class Game {
                 return;
             }
             stepMatch(dt);
+        }
+    }
+
+    /** True only while responsive combat benefits from the full render cadence. */
+    synchronized boolean wantsHighFrameRate() {
+        return screen == S_PLAY && !paused;
+    }
+
+    private void updateScreenPolicy() {
+        boolean shouldKeepAwake = screen == S_PLAY && !paused;
+        if (shouldKeepAwake != keepScreenAwake) {
+            keepScreenAwake = shouldKeepAwake;
+            host.setBright(shouldKeepAwake);
         }
     }
 
@@ -1576,6 +1625,8 @@ public final class Game {
         int bountyMap = (int) (((day * 7L + 32L) % Maps.ALL.length + Maps.ALL.length) % Maps.ALL.length);
         int bountyMod = 1 + (int) (((day * 5L + 1L) % (MODIFIER_COUNT - 1) + (MODIFIER_COUNT - 1)) % (MODIFIER_COUNT - 1));
         int bountyFoeWep = 1 + (int) (((day * 13L + 9L) % (Weapons.COUNT - 1) + (Weapons.COUNT - 1)) % (Weapons.COUNT - 1));
+        restoreDailyBountyLobby();
+        dailyBountyLobbySnapshot = new DailyBountyLobbySnapshot(this);
         trophiesOpen = false;
         useCustomArena = false;
         arenaRandom = false;
@@ -1585,6 +1636,20 @@ public final class Game {
         dailyBountyActive = true;
         fighters[1].name = "BOUNTY";
         announce("Daily Bounty");
+    }
+
+    /** Restores normal lobby choices after a bounty is abandoned or completed. */
+    private void restoreDailyBountyLobby() {
+        DailyBountyLobbySnapshot snapshot = dailyBountyLobbySnapshot;
+        if (snapshot != null) {
+            arenaIndex = snapshot.arenaIndex;
+            battleModifier = snapshot.battleModifier;
+            p2WeaponChoice = snapshot.p2WeaponChoice;
+            arenaRandom = snapshot.arenaRandom;
+            useCustomArena = snapshot.useCustomArena;
+            dailyBountyLobbySnapshot = null;
+        }
+        dailyBountyActive = false;
     }
 
     private void resetMatch(int newMode, int map, boolean startNow) {
@@ -1724,6 +1789,7 @@ public final class Game {
             screen = S_PLAY;
             announce("Ready");
         }
+        updateScreenPolicy();
     }
 
     private int rndWeapon() {
@@ -2120,7 +2186,11 @@ public final class Game {
                     f.queuedSkillT = 0f;
                 }
             }
-            updateJumpPads(f, wasGround);
+            boolean padLaunched = updateJumpPads(f, wasGround);
+            if (f.jumpedThisFrame && !padLaunched) {
+                sfx(SoundFx.JUMP);
+                fx.dust(f.x, f.y + Fighter.FEET, surfaceDustColor(f.groundStyle), 4, 20f);
+            }
             updateStagePortals(f);
             updateStageBumpers(f);
             updateSkillPylons(f, dt);
@@ -2266,6 +2336,10 @@ public final class Game {
         for (int i = 0; i < 2; i++) {
             Fighter f = fighters[i];
             f.update(dt, arena, true, false);
+            if (f.jumpedThisFrame) {
+                sfx(SoundFx.JUMP);
+                fx.dust(f.x, f.y + Fighter.FEET, surfaceDustColor(f.groundStyle), 4, 20f);
+            }
             // The pitch is enclosed: jumping cannot leave play or kill a player.
             if (f.y - 50f < Football.CEILING) {
                 f.y = Football.CEILING + 50f;
@@ -2337,6 +2411,7 @@ public final class Game {
      * firing forward, or use classic one-stick inputs with zero conflict.
      */
     private void readHumanFighterControls(Fighter f, Stick s, ActionBtn atkB, ActionBtn sklB, float dt) {
+        f.setJumpInputHeld(false);
         if (atkB != null) atkB.tick(dt);
         if (sklB != null) sklB.tick(dt);
 
@@ -2473,11 +2548,13 @@ public final class Game {
         s.holdAge += dt;
 
         // Dual-path Joystick Double-Move Evasion Detector (combat modes):
-        // 1) Lift-and-flick twice quickly in the same horizontal direction, OR
-        // 2) Keep thumb down and quickly nudge -> relax toward center -> nudge again!
+        // 1) Lift-and-flick twice quickly in the same lateral direction, OR
+        // 2) Keep thumb down and nudge -> relax toward center -> nudge again.
+        // A small amount of diagonal input is fine; pure up/down stays jump/shield.
         if (!isFootball() && phase == PH_FIGHT) {
-            boolean horizStrong = Math.abs(jx) >= 0.48f && Math.abs(jy) < 0.60f;
-            boolean inNeutral = Math.abs(jx) <= 0.25f && mag < 0.46f;
+            boolean horizStrong = Math.abs(jx) >= EVADE_STICK_X
+                    && Math.abs(jx) >= Math.abs(jy) * EVADE_DIAGONAL_RATIO;
+            boolean inNeutral = Math.abs(jx) <= EVADE_NEUTRAL_X && mag < EVADE_NEUTRAL_MAG;
             int curDir = jx > 0f ? 1 : -1;
             if (horizStrong) {
                 s.peakHorizDir = curDir;
@@ -2499,7 +2576,7 @@ public final class Game {
                 }
             } else if (s.nudgePhase == 1) {
                 s.nudgeTimer += dt;
-                if (s.nudgeTimer > 0.24f || Math.abs(jy) >= 0.65f) {
+                if (s.nudgeTimer > EVADE_FIRST_NUDGE_TIMEOUT || Math.abs(jy) >= 0.75f) {
                     s.nudgePhase = 0;
                 } else if (inNeutral) {
                     s.nudgePhase = 2;
@@ -2507,7 +2584,7 @@ public final class Game {
                 }
             } else if (s.nudgePhase == 2) {
                 s.nudgeTimer += dt;
-                if (s.nudgeTimer > 0.32f || Math.abs(jy) >= 0.65f) {
+                if (s.nudgeTimer > EVADE_SECOND_NUDGE_TIMEOUT || Math.abs(jy) >= 0.75f) {
                     s.nudgePhase = 0;
                 } else if (horizStrong) {
                     if (curDir == s.nudgeDir) {
@@ -2532,13 +2609,14 @@ public final class Game {
         }
 
         boolean jump = false;
-        if (jy < -0.58f && s.jumpReady) {
+        if (jy < JUMP_STICK_PRESS && s.jumpReady) {
             jump = true;
             s.jumpReady = false;
         }
-        if (jy > -0.35f) {
+        if (jy > JUMP_STICK_RELEASE) {
             s.jumpReady = true;
         }
+        f.setJumpInputHeld(jy < JUMP_STICK_PRESS);
 
         boolean buttonsOnly = atkB != null && atkB.enabled;
         boolean holdsBlade = !buttonsOnly && Weapons.DEFS[f.weapon].type == Weapons.MELEE
@@ -4542,9 +4620,10 @@ public final class Game {
                                     Fighter ch = fighters[ci];
                                     if (ch == foe || ch == self || ch.team == self.team || ch.dead) continue;
                                     if (Math.hypot(ch.x - foe.x, ch.y - foe.y) < 165f) {
+                                        boolean arcShielded = ch.shieldOn && ch.shield > 0f;
                                         float arcDealt = ch.damage(7.0f,
                                                 (ch.x >= foe.x ? 1f : -1f) * 180f, -95f, false);
-                                        recordCombatHit(self, ch, arcDealt, ch.shieldOn && ch.shield > 0f);
+                                        recordCombatHit(self, ch, arcDealt, arcShielded);
                                         fx.sparks(ch.x, ch.y - 6f, 0xFF22D3EE, 10, 190f);
                                     }
                                 }
@@ -4790,6 +4869,7 @@ public final class Game {
         f.x = dx;
         f.y = dy;
         f.onGround = false;
+        f.cancelJumpCut();
         f.vy = Math.min(f.vy, -120f);
         f.portalCd = 0.65f;
         fx.ring(dx, dy, col, 30f, 0.32f);
@@ -4810,6 +4890,7 @@ public final class Game {
                 float nx = d > 0.1f ? dx / d : (f.x >= arena.bounds.centerX() ? -1f : 1f);
                 float ny = d > 0.1f ? dy / d : -1f;
                 f.vx = nx * bm.bounce;
+                f.cancelJumpCut();
                 f.vy = Math.min(-260f, ny * bm.bounce - 140f);
                 f.onGround = false;
                 f.impulseT = Math.max(f.impulseT, 0.24f);
@@ -5319,9 +5400,9 @@ public final class Game {
         }
     }
 
-    private void updateJumpPads(Fighter f, boolean wasGround) {
+    private boolean updateJumpPads(Fighter f, boolean wasGround) {
         if (f.dead || f.down || arena.pads.isEmpty()) {
-            return;
+            return false;
         }
         for (int i = 0; i < arena.pads.size(); i++) {
             Maps.JumpPad pad = arena.pads.get(i);
@@ -5330,18 +5411,18 @@ public final class Game {
                 boolean jumpedOffPad = wasGround && !f.onGround && f.vy < -400f;
                 boolean pressedUpOnPad = f.onGround && f.aimY < -0.52f;
                 if (jumpedOffPad || pressedUpOnPad) {
-                    f.vy = -890f * f.jumpScale;
-                    f.onGround = false;
+                    f.launchFromJumpPad(890f);
                     if (i < padPulse.length) {
                         padPulse[i] = 0.35f;
                     }
                     sfx(SoundFx.JUMP);
                     fx.ring(pad.x, pad.y - 4f, 0xFF51E5FF, 28f, 0.32f);
                     fx.sparks(pad.x, pad.y - 4f, 0xFF9EFFFF, 10, 210f);
-                    return;
+                    return true;
                 }
             }
         }
+        return false;
     }
 
     private void checkBarrelMelee(Fighter a) {
@@ -6165,9 +6246,11 @@ public final class Game {
     }
 
     private void finishMatch() {
+        restoreDailyBountyLobby();
         screen = S_RESULT;
         paused = false;
         uiBtnCount = 0;
+        updateScreenPolicy();
     }
 
     private void updateWorldFx(float dt) {
@@ -9245,7 +9328,7 @@ public final class Game {
         boolean changed = false;
         switch (editorTool) {
             case 0: // LEDGE (one-way overhead platform, h = 26f < 40f)
-                if (customArena.platforms.size() < 17) {
+                if (customArena.platforms.size() < Maps.CUSTOM_MAX_PLATFORMS) {
                     float w = 320f;
                     float x0 = Math.max(60f, Math.min(2140f - w, wx - w * 0.5f));
                     customArena.platforms.add(new Maps.Platform(x0, wy, w, 26f, 2));
@@ -9253,7 +9336,7 @@ public final class Game {
                 }
                 break;
             case 1: // BLOCK (solid pillar/box, h = 110f >= 40f)
-                if (customArena.platforms.size() < 17) {
+                if (customArena.platforms.size() < Maps.CUSTOM_MAX_PLATFORMS) {
                     float w = 180f;
                     float h = 110f;
                     float x0 = Math.max(60f, Math.min(2140f - w, wx - w * 0.5f));
@@ -9263,19 +9346,19 @@ public final class Game {
                 }
                 break;
             case 2: // JUMP PAD
-                if (customArena.pads.size() < 4) {
+                if (customArena.pads.size() < Maps.CUSTOM_MAX_PADS) {
                     customArena.pads.add(new Maps.JumpPad(wx, wy, 100f));
                     changed = true;
                 }
                 break;
             case 3: // FUSION BARREL
-                if (customArena.barrelSpawns.size() < 4) {
+                if (customArena.barrelSpawns.size() < Maps.CUSTOM_MAX_BARRELS) {
                     customArena.barrelSpawns.add(new float[]{wx, wy});
                     changed = true;
                 }
                 break;
             case 4: // LAVA POOL
-                if (customArena.hazards.size() < 6) {
+                if (customArena.hazards.size() < Maps.CUSTOM_MAX_HAZARDS) {
                     float w = 260f;
                     float x0 = Math.max(40f, Math.min(2160f - w, wx - w * 0.5f));
                     float h = Math.max(24f, Math.min(990f - wy, 64f));
@@ -9284,7 +9367,7 @@ public final class Game {
                 }
                 break;
             case 5: // SPIKES
-                if (customArena.hazards.size() < 6) {
+                if (customArena.hazards.size() < Maps.CUSTOM_MAX_HAZARDS) {
                     float w = 200f;
                     float x0 = Math.max(60f, Math.min(2140f - w, wx - w * 0.5f));
                     customArena.hazards.add(new Maps.Hazard(x0, wy - 20f, w, 28f, Maps.HAZ_SPIKES));
@@ -9295,14 +9378,14 @@ public final class Game {
                 changed = eraseNearestCustomElement(wx, wy);
                 break;
             case 7: // SHOCK BUMPER
-                if (customArena.bumpers.size() < 6) {
+                if (customArena.bumpers.size() < Maps.CUSTOM_MAX_BUMPERS) {
                     float yClamped = Math.max(200f, Math.min(780f, wy));
                     customArena.bumpers.add(new Maps.Bumper(wx, yClamped, 28f, 650f, 0xFFFF2E93));
                     changed = true;
                 }
                 break;
             case 8: // MIRRORED WARP PORTAL PAIR
-                if (customArena.portals.size() < 3) {
+                if (customArena.portals.size() < Maps.CUSTOM_MAX_PORTALS) {
                     float yClamped = Math.max(220f, Math.min(780f, wy));
                     float mx = Math.max(120f, Math.min(2080f, customArena.bounds.width() - wx));
                     if (Math.abs(mx - wx) < 180f) {
@@ -9315,7 +9398,7 @@ public final class Game {
                 }
                 break;
             case 9: // SKILL PYLON
-                if (customArena.pylons.size() < 4) {
+                if (customArena.pylons.size() < Maps.CUSTOM_MAX_PYLONS) {
                     float yClamped = Math.max(180f, Math.min(820f, wy));
                     int kCol = customArena.pylons.size() % 2 == 0 ? 0xFFFACC15 : 0xFF38BDF8;
                     customArena.pylons.add(new Maps.SkillPylon(wx, yClamped, kCol));
@@ -9323,7 +9406,7 @@ public final class Game {
                 }
                 break;
             case 10: // PLASMA LASER GATE
-                if (customArena.lasers.size() < 4) {
+                if (customArena.lasers.size() < Maps.CUSTOM_MAX_LASERS) {
                     float yTop = Math.max(160f, Math.min(680f, wy - 110f));
                     float yBot = Math.min(820f, yTop + 210f);
                     float ph = (customArena.lasers.size() % 2) * 2.5f;
@@ -9333,7 +9416,7 @@ public final class Game {
                 }
                 break;
             case 11: // PATROLLING PLASMA SAWBLADE
-                if (customArena.saws.size() < 4) {
+                if (customArena.saws.size() < Maps.CUSTOM_MAX_SAWS) {
                     float yRail = Math.max(190f, Math.min(805f, wy));
                     float bCx = Math.max(330f, Math.min(1870f, wx));
                     int sCol = customArena.saws.size() % 2 == 0 ? 0xFFFF9F1C : 0xFF38BDF8;
@@ -9995,7 +10078,7 @@ public final class Game {
                 + "  \u00b7  Best streak " + profile.bestStreak
                 + "  \u00b7  Best wave " + profile.bestWave
                 + "  \u00b7  Boss clears " + profile.bossClears, x, viewH - 30, 0x88FFFFFF);
-        g.text("Stick Duelist v0.3.29 \u00b7 built in Arena Agent Mode", x, viewH - 13, 0x66FFFFFF);
+        g.text("Stick Duelist v0.3.30 \u00b7 built in Arena Agent Mode", x, viewH - 13, 0x66FFFFFF);
 
         if (devCodeOpen) {
             drawDevCodeModal(g);
@@ -10093,10 +10176,11 @@ public final class Game {
         header(g, "HOW TO PLAY");
         String[] lines = {
                 "CONFIG B (Default): Stick ONLY moves/jumps/shields · Attack & Skill use Buttons!",
+                "Jump: tap UP for a short hop, hold briefly for full height; diagonal-up works too",
                 "Stand still & tap/drag the Hand or Target button to snipe without moving!",
                 "Tap, hold, or drag the Weapon Skill button to unleash your Special Move!",
                 "CONFIG A (Settings): Classic 1-stick — hold stick to attack, release gold ring for Skill",
-                "DOUBLE-MOVE the stick quickly left or right to EVADE / AIR-DASH!",
+                "Nudge left/right twice; re-center (keep thumb down in CONFIG A) to EVADE!",
                 "Every weapon has a different skill; its ring refills after each use",
                 "Weapons drop from the sky — stand on one and push DOWN to swap",
                 "Break an opponent's poise and they go DOWN, then recover on their own",
@@ -10367,7 +10451,7 @@ public final class Game {
         for (int i = 0; i < activeFighterCount; i++) {
             Fighter f = fighters[i];
             f.moveX = 0f;
-            f.jumpQueued = false;
+            f.clearQueuedJump();
             f.attackQueued = false;
             f.shieldHeld = false;
             f.queuedSkillT = 0f;
@@ -10704,6 +10788,22 @@ public final class Game {
 
     // ------------------------------------------------------------- inner types
 
+    private static final class DailyBountyLobbySnapshot {
+        final int arenaIndex;
+        final int battleModifier;
+        final int p2WeaponChoice;
+        final boolean arenaRandom;
+        final boolean useCustomArena;
+
+        DailyBountyLobbySnapshot(Game game) {
+            arenaIndex = game.arenaIndex;
+            battleModifier = game.battleModifier;
+            p2WeaponChoice = game.p2WeaponChoice;
+            arenaRandom = game.arenaRandom;
+            useCustomArena = game.useCustomArena;
+        }
+    }
+
     private static final class Btn {
         final RectF r = new RectF();
         int action;
@@ -10827,9 +10927,10 @@ public final class Game {
 
         void release(int id) {
             if (pointer == id) {
-                if (!skillFiredThisHold && holdAge > 0f && holdAge <= 0.15f && peakHorizDir != 0) {
+                if (!skillFiredThisHold && holdAge > 0f
+                        && holdAge <= EVADE_FLICK_MAX_HOLD && peakHorizDir != 0) {
                     tapDir = peakHorizDir;
-                    tapGapT = 0.28f;
+                    tapGapT = EVADE_FLICK_GAP;
                 }
                 pointer = -1;
                 dx = 0;
@@ -10868,6 +10969,7 @@ public final class Game {
             return pointer != -1;
         }
 
+        /** Global/cancel release: discard all gesture-combo state as well as held input. */
         void release() {
             pointer = -1;
             dx = 0f;
@@ -10884,6 +10986,13 @@ public final class Game {
             holdAge = 0f;
             skillFiredThisHold = false;
             actionBtnUsedThisHold = false;
+            peakHorizDir = 0;
+            tapDir = 0;
+            tapGapT = 0f;
+            nudgeDir = 0;
+            nudgePhase = 0;
+            nudgeTimer = 0f;
+            prevHorizStrong = false;
             baseX = homeX;
             baseY = homeY;
         }

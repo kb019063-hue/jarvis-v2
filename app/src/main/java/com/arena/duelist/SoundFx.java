@@ -3,6 +3,7 @@ package com.arena.duelist;
 import android.content.Context;
 import android.media.AudioAttributes;
 import android.media.SoundPool;
+import android.util.Log;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -26,31 +27,56 @@ public final class SoundFx {
 
     private static SoundPool pool;
     private static final int[] ids = new int[COUNT];
-    private static boolean ready;
+    private static final boolean[] loaded = new boolean[COUNT];
     private static boolean enabled = true;
 
-    public static void init(Context ctx) {
+    public static synchronized void init(Context ctx) {
+        release();
         try {
-            release();
             AudioAttributes attrs = new AudioAttributes.Builder()
                     .setUsage(AudioAttributes.USAGE_GAME)
                     .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                     .build();
-            pool = new SoundPool.Builder().setMaxStreams(8).setAudioAttributes(attrs).build();
+            final SoundPool created = new SoundPool.Builder()
+                    .setMaxStreams(8).setAudioAttributes(attrs).build();
+            pool = created;
+            created.setOnLoadCompleteListener(new SoundPool.OnLoadCompleteListener() {
+                @Override
+                public void onLoadComplete(SoundPool source, int sampleId, int status) {
+                    synchronized (SoundFx.class) {
+                        if (source != pool) {
+                            return;
+                        }
+                        for (int i = 0; i < COUNT; i++) {
+                            if (ids[i] == sampleId) {
+                                loaded[i] = status == 0;
+                                if (status != 0) {
+                                    Log.w("StickDuelist", "SFX sample " + i
+                                            + " failed to load (" + status + ")");
+                                }
+                                return;
+                            }
+                        }
+                    }
+                }
+            });
             for (int i = 0; i < COUNT; i++) {
                 File f = new File(ctx.getCacheDir(), "sfx" + i + ".wav");
                 if (!f.exists() || f.length() < 44) {
                     writeWav(f, build(i));
                 }
-                ids[i] = pool.load(f.getAbsolutePath(), 1);
+                ids[i] = created.load(f.getAbsolutePath(), 1);
+                if (ids[i] <= 0) {
+                    Log.w("StickDuelist", "SoundPool rejected SFX sample " + i);
+                }
             }
-            ready = true;
-        } catch (Throwable t) {
-            ready = false;
+        } catch (IOException | RuntimeException e) {
+            Log.w("StickDuelist", "Could not initialize sound effects", e);
+            release();
         }
     }
 
-    public static void setEnabled(boolean on) {
+    public static synchronized void setEnabled(boolean on) {
         enabled = on;
     }
 
@@ -58,25 +84,33 @@ public final class SoundFx {
         play(id, 1f);
     }
 
-    public static void play(int id, float volume) {
-        if (!ready || !enabled || pool == null || id < 0 || id >= COUNT) {
+    public static synchronized void play(int id, float volume) {
+        if (!enabled || pool == null || id < 0 || id >= COUNT
+                || !loaded[id] || ids[id] <= 0) {
             return;
         }
         try {
             pool.play(ids[id], volume, volume, 1, 0, 1f);
-        } catch (Throwable ignored) {
+        } catch (RuntimeException e) {
+            Log.w("StickDuelist", "Could not play SFX sample " + id, e);
         }
     }
 
-    public static void release() {
-        ready = false;
-        try {
-            if (pool != null) {
-                pool.release();
-            }
-        } catch (Throwable ignored) {
-        }
+    public static synchronized void release() {
+        SoundPool old = pool;
         pool = null;
+        for (int i = 0; i < COUNT; i++) {
+            ids[i] = 0;
+            loaded[i] = false;
+        }
+        if (old != null) {
+            try {
+                old.setOnLoadCompleteListener(null);
+                old.release();
+            } catch (RuntimeException e) {
+                Log.w("StickDuelist", "Could not release SoundPool", e);
+            }
+        }
     }
 
     // ---------------------------------------------------------------- synthesis

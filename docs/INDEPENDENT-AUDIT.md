@@ -1,10 +1,14 @@
-# Independent repository audit
+# Independent repository audit (historical snapshot)
 
 Date: 2026-10-23. Reviewed checkout: `46763c08969e1d2dd6428cd567c43ac31f117efa`.
 
-> This audit describes the pre-change checkout above. The subsequent 0.3.0 pass
-> addresses projectile ordering, vibration permission and lifecycle handling, and
-> adds independent football. See [the implementation update](IMPLEMENTATION-0.3.md).
+> This document describes an early checkout and is retained as audit history; its
+> roster counts, test counts and findings are not a description of the current
+> source. For the current scope, validation and fixes through `0.3.30`, see the
+> [current fidelity and reliability audit](FIDELITY-AUDIT.md). The subsequent
+> 0.3.0 pass addressed the early projectile-ordering, vibration-permission and
+> lifecycle findings, and added independent football. See
+> [the implementation update](IMPLEMENTATION-0.3.md).
 
 ## Verdict
 

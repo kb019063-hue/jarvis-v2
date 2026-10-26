@@ -28,6 +28,7 @@ run PickerFlow
 run MenuGraph
 run LayoutAudit
 run InputAudit
+run JumpFeel
 run ModeAudit
 run Draw
 run TestMirror

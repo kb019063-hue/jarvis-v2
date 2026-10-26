@@ -11,6 +11,17 @@ public final class Maps {
     public static final int HAZ_LAVA = 1;
     public static final int HAZ_SPIKES = 2;
 
+    public static final int CUSTOM_MAX_PLATFORMS = 17; // includes the guaranteed floor
+    public static final int CUSTOM_MAX_HAZARDS = 6;
+    public static final int CUSTOM_MAX_PADS = 4;
+    public static final int CUSTOM_MAX_BARRELS = 4;
+    public static final int CUSTOM_MAX_BUMPERS = 6;
+    public static final int CUSTOM_MAX_PORTALS = 3;
+    public static final int CUSTOM_MAX_PYLONS = 4;
+    public static final int CUSTOM_MAX_LASERS = 4;
+    public static final int CUSTOM_MAX_SAWS = 4;
+    private static final int CUSTOM_MAX_DATA_CHARS = 8192;
+
     public static final class Platform {
         public final RectF r;
         public final int style; // 0 stone, 1 wood, 2 metal, 3 crystal
@@ -495,7 +506,14 @@ public final class Maps {
             return;
         }
         resetCustomArena(a, true);
+        if (data.length() > CUSTOM_MAX_DATA_CHARS) {
+            return;
+        }
         String[] parts = data.split(";");
+        float left = a.bounds.left;
+        float top = a.bounds.top;
+        float right = a.bounds.right;
+        float bottom = a.bounds.bottom;
         for (int i = 0; i < parts.length; i++) {
             String[] tok = parts[i].split(",");
             if (tok.length < 2) continue;
@@ -503,43 +521,133 @@ public final class Maps {
                 String kind = tok[0];
                 if ("T".equals(kind)) {
                     applyTheme(a, Integer.parseInt(tok[1]));
-                } else if ("P".equals(kind) && tok.length >= 6 && a.platforms.size() < 16) {
-                    a.add(Float.parseFloat(tok[1]), Float.parseFloat(tok[2]),
-                            Float.parseFloat(tok[3]), Float.parseFloat(tok[4]),
-                            Integer.parseInt(tok[5]));
-                } else if ("H".equals(kind) && tok.length >= 6 && a.hazards.size() < 8) {
-                    a.haz(Float.parseFloat(tok[1]), Float.parseFloat(tok[2]),
-                            Float.parseFloat(tok[3]), Float.parseFloat(tok[4]),
-                            Integer.parseInt(tok[5]));
-                } else if ("J".equals(kind) && tok.length >= 4 && a.pads.size() < 4) {
-                    a.pad(Float.parseFloat(tok[1]), Float.parseFloat(tok[2]),
-                            Float.parseFloat(tok[3]));
-                } else if ("B".equals(kind) && tok.length >= 3 && a.barrelSpawns.size() < 4) {
-                    a.barrel(Float.parseFloat(tok[1]), Float.parseFloat(tok[2]));
-                } else if ("M".equals(kind) && tok.length >= 6 && a.bumpers.size() < 6) {
-                    a.bumper(Float.parseFloat(tok[1]), Float.parseFloat(tok[2]),
-                            Float.parseFloat(tok[3]), Float.parseFloat(tok[4]),
-                            Integer.parseInt(tok[5]));
-                } else if ("W".equals(kind) && tok.length >= 6 && a.portals.size() < 3) {
-                    a.portal(Float.parseFloat(tok[1]), Float.parseFloat(tok[2]),
-                            Float.parseFloat(tok[3]), Float.parseFloat(tok[4]),
-                            Integer.parseInt(tok[5]));
-                } else if ("K".equals(kind) && tok.length >= 4 && a.pylons.size() < 4) {
-                    a.pylon(Float.parseFloat(tok[1]), Float.parseFloat(tok[2]),
-                            Integer.parseInt(tok[3]));
-                } else if ("G".equals(kind) && tok.length >= 6 && a.lasers.size() < 4) {
-                    a.laser(Float.parseFloat(tok[1]), Float.parseFloat(tok[2]),
-                            Float.parseFloat(tok[3]), Float.parseFloat(tok[4]) / 100f,
-                            Integer.parseInt(tok[5]));
-                } else if ("S".equals(kind) && tok.length >= 9 && a.saws.size() < 4) {
-                    a.saw(Float.parseFloat(tok[1]), Float.parseFloat(tok[2]),
-                            Float.parseFloat(tok[3]), Float.parseFloat(tok[4]),
-                            Float.parseFloat(tok[5]) / 100f, Float.parseFloat(tok[6]) / 100f,
-                            Float.parseFloat(tok[7]), Integer.parseInt(tok[8]));
+                } else if ("P".equals(kind) && tok.length >= 6
+                        && a.platforms.size() < CUSTOM_MAX_PLATFORMS) {
+                    float x = Float.parseFloat(tok[1]);
+                    float y = Float.parseFloat(tok[2]);
+                    float w = Float.parseFloat(tok[3]);
+                    float h = Float.parseFloat(tok[4]);
+                    int style = Integer.parseInt(tok[5]);
+                    if (validRect(x, y, w, h, left, top, right, bottom) && style >= 0 && style <= 3) {
+                        a.add(x, y, w, h, style);
+                    }
+                } else if ("H".equals(kind) && tok.length >= 6
+                        && a.hazards.size() < CUSTOM_MAX_HAZARDS) {
+                    float x = Float.parseFloat(tok[1]);
+                    float y = Float.parseFloat(tok[2]);
+                    float w = Float.parseFloat(tok[3]);
+                    float h = Float.parseFloat(tok[4]);
+                    int type = Integer.parseInt(tok[5]);
+                    if (validRect(x, y, w, h, left, top, right, bottom)
+                            && type >= HAZ_WATER && type <= HAZ_SPIKES) {
+                        a.haz(x, y, w, h, type);
+                    }
+                } else if ("J".equals(kind) && tok.length >= 4 && a.pads.size() < CUSTOM_MAX_PADS) {
+                    float x = Float.parseFloat(tok[1]);
+                    float y = Float.parseFloat(tok[2]);
+                    float w = Float.parseFloat(tok[3]);
+                    if (validSpan(x, w, left, right) && inRange(y, top, bottom)) {
+                        a.pad(x, y, w);
+                    }
+                } else if ("B".equals(kind) && tok.length >= 3
+                        && a.barrelSpawns.size() < CUSTOM_MAX_BARRELS) {
+                    float x = Float.parseFloat(tok[1]);
+                    float y = Float.parseFloat(tok[2]);
+                    if (inRange(x, left, right) && inRange(y, top, bottom)) {
+                        a.barrel(x, y);
+                    }
+                } else if ("M".equals(kind) && tok.length >= 6
+                        && a.bumpers.size() < CUSTOM_MAX_BUMPERS) {
+                    float x = Float.parseFloat(tok[1]);
+                    float y = Float.parseFloat(tok[2]);
+                    float radius = Float.parseFloat(tok[3]);
+                    float bounce = Float.parseFloat(tok[4]);
+                    int color = Integer.parseInt(tok[5]);
+                    if (validCircle(x, y, radius, left, top, right, bottom)
+                            && radius <= 120f && finite(bounce) && bounce > 0f && bounce <= 2000f) {
+                        a.bumper(x, y, radius, bounce, color);
+                    }
+                } else if ("W".equals(kind) && tok.length >= 6
+                        && a.portals.size() < CUSTOM_MAX_PORTALS) {
+                    float ax = Float.parseFloat(tok[1]);
+                    float ay = Float.parseFloat(tok[2]);
+                    float bx = Float.parseFloat(tok[3]);
+                    float by = Float.parseFloat(tok[4]);
+                    int color = Integer.parseInt(tok[5]);
+                    float dx = bx - ax;
+                    float dy = by - ay;
+                    if (inRange(ax, left, right) && inRange(ay, top, bottom)
+                            && inRange(bx, left, right) && inRange(by, top, bottom)
+                            && dx * dx + dy * dy >= 60f * 60f) {
+                        a.portal(ax, ay, bx, by, color);
+                    }
+                } else if ("K".equals(kind) && tok.length >= 4 && a.pylons.size() < CUSTOM_MAX_PYLONS) {
+                    float x = Float.parseFloat(tok[1]);
+                    float y = Float.parseFloat(tok[2]);
+                    int color = Integer.parseInt(tok[3]);
+                    if (inRange(x, left, right) && inRange(y, top, bottom)) {
+                        a.pylon(x, y, color);
+                    }
+                } else if ("G".equals(kind) && tok.length >= 6 && a.lasers.size() < CUSTOM_MAX_LASERS) {
+                    float x = Float.parseFloat(tok[1]);
+                    float y1 = Float.parseFloat(tok[2]);
+                    float y2 = Float.parseFloat(tok[3]);
+                    float phase = Float.parseFloat(tok[4]) / 100f;
+                    int color = Integer.parseInt(tok[5]);
+                    if (inRange(x, left, right) && inRange(y1, top, bottom)
+                            && inRange(y2, top, bottom) && y2 > y1
+                            && finite(phase) && Math.abs(phase) <= 100f) {
+                        a.laser(x, y1, y2, phase, color);
+                    }
+                } else if ("S".equals(kind) && tok.length >= 9 && a.saws.size() < CUSTOM_MAX_SAWS) {
+                    float x = Float.parseFloat(tok[1]);
+                    float y = Float.parseFloat(tok[2]);
+                    float ampX = Float.parseFloat(tok[3]);
+                    float ampY = Float.parseFloat(tok[4]);
+                    float freq = Float.parseFloat(tok[5]) / 100f;
+                    float phase = Float.parseFloat(tok[6]) / 100f;
+                    float radius = Float.parseFloat(tok[7]);
+                    int color = Integer.parseInt(tok[8]);
+                    if (finite(x) && finite(y) && finite(ampX) && finite(ampY)
+                            && ampX >= 0f && ampY >= 0f && freq >= 0f && freq <= 10f
+                            && finite(phase) && Math.abs(phase) <= 100f
+                            && finite(radius) && radius >= 4f && radius <= 100f
+                            && x - ampX - radius >= left && x + ampX + radius <= right
+                            && y - ampY - radius >= top && y + ampY + radius <= bottom) {
+                        a.saw(x, y, ampX, ampY, freq, phase, radius, color);
+                    }
                 }
             } catch (NumberFormatException ignored) {
+                // Ignore a corrupt record; the guaranteed base floor remains intact.
             }
         }
+    }
+
+    private static boolean finite(float value) {
+        return !Float.isNaN(value) && !Float.isInfinite(value);
+    }
+
+    private static boolean inRange(float value, float min, float max) {
+        return finite(value) && value >= min && value <= max;
+    }
+
+    private static boolean validRect(float x, float y, float w, float h,
+                                     float left, float top, float right, float bottom) {
+        return finite(x) && finite(y) && finite(w) && finite(h)
+                && w > 0f && h > 0f && x >= left && y >= top
+                && x <= right && y <= bottom && w <= right - x && h <= bottom - y;
+    }
+
+    private static boolean validSpan(float center, float width, float left, float right) {
+        return finite(center) && finite(width) && width > 0f
+                && center - width * 0.5f >= left && center + width * 0.5f <= right;
+    }
+
+    private static boolean validCircle(float x, float y, float radius,
+                                       float left, float top, float right, float bottom) {
+        return finite(x) && finite(y) && finite(radius) && radius > 0f
+                && x - radius >= left && x + radius <= right
+                && y - radius >= top && y + radius <= bottom;
     }
 
     /** Nudges a spawn x onto the nearest platform so nobody starts over a pit. */

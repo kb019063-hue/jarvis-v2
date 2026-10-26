@@ -18,6 +18,14 @@ public final class Fighter {
      * about a quarter of normal gravity: floaty, but jumps still land.
      */
     private static final float ZERO_G_GRAVITY = 450f;
+    /** Ordinary jump arc: a brisk launch with enough height for the tallest arena tier. */
+    private static final float JUMP_LAUNCH_SPEED = 728f;
+    private static final float JUMP_CUT_SPEED = 400f;
+    private static final float JUMP_RISE_GRAVITY = 1500f;
+    private static final float JUMP_FALL_GRAVITY = 2200f;
+    private static final float JUMP_BUFFER_TIME = 0.12f;
+    private static final float JUMP_CUT_WINDOW = 0.22f;
+    private static final float COYOTE_TIME = 0.12f;
     /** Deceleration (px/s^2) applied to knockback and dash impulses. */
     private static final float IMPULSE_BRAKE = 1200f;
     public static final float FEET = 30f;
@@ -283,6 +291,12 @@ public final class Fighter {
 
     private float prevBottom, prevTop;
     private float coyote;
+    private float jumpBufferT;
+    private float jumpCutT;
+    private boolean jumpInputTracked;
+    private boolean jumpInputHeld;
+    /** Set only for the simulation step in which a queued/ buffered jump launches. */
+    public boolean jumpedThisFrame;
 
     public Fighter(int id, String name, float x, float y, boolean cpu) {
         this.id = id;
@@ -359,6 +373,12 @@ public final class Fighter {
         prevWeaponTipY = prevWeaponHandY + (float) Math.sin(angle) * weaponReach();
     }
 
+    /** Track the human jump gesture separately from its one-shot jump press. */
+    public void setJumpInputHeld(boolean held) {
+        jumpInputTracked = true;
+        jumpInputHeld = held;
+    }
+
     /** Queue input for this frame (called by human controls or CPU). */
     public void input(float mx, float ax, float ay, boolean jump, boolean atk, boolean shield) {
         this.moveX = mx;
@@ -375,14 +395,35 @@ public final class Fighter {
 
     public void jump() {
         if (onGround || coyote > 0f) {
-            // Smooth, controlled platformer arc (-685 against 1400 gravity = 168 px
-            // apex): clears all 130-140 px arena tier steps cleanly without
-            // rocketing upward too fast.
-            vy = -685f * jumpScale;
+            // 728 px/s against 1500 px/s^2 measures about 171 px of full-jump
+            // height at 60 Hz; stronger falling gravity makes landings less floaty.
+            vy = -JUMP_LAUNCH_SPEED * jumpScale;
             onGround = false;
             crouch = false;
             coyote = 0f;
+            jumpBufferT = 0f;
+            jumpCutT = jumpInputTracked ? JUMP_CUT_WINDOW : 0f;
+            jumpedThisFrame = true;
         }
+    }
+
+    /** Launch from an arena jump pad without allowing a short-hop release to cancel the boost. */
+    public void launchFromJumpPad(float launchSpeed) {
+        vy = -Math.abs(launchSpeed) * jumpScale;
+        onGround = false;
+        jumpBufferT = 0f;
+        jumpCutT = 0f;
+    }
+
+    /** External knockback/launches supersede the player's jump-height control. */
+    public void cancelJumpCut() {
+        jumpCutT = 0f;
+    }
+
+    /** Cancel a buffered jump when controls are globally released (pause, menu or round end). */
+    public void clearQueuedJump() {
+        jumpQueued = false;
+        jumpBufferT = 0f;
     }
 
     /** Orient the fighter horizontally (+1 right, -1 left) with matching aim/pose. */
@@ -431,6 +472,8 @@ public final class Fighter {
                 } else {
                     health -= dmg;
                 }
+                jumpBufferT = 0f;
+                jumpCutT = 0f;
                 vx += kx * 0.22f;
                 vy += Math.max(0f, ky * 0.10f);
                 wobX -= kx * 0.003f;
@@ -465,6 +508,8 @@ public final class Fighter {
         } else {
             health -= dmg;
         }
+        jumpBufferT = 0f;
+        jumpCutT = 0f;
         vx += kx;
         vy += ky;
         // the head lags behind the body on impact, opposite to the knockback
@@ -515,6 +560,8 @@ public final class Fighter {
         attacking = false;
         attackQueued = false;
         jumpQueued = false;
+        jumpBufferT = 0f;
+        jumpCutT = 0f;
         swingBoost = 0f;
         skillDashT = 0f;
         skillGroundSafe = false;
@@ -545,6 +592,8 @@ public final class Fighter {
         attacking = false;
         attackQueued = false;
         jumpQueued = false;
+        jumpBufferT = 0f;
+        jumpCutT = 0f;
         limp = 0f;
         poseNow();
         if (body != null) {
@@ -562,6 +611,9 @@ public final class Fighter {
         }
         dead = true;
         health = 0f;
+        jumpQueued = false;
+        jumpBufferT = 0f;
+        jumpCutT = 0f;
         attacking = false;
         skillDashT = 0f;
         skillArmorT = 0f;
@@ -801,6 +853,7 @@ public final class Fighter {
     public void update(float dt, Maps.Arena arena, boolean gravityOn, boolean shieldAllowed,
                        boolean inputAllowed) {
         captureWeaponPose();
+        jumpedThisFrame = false;
         anim += dt;
         if (spawnT > 0) {
             spawnT -= dt;
@@ -936,6 +989,8 @@ public final class Fighter {
             downT += dt;
             attackQueued = false;
             jumpQueued = false;
+            jumpBufferT = 0f;
+            jumpCutT = 0f;
             attacking = false;
             shieldOn = false;
             stepScarf(dt);
@@ -990,6 +1045,9 @@ public final class Fighter {
             // never accept queued actions or carry movement over from combat.
             attackQueued = false;
             jumpQueued = false;
+            jumpBufferT = 0f;
+            jumpCutT = 0f;
+            jumpInputHeld = false;
             shieldHeld = false;
             moveX = 0f;
             attacking = false;
@@ -1070,7 +1128,7 @@ public final class Fighter {
                 y = mantleTargetY;
                 onGround = true;
                 airEvadeUsed = false;
-                coyote = 0.1f;
+                coyote = COYOTE_TIME;
                 mantleCooldown = 0.28f;
                 landed = true;
                 landSquashT = 0.12f;
@@ -1128,13 +1186,33 @@ public final class Fighter {
         if (jumpQueued) {
             jumpQueued = false;
             if (canAct) {
+                jumpBufferT = JUMP_BUFFER_TIME;
+            }
+        }
+        if (jumpBufferT > 0f) {
+            if (canAct && (onGround || coyote > 0f)) {
                 jump();
+            } else {
+                jumpBufferT = Math.max(0f, jumpBufferT - dt);
+            }
+        }
+        if (jumpCutT > 0f) {
+            if (vy >= 0f) {
+                jumpCutT = 0f;
+            } else if (jumpInputTracked && !jumpInputHeld) {
+                // Release-up early for a deliberate short hop; holding through
+                // this window keeps the full-height route jump.
+                vy = Math.max(vy, -JUMP_CUT_SPEED * jumpScale);
+                jumpCutT = 0f;
+            } else {
+                jumpCutT = Math.max(0f, jumpCutT - dt);
             }
         }
 
         // Gravity (toggleable "space" rule)
         if (gravityOn) {
-            vy += 1400f * gravityScale * dt;
+            float gravity = (vy > 0f ? JUMP_FALL_GRAVITY : JUMP_RISE_GRAVITY) * gravityScale;
+            vy += gravity * dt;
             if (weapon == Weapons.UMBRELLA && !onGround && !crouch && !down && !dead && vy > 215f) {
                 vy = 215f;
             } else if (vy > 1350f) {
@@ -1196,7 +1274,7 @@ public final class Fighter {
             }
         }
         if (onGround) {
-            coyote = 0.1f;
+            coyote = COYOTE_TIME;
             walkPhase += Math.abs(vx) * dt * 0.035f;
         } else {
             coyote -= dt;
@@ -2009,6 +2087,11 @@ public final class Fighter {
         aimX = facing >= 0 ? 1f : -1f;
         aimY = 0f;
         jumpQueued = false;
+        jumpBufferT = 0f;
+        jumpCutT = 0f;
+        jumpInputTracked = false;
+        jumpInputHeld = false;
+        jumpedThisFrame = false;
         attackQueued = false;
         shieldHeld = false;
         landed = false;

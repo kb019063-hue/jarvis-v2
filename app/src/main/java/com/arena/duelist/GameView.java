@@ -13,9 +13,12 @@ import android.view.SurfaceView;
  */
 public final class GameView extends SurfaceView implements SurfaceHolder.Callback {
 
-    private static final long FRAME_MS = 16;
+    private static final long ACTIVE_FRAME_NS = 1_000_000_000L / 60L;
+    private static final long IDLE_FRAME_NS = 1_000_000_000L / 30L;
     private static final float FIXED_DT = 1f / 60f;
-    private static final int MAX_STEPS = 5;
+    private static final float MAX_ELAPSED = 0.10f;
+    // Seven fixed steps can consume the 100 ms elapsed cap plus one prior fraction.
+    private static final int MAX_STEPS = 7;
 
     private GameThread thread;
     private final Game game;
@@ -25,7 +28,6 @@ public final class GameView extends SurfaceView implements SurfaceHolder.Callbac
     public GameView(Context context) {
         super(context);
         setFocusable(true);
-        setKeepScreenOn(true);
         getHolder().addCallback(this);
         game = new Game(context, new Game.Host() {
             @Override
@@ -140,6 +142,10 @@ public final class GameView extends SurfaceView implements SurfaceHolder.Callbac
     }
 
     /** Fixed-ish timestep render/draw loop. */
+    static long targetFrameIntervalNs(boolean activeMatch) {
+        return activeMatch ? ACTIVE_FRAME_NS : IDLE_FRAME_NS;
+    }
+
     private final class GameThread extends Thread {
 
         private final SurfaceHolder holder;
@@ -162,16 +168,17 @@ public final class GameView extends SurfaceView implements SurfaceHolder.Callbac
                 long now = System.nanoTime();
                 float elapsed = (now - last) / 1_000_000_000f;
                 last = now;
-                accumulator += Math.min(elapsed, 0.10f);
+                accumulator += Math.min(elapsed, MAX_ELAPSED);
                 int steps = 0;
                 while (alive && running && accumulator >= FIXED_DT && steps < MAX_STEPS) {
                     game.tick(FIXED_DT);
                     accumulator -= FIXED_DT;
                     steps++;
                 }
-                if (steps == MAX_STEPS) {
-                    // Do not retain a spiral-of-death backlog after a long hitch.
-                    accumulator = 0f;
+                if (steps == MAX_STEPS && accumulator >= FIXED_DT) {
+                    // Drop only whole overdue ticks after sustained overload; retain
+                    // the fractional remainder so one hitch does not reset phase.
+                    accumulator %= FIXED_DT;
                 }
 
                 if (!alive || !running) break;
@@ -195,11 +202,11 @@ public final class GameView extends SurfaceView implements SurfaceHolder.Callbac
                     }
                 }
 
-                long spent = (System.nanoTime() - now) / 1_000_000L;
-                long sleep = FRAME_MS - spent;
-                if (sleep > 0) {
+                long spentNs = System.nanoTime() - now;
+                long sleepNs = targetFrameIntervalNs(game.wantsHighFrameRate()) - spentNs;
+                if (sleepNs > 0L) {
                     try {
-                        Thread.sleep(sleep);
+                        Thread.sleep(sleepNs / 1_000_000L, (int) (sleepNs % 1_000_000L));
                     } catch (InterruptedException ie) {
                         return;
                     }
