@@ -437,7 +437,11 @@ See [the playability notes](docs/IMPLEMENTATION-0.3.1.md). This remains a test b
 
 ## Validation
 
-The repository currently contains **146 authored Robolectric test methods across three suites**, plus a separate headless verification battery. Coverage spans combat, all weapon skills, CPU navigation, every arena, match/football timing and scoring, persistence, menus, multi-touch, rendering, and gameplay timing. New audit regressions cover Daily Bounty lobby restoration/restarts, maximum custom-map round-trips and invalid geometry, successful double-flick/held-nudge evades and cancellation, Tesla Arc shield-break bookkeeping, active/idle display policy, SoundPool load completion, TTS language fallback, jump height/buffering/coyote time, allocation-free HUD/title text, Config B's 1P-only scope, once-per-round Burst Escape, Crown Rush K.O. attribution, corrupt preference ordinals, four-pointer 4P multi-touch, and on-device frame telemetry. See [`docs/DEVICE-VALIDATION.md`](docs/DEVICE-VALIDATION.md) for the physical-device soak protocol.
+The repository currently contains **147 authored Robolectric test methods across three suites**, plus a separate headless verification battery. Coverage spans combat, all weapon skills, CPU navigation, every arena, match/football timing and scoring, persistence, menus, multi-touch, rendering, gameplay timing, and the on-device diagnostics recorder. New audit regressions cover Daily Bounty lobby restoration/restarts, maximum custom-map round-trips and invalid geometry, successful double-flick/held-nudge evades and cancellation, Tesla Arc shield-break bookkeeping, active/idle display policy, SoundPool load completion, TTS language fallback, jump height/buffering/coyote time, allocation-free HUD/title text, Config B's 1P-only scope, once-per-round Burst Escape, Crown Rush K.O. attribution, corrupt preference ordinals, four-pointer 4P multi-touch, on-device frame telemetry, and JSONL report export. See [`docs/DEVICE-VALIDATION.md`](docs/DEVICE-VALIDATION.md) for the physical-device soak protocol.
+
+### Device diagnostics recorder (no ADB required)
+
+`v0.3.32` adds an in-game **DIAGNOSTICS** button in Settings. Tap it, then **RECORD**, play a demanding match (e.g. 4P Party for ~30 minutes), and tap **SAVE REPORT**. The app writes a `.jsonl` file to `Android/data/<package>/files/diagnostics/` — visible to file managers on Android 9 — and **SAVE REPORT** opens the system document picker so you can copy it to Downloads or Drive. The report contains device/build metadata, one row per 5-second `FrameHealth` window, and lifecycle/audio/touch/user-mark events. Commit that file under [`docs/device-reports/`](docs/device-reports/README.md) on `main` and tell the agent the path; the agent fetches `origin/main` and analyses it with `git show`. The older `adb logcat` / Perfetto path still works and is documented in [`DEVICE-VALIDATION.md`](docs/DEVICE-VALIDATION.md).
 
 Android CI is configured to run `assembleDebug` and `testDebugUnitTest`, publish rendered screenshots, and upload an installable APK. A green build is not a substitute for physical-device gameplay testing; touch feel, OEM audio/TTS, sustained performance and full original-game parity remain separate validation tasks.
 
@@ -450,13 +454,13 @@ There are two build paths, and the fast one does not need Android at all.
 ```bash
 tools/headless/bootstrap.sh   # once per fresh checkout: fetches a JRE, javac and android.jar
 tools/headless/build.sh       # compile stubs, API check, game, probes and test sources
-tools/headless/battery        # 36 deterministic probes against the real engine
+tools/headless/battery        # 37 deterministic probes against the real engine
 ```
 
-The current run compiles the game with a 32-file `android.*` stub layer,
-checks it against the real API 29 `android.jar`, builds all 35 probe sources
+The current run compiles the game with a 36-file `android.*` stub layer,
+checks it against the real API 29 `android.jar`, builds all 45 probe sources
 in `tools/verify`, and typechecks the Robolectric sources. The full battery took
-about 100 seconds in the audit sandbox. Screenshots can be rasterised without a device:
+about 75 seconds in the audit sandbox. Screenshots can be rasterised without a device:
 
 ```bash
 tools/headless/probe Shots /tmp/shots 1600 720
@@ -475,15 +479,16 @@ gradle assembleDebug
 gradle testDebugUnitTest
 ```
 
-No Gradle wrapper is committed. CI installs Gradle 8.7 and the SDK, then publishes `stick-duelist-<run>.apk`. The application metadata is currently `versionCode 35`, `versionName 0.3.31`.
+No Gradle wrapper is committed. CI installs Gradle 8.7 and the SDK, then publishes `stick-duelist-<run>.apk`. The application metadata is currently `versionCode 36`, `versionName 0.3.32`.
 
 ## Structure
 
 ```text
 app/src/main/java/com/arena/duelist/
-  MainActivity.java   activity, immersive fullscreen, TTS announcer, haptics
+  MainActivity.java   activity, immersive fullscreen, TTS announcer, haptics, diagnostics export
   GameView.java       SurfaceView, fixed-step loop, multi-touch routing, on-device frame telemetry hook
   FrameHealth.java    allocation-free frame-time ring buffer; p50/p95/p99, dropped frames, GC/battery/thermal log
+  Diagnostics.java    JSONL soak recorder, event markers, app-specific file + SAF export
   TextBuf.java        reusable CharSequence labels for allocation-free HUD/menu text
   Game.java           screens, match flow, dual-path double-move Evasion & Perfect Dodge, Daily Bounty, Arms Race / Bomb Tag / Crown Rush / KOOUT / Party, Special Skill engine, Weapon Mastery, stage saws/lasers & 3-slot map editor
   Fighter.java        movement, 3 evasion techniques & ghost afterimages, Golden Fists & Mastery glints, skill dash cliff-brake & armor, thermal burn & frost, wind tunnels, smooth jump/mantle, attacks, shield
@@ -498,7 +503,7 @@ app/src/main/java/com/arena/duelist/
   SoundFx.java        on-device synthesized sound effects
   Profile.java        coins, XP/levels, 50-weapon Mastery XP, 12 achievements, Daily Bounty & daily streak, back gear, 3-slot custom maps & records
 app/src/test/java/com/arena/duelist/    Robolectric suites (run in CI)
-tools/verify/                          43 headless probe sources (36 in the battery)
+tools/verify/                          45 headless probe sources (37 in the battery)
 tools/headless/                        bootstrap, build, stubs, JUnit fakes, battery
 ```
 
@@ -513,7 +518,7 @@ tools/headless/                        bootstrap, build, stubs, JUnit fakes, bat
 - [x] In-game Custom Map Editor (3 independent custom slots, 12 brushes including patrolling plasma sawblades, cycling plasma laser gates, skill pylons, shock bumpers, mirrored warp portals & 6 themes)
 - [x] Player Progression, Rank XP, Per-Weapon Mastery Ranks (`Bronze`/`Silver`/`Gold`), Daily Bounty Bout, 12 Achievements, Daily Login Rewards & 3-Tier Wardrobe (Skins, Headgear, Wings & Back Gear)
 - [ ] Wi-Fi/LAN multiplayer
-- [ ] Physical-device gameplay/performance validation (instrumentation and soak protocol are ready in `docs/DEVICE-VALIDATION.md`)
+- [ ] Physical-device gameplay/performance validation (in-app recorder, JSONL export and soak protocol are ready in `docs/DEVICE-VALIDATION.md`; reports go in `docs/device-reports/`)
 - [ ] Production signing, store assets and release hardening
 
 ---

@@ -20,6 +20,20 @@ public final class Game {
         void vibrate(int ms);
 
         void sfx(int id);
+
+        // Optional on-device diagnostics hooks. Default no-ops keep every
+        // headless/test host compiling without changes.
+        default void startDiagnostics(String session) { }
+
+        default void stopDiagnostics() { }
+
+        default boolean diagnosticsRecording() { return false; }
+
+        default String diagnosticsPath() { return ""; }
+
+        default void exportDiagnostics() { }
+
+        default void markDiagnostics(String event) { }
     }
 
     // screens
@@ -202,6 +216,12 @@ public final class Game {
     static final int A_DEV_CODE_CLOSE = 901;
     static final int A_DEV_CODE_CLEAR = 902;
     static final int A_DEV_CODE_DIGIT_BASE = 910; // 910..919 = digits 0..9
+    // On-device diagnostics modal. Kept above every action range above.
+    private static final int A_DIAG_OPEN = 920;
+    private static final int A_DIAG_RECORD = 921;
+    private static final int A_DIAG_EXPORT = 922;
+    private static final int A_DIAG_MARK = 923;
+    private static final int A_DIAG_CLOSE = 924;
     private static final String[] DIGIT_LABELS = {
             "0", "1", "2", "3", "4", "5", "6", "7", "8", "9"
     };
@@ -530,6 +550,7 @@ public final class Game {
     private final RectF pauseRect = new RectF();
     private float tmpAimX, tmpAimY;
     private boolean devCodeOpen;
+    private boolean diagOpen;
     private final char[] devCodeDigits = new char[4];
     private int devCodeLen;
     private int devCodeStatus; // 0 = prompt, 1 = unlocked, 2 = invalid code
@@ -1269,6 +1290,7 @@ public final class Game {
                 break;
             case A_SETTINGS:
                 devCodeOpen = false;
+                diagOpen = false;
                 screen = S_SETTINGS;
                 break;
             case A_STYLE:
@@ -1282,6 +1304,8 @@ public final class Game {
                 p2WeaponsOpen = false;
                 mapEditorOpen = false;
                 trophiesOpen = false;
+                devCodeOpen = false;
+                diagOpen = false;
                 if (screen == S_MAPS && mapsFromLoadout) {
                     // came here from the weapon picker: go back to it rather
                     // than throwing the player out of their setup
@@ -1368,9 +1392,33 @@ public final class Game {
                 announce("Configuration B, 1P Buttons");
                 break;
             case A_DEV_CODE_TOGGLE:
+                diagOpen = false;
                 devCodeOpen = !devCodeOpen;
                 devCodeLen = 0;
                 devCodeStatus = profile.ownedCount() == Weapons.COUNT ? 1 : 0;
+                break;
+            case A_DIAG_OPEN:
+                devCodeOpen = false;
+                diagOpen = true;
+                break;
+            case A_DIAG_CLOSE:
+                diagOpen = false;
+                break;
+            case A_DIAG_RECORD:
+                if (host.diagnosticsRecording()) {
+                    host.stopDiagnostics();
+                    announce("Diagnostics stopped");
+                } else {
+                    host.startDiagnostics(diagnosticsSession());
+                    announce("Diagnostics recording");
+                }
+                break;
+            case A_DIAG_EXPORT:
+                host.exportDiagnostics();
+                break;
+            case A_DIAG_MARK:
+                host.markDiagnostics("user_mark");
+                announce("Lag marked");
                 break;
             case A_DEV_CODE_CLOSE:
                 devCodeOpen = false;
@@ -1468,6 +1516,11 @@ public final class Game {
             uiBtnCount = 0;
             return true;
         }
+        if (screen == S_SETTINGS && diagOpen) {
+            diagOpen = false;
+            uiBtnCount = 0;
+            return true;
+        }
         if (screen != S_TITLE) {
             restoreDailyBountyLobby();
             screen = S_TITLE;
@@ -1478,6 +1531,7 @@ public final class Game {
             mapEditorOpen = false;
             trophiesOpen = false;
             devCodeOpen = false;
+            diagOpen = false;
             // Back is a screen transition too: do not leave the old menu's
             // buttons tappable until the next draw rebuilds the title hitboxes.
             uiBtnCount = 0;
@@ -8818,6 +8872,20 @@ public final class Game {
         }
     }
 
+    /** Human-readable session descriptor stored in the diagnostics report header. */
+    private String diagnosticsSession() {
+        int m = (screen == S_PLAY || screen == S_RESULT) ? mode : pendingMode;
+        String rule = m == M_PARTY ? PARTY_RULE_LABELS[partyRule] : "";
+        String arena = arenaIndex >= 0 && arenaIndex < Maps.ALL.length
+                ? Maps.ALL[arenaIndex].name : "custom";
+        int mod = Math.max(0, Math.min(MODIFIER_NAMES.length - 1, battleModifier));
+        return modeTitle(m) + " | " + rule + " | humans=" + partyHumans
+                + " | fighters=" + activeFighterCount + " | arena=" + arena
+                + " | mod=" + MODIFIER_NAMES[mod]
+                + " | cfg=" + (profile.controlConfig == Profile.CTRL_CONFIG_A ? "A" : "B")
+                + " | sound=" + profile.sound + " | voice=" + profile.voice;
+    }
+
     /**
      * Supreme Duelist Stickman-style pre-match lobby:
      *  - Center: live arena preview with left/right arrows, Random/All-Maps chips, and FIGHT! button
@@ -10377,12 +10445,71 @@ public final class Game {
                 .append("  \u00b7  Best wave ").append(profile.bestWave)
                 .append("  \u00b7  Boss clears ").append(profile.bossClears);
         g.text(uiText, x, viewH - 30, 0x88FFFFFF);
-        g.text("Stick Duelist v0.3.31 \u00b7 built in Arena Agent Mode", x, viewH - 13, 0x66FFFFFF);
+        g.text("Stick Duelist v0.3.32 \u00b7 built in Arena Agent Mode", x, viewH - 13, 0x66FFFFFF);
+
+        // Bottom-right entry point for the on-device soak recorder. Placed to
+        // the right of the footer text so LayoutAudit still sees clean hitboxes.
+        float diagW = Math.min(168f, Math.max(120f, viewW - 240f));
+        float diagX = Math.max(8f, viewW - diagW - 24f);
+        btn(g, diagX, viewH - 52f, diagW, 28f,
+                "DIAGNOSTICS", A_DIAG_OPEN, 0xFF334155);
 
         if (devCodeOpen) {
             drawDevCodeModal(g);
         }
+        if (diagOpen) {
+            drawDiagModal(g);
+        }
         c.restore();
+    }
+
+    /** Zero-allocation-friendly modal controlling the on-device soak recorder. */
+    private void drawDiagModal(Painter g) {
+        uiBtnCount = 0; // modal owns input exclusively while open
+        g.rect(0f, 0f, viewW, viewH, 0xCC060913);
+
+        float mw = Math.min(440f, viewW - 36f);
+        float mh = 318f;
+        float mx = (viewW - mw) * 0.5f;
+        float my = (viewH - mh) * 0.5f;
+        g.rrect(mx, my, mw, mh, 16f, 0xF5111827);
+        g.rrectStroke(mx, my, mw, mh, 16f, 2.0f, 0x664ADE80);
+
+        g.size(16f);
+        g.textCenter("DEVICE DIAGNOSTICS", mx + mw * 0.5f, my + 30f, 0xFF4ADE80);
+        g.size(10.5f);
+        g.textCenter("Play a 30 min soak, then SAVE REPORT and send the .jsonl to main.",
+                mx + mw * 0.5f, my + 50f, 0xAACBD5E1);
+
+        boolean rec = host.diagnosticsRecording();
+        String path = host.diagnosticsPath();
+        g.size(11f);
+        g.text(rec ? "RECORDING" : "NOT RECORDING", mx + 20f, my + 76f,
+                rec ? 0xFF4ADE80 : 0xFF8A93A8);
+        g.size(9.5f);
+        if (path == null || path.isEmpty()) {
+            g.text("File: Android/data/<pkg>/files/diagnostics/", mx + 20f, my + 92f, 0x88CBD5E1);
+        } else {
+            g.text("File: " + path, mx + 20f, my + 92f, 0x88CBD5E1);
+        }
+
+        float bw = (mw - 56f) * 0.5f;
+        float bh = 40f;
+        float row1 = my + 108f;
+        float row2 = row1 + bh + 12f;
+        btn(g, mx + 20f, row1, bw, bh, rec ? "STOP RECORDING" : "RECORD",
+                A_DIAG_RECORD, rec ? 0xFFFF6B8A : 0xFF2EA043);
+        btn(g, mx + 28f + bw, row1, bw, bh, "SAVE REPORT", A_DIAG_EXPORT, 0xFF4D9BFF);
+        btn(g, mx + 20f, row2, bw, bh, "MARK LAG", A_DIAG_MARK, 0xFFD97706);
+        btn(g, mx + 28f + bw, row2, bw, bh, "CLOSE", A_DIAG_CLOSE, 0xFF334155);
+
+        g.size(9.5f);
+        g.textCenter("Android 9: file manager -> Android/data/com.arena.duelist.debug/files/diagnostics/",
+                mx + mw * 0.5f, my + mh - 46f, 0x88CBD5E1);
+        g.textCenter("SAVE REPORT stops recording and opens the system file picker.",
+                mx + mw * 0.5f, my + mh - 30f, 0x88CBD5E1);
+        g.textCenter("Then commit the .jsonl to main and tell the agent the path.",
+                mx + mw * 0.5f, my + mh - 14f, 0x88CBD5E1);
     }
 
     /** Zero-allocation in-game numeric keypad modal for entering the 4-digit developer unlock code. */
@@ -10746,6 +10873,10 @@ public final class Game {
 
     boolean debugIsDevCodeOpen() {
         return devCodeOpen;
+    }
+
+    boolean debugIsDiagOpen() {
+        return diagOpen;
     }
 
     /** Drops every held pointer and every queued gameplay action. */

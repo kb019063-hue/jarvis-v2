@@ -8,6 +8,7 @@ import static org.junit.Assert.assertTrue;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
+import android.net.Uri;
 
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -16,8 +17,12 @@ import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
 import org.robolectric.annotation.GraphicsMode;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
 
 /**
  * Smoke tests: drive real matches through the engine while rendering every
@@ -4847,6 +4852,59 @@ public class SmokeTest {
         assertTrue(tapAction("A_START_MATCH"));
         assertEquals("P1 spawns holding Energy Blade unlocked via dev code",
                 Weapons.ENERGY_BLADE, game.debugFighter(0).weapon);
+    }
+
+    @Test
+    public void diagnosticsRecorderWritesAndExportsJsonl() throws Exception {
+        File dir = new File(System.getProperty("java.io.tmpdir"),
+                "duelist-diag-smoke-" + System.nanoTime());
+        System.setProperty("duelist.external.dir", dir.getAbsolutePath());
+        Context ctx = RuntimeEnvironment.getApplication();
+        Diagnostics d = Diagnostics.get();
+        d.attach(ctx);
+
+        assertTrue("Diagnostics starts", d.start(ctx, "SMOKE TEST"));
+        d.onReport("frames=300 p50=8.2ms p95=17.9ms p99=31.4ms dropped=12 "
+                + "gcCountDelta=2 gcTimeDelta=6 battery=78% thermal=0 api=29");
+        d.mark("action_cancel");
+        File src = d.currentFile();
+        assertNotNull("Report file exists", src);
+        d.stop();
+        assertFalse("Recording stopped", d.isRecording());
+
+        String text = readAll(src);
+        assertTrue("Meta line present", text.contains("\"type\":\"meta\""));
+        assertTrue("Session recorded", text.contains("\"session\":\"SMOKE TEST\""));
+        assertTrue("Percentile parsed", text.contains("\"p95\":17.9"));
+        assertTrue("Event recorded", text.contains("\"name\":\"action_cancel\""));
+        assertTrue("Stop event recorded", text.contains("\"name\":\"recording_stopped\""));
+
+        File exported = new File(dir, "export.jsonl");
+        assertTrue("Report exports", d.copyTo(Uri.fromFile(exported)));
+        assertEquals("Exported bytes match", text, readAll(exported));
+
+        // The settings screen exposes the recorder modal.
+        boot();
+        assertTrue(tapAction("A_SETTINGS"));
+        assertTrue(tapAction("A_DIAG_OPEN"));
+        assertTrue("Diagnostics modal opens", game.debugIsDiagOpen());
+        assertTrue(tapAction("A_DIAG_CLOSE"));
+        assertFalse("Diagnostics modal closes", game.debugIsDiagOpen());
+    }
+
+    private static String readAll(File f) throws IOException {
+        InputStream in = new FileInputStream(f);
+        try {
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buf = new byte[4096];
+            int n;
+            while ((n = in.read(buf)) > 0) {
+                out.write(buf, 0, n);
+            }
+            return new String(out.toByteArray(), "UTF-8");
+        } finally {
+            in.close();
+        }
     }
 
 }

@@ -51,6 +51,7 @@ public final class SoundFx {
                             if (ids[i] == sampleId) {
                                 loaded[i] = status == 0;
                                 if (status != 0) {
+                                    Diagnostics.get().mark("sfx_load_failed_" + i);
                                     Log.w("StickDuelist", "SFX sample " + i
                                             + " failed to load (" + status + ")");
                                 }
@@ -67,10 +68,12 @@ public final class SoundFx {
                 }
                 ids[i] = created.load(f.getAbsolutePath(), 1);
                 if (ids[i] <= 0) {
+                    Diagnostics.get().mark("sfx_rejected_" + i);
                     Log.w("StickDuelist", "SoundPool rejected SFX sample " + i);
                 }
             }
         } catch (IOException | RuntimeException e) {
+            Diagnostics.get().mark("sfx_init_failed");
             Log.w("StickDuelist", "Could not initialize sound effects", e);
             release();
         }
@@ -92,6 +95,7 @@ public final class SoundFx {
         try {
             pool.play(ids[id], volume, volume, 1, 0, 1f);
         } catch (RuntimeException e) {
+            Diagnostics.get().mark("sfx_play_failed_" + id);
             Log.w("StickDuelist", "Could not play SFX sample " + id, e);
         }
     }

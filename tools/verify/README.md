@@ -12,19 +12,19 @@ From the repository root:
 tools/headless/bootstrap.sh   # once in a fresh environment
 tools/headless/build.sh       # compile stubs, API check, game, probes and test sources
 tools/headless/probe BugRegressions
-tools/headless/battery        # all 36 deterministic probes
+tools/headless/battery        # all 37 deterministic probes
 ```
 
 The toolchain is stored under `$HOME/.toolchain` by default; set `DUELIST_TOOLCHAIN` to use another location. The build checks the application sources against the real API 29 `android.jar`, then compiles/runs headless probes against hand-written Android stubs. Robolectric test sources are typechecked but cannot run in this headless toolchain. Use the Android Gradle/CI path for `assembleDebug` and `testDebugUnitTest`.
 
 ## Selected probes
 
-There are **43 Java probe sources** in this directory. The battery invokes 36 of them; individual probes can also be run through `tools/headless/probe <ClassName> [args...]`.
+There are **45 Java probe sources** in this directory. The battery invokes 37 of them; individual probes can also be run through `tools/headless/probe <ClassName> [args...]`.
 
 | Probe | Coverage |
 |---|---|
 | `BugRegressions.java` | Focused gameplay, input, map, evasion, Activity keep-awake and audio/TTS regressions; currently 90 checks |
-| `JUnitSuite.java` | Headless execution of 146 JUnit-style assertions mirrored from the app test suite |
+| `JUnitSuite.java` | Headless execution of 147 JUnit-style assertions mirrored from the app test suite |
 | `Harness.java` | Broad deterministic gameplay checks (41 checks) |
 | `Sweep.java` / `Stall.java` / `Soak.java` | Seeded full-match sweeps and long-run termination/stall checks |
 | `Fuzz.java` | 57,600 frames of randomized four-pointer input/state validation, including pointer cancels and resizes |
@@ -38,6 +38,7 @@ There are **43 Java probe sources** in this directory. The battery invokes 36 of
 | `ControlConfigAudit.java` | Config B 1P-only scope and Config A fallback in football/local/party modes |
 | `BurstRegressions.java` | Once-per-round Burst Escape across respawns and round boundaries |
 | `FrameHealthAudit.java` | On-device frame telemetry percentiles and report fields |
+| `DiagnosticsAudit.java` | JSONL soak recorder: meta header, parsed `FrameHealth` reports, events and SAF export |
 | `MultiTouchAudit.java` | Four-pointer 4P Party soak with random cancels/resizes |
 | `SoundFx` / `TextToSpeech` stubs | Deterministic callbacks for asynchronous SFX loads and TTS readiness tests |
 
@@ -49,4 +50,4 @@ The game code depends on Android `Context`, graphics and platform services. The 
 
 Inputs are simulated through `Game.pointerDown`, `pointerMove`, `pointerUp` and `pointerCancel`. Deterministic probes pin randomness with `Game.debugSeed(long)` and read state through `debug*` methods or reflection. The `SoundPool` and TTS stubs expose controlled callbacks specifically for testing asynchronous readiness, without adding those test hooks to production Android code.
 
-The headless tests complement rather than replace real Android validation: run CI/Robolectric and test lifecycle, audio/TTS, touch feel, sustained frame timing and thermal behavior on physical devices before release.
+The headless tests complement rather than replace real Android validation: run CI/Robolectric and test lifecycle, audio/TTS, touch feel, sustained frame timing and thermal behavior on physical devices before release. Since `v0.3.32`, the APK can record that physical-device data itself (`Diagnostics.java` → JSONL → `ACTION_CREATE_DOCUMENT`); see [`docs/DEVICE-VALIDATION.md`](../../docs/DEVICE-VALIDATION.md).

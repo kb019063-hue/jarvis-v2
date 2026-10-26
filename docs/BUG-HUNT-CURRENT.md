@@ -1,26 +1,27 @@
-# Current Bug Hunt & Performance Audit — v0.3.31
+# Current Bug Hunt & Performance Audit — v0.3.32
 
-**Date:** 2026-10-26 · **Branch:** `arena/470e8a41-jarvis-v2` · **Scope:** correctness, gameplay fairness, input, lifecycle, persistence, frame performance, validation coverage and maintainability.
+**Date:** 2026-10-26 · **Branch:** `arena/6a3e92ed-jarvis-v2` · **Scope:** correctness, gameplay fairness, input, lifecycle, persistence, frame performance, validation coverage and maintainability.
 
-This report supersedes the "remaining problems" section of the previous `v0.3.30` audit. It keeps the earlier fixed-defect record, then documents the `0.3.31` round that closed every confirmed code issue. [`BUG-HUNT-0.3.30.md`](BUG-HUNT-0.3.30.md) is historical.
+This report supersedes the "remaining problems" section of the previous audits. It keeps the earlier fixed-defect record, then documents the `0.3.31` round and the `0.3.32` in-app diagnostics recorder. [`BUG-HUNT-0.3.30.md`](BUG-HUNT-0.3.30.md) and earlier implementation notes are historical.
 
-> **Verdict:** all previously confirmed code defects and performance issues are fixed. Config B is now explicitly **1P-combat-only by design**; HUD/menu text is allocation-free on the measured draw paths; Burst Escape is truly once per round; fuzz covers four pointers and every active fighter; persisted ordinals are clamped; Crown Rush K.O. bonuses require attribution; historical docs are bannered. The 36-probe headless battery is green. The only open item is the **physical-device soak**: runtime telemetry and a two-OEM protocol now exist in [`DEVICE-VALIDATION.md`](DEVICE-VALIDATION.md), but a human still has to run it on real phones.
+> **Verdict:** all previously confirmed code defects and performance issues are fixed. Config B is now explicitly **1P-combat-only by design**; HUD/menu text is allocation-free on the measured draw paths; Burst Escape is truly once per round; fuzz covers four pointers and every active fighter; persisted ordinals are clamped; Crown Rush K.O. bonuses require attribution; historical docs are bannered. The **37-probe** headless battery is green, and `v0.3.32` adds an **in-app JSONL soak recorder with a system file-picker export**, so the remaining **physical-device soak** no longer needs ADB: a human runs it on real phones, commits the `.jsonl` to `main`, and the agent retrieves it from there. See [`DEVICE-VALIDATION.md`](DEVICE-VALIDATION.md).
 
 ---
 
 ## 1. Validation performed
 
-| Command | Result after `0.3.31` |
+| Command | Result after `0.3.32` |
 |---|---|
-| `tools/headless/bootstrap.sh && tools/headless/build.sh` | `STUBS=32 ANDROID_API_CHECK=29 GAME=45 HARNESS=90 TESTCHECK=7` |
-| `tools/headless/battery` | **36/36 probes green** (~75 s) |
-| `tools/headless/probe JUnitSuite` | `checks=146 failures=0` |
+| `tools/headless/bootstrap.sh && tools/headless/build.sh` | `STUBS=36 ANDROID_API_CHECK=29 GAME=52 HARNESS=91 TESTCHECK=7` |
+| `tools/headless/battery` | **37/37 probes green** (~72 s) |
+| `tools/headless/probe JUnitSuite` | `checks=147 failures=0` (repeated 10× clean) |
 | `tools/headless/probe BugRegressions` | `checks=90 failures=0` |
 | `tools/headless/probe GameplayRegressions` | `checks=11 failures=0` |
 | `tools/headless/probe AllocAudit` | title / duel HUD / 4P HUD all **16 B/frame** (JVM measurement floor), 3/3 budgets pass |
 | `tools/headless/probe ControlConfigAudit` | `checks=73 failures=0` |
 | `tools/headless/probe BurstRegressions` | `checks=8 failures=0` |
 | `tools/headless/probe FrameHealthAudit` | `checks=8 failures=0` |
+| `tools/headless/probe DiagnosticsAudit` | `checks=18 failures=0` (repeated 10× clean) |
 | `tools/headless/probe MultiTouchAudit` | `checks=5 failures=0` |
 | `tools/headless/probe Draw` | `checks=2 failures=0`; zero graphics-object allocations/frame |
 | `tools/headless/probe Fuzz` | 57,600 frames, 4 pointer IDs, 0 failures |
@@ -29,7 +30,7 @@ This report supersedes the "remaining problems" section of the previous `v0.3.30
 | `tools/headless/probe ModeSweep` | 45 checks, 0 failures |
 | `tools/headless/probe Balance` | `4.7s .. 8.8s = 1.9x` (unchanged) |
 
-New or expanded coverage in this round: `AllocAudit` became a pass/fail allocation-budget gate; `ControlConfigAudit`, `BurstRegressions`, `FrameHealthAudit` and `MultiTouchAudit` are new; `Fuzz`, `GameplayRegressions` and `Persist` were extended. All are in `tools/headless/battery`.
+New or expanded coverage across these rounds: `AllocAudit` became a pass/fail allocation-budget gate; `ControlConfigAudit`, `BurstRegressions`, `FrameHealthAudit`, `MultiTouchAudit` and `DiagnosticsAudit` are new; `Fuzz`, `GameplayRegressions`, `Persist` and `SmokeTest` were extended. All are in `tools/headless/battery` / `JUnitSuite`.
 
 ---
 
@@ -90,7 +91,7 @@ The earlier report flagged Config B being ignored in 3P/4P Party as a defect. Th
 
 ### 3.6 [LOW] Historical docs are marked as historical
 
-Older `IMPLEMENTATION-0.3.*.md` notes and `BUG-HUNT-0.3.30.md` now carry a banner pointing to `README.md`, `docs/HEADLESS.md`, `docs/DEVICE-VALIDATION.md` and this report for current claims. `README.md`, `prompt.md`, `docs/HEADLESS.md`, `tools/verify/README.md` and `docs/FIDELITY-AUDIT.md` were refreshed to `v0.3.31` / `versionCode 35`, 43 probe sources and a 36-probe battery.
+Older `IMPLEMENTATION-0.3.*.md` notes and `BUG-HUNT-0.3.30.md` now carry a banner pointing to `README.md`, `docs/HEADLESS.md`, `docs/DEVICE-VALIDATION.md` and this report for current claims. `README.md`, `prompt.md`, `docs/HEADLESS.md`, `tools/verify/README.md` and `docs/FIDELITY-AUDIT.md` were refreshed to `v0.3.32` / `versionCode 36`, 45 probe sources, a 37-probe battery and 147 JUnit checks.
 
 ### 3.7 [LOW] Crown Rush `+2.5s` bonus now requires K.O. attribution
 
@@ -98,7 +99,21 @@ The residual design note is closed. `Fighter.kill()` clears `lastHitBy` / `lastH
 
 ### 3.8 [INFO] Device-level telemetry and protocol added
 
-Physical-device validation still requires real hardware. `FrameHealth` now samples every rendered frame into a preallocated ring buffer and logs p50/p95/p99 frame time, dropped frames, ART GC deltas, battery percent and thermal status every five seconds. `FrameHealthAudit` covers the maths headlessly. [`DEVICE-VALIDATION.md`](DEVICE-VALIDATION.md) contains the 30-minute, two-OEM, 4P Party + max FX + hazard-heavy soak, Perfetto/atrace commands, TTS/SoundPool checks and suggested acceptance gates. Running that soak is the remaining release-gate task; it cannot be completed inside the headless sandbox.
+Physical-device validation still requires real hardware. `FrameHealth` samples every rendered frame into a preallocated ring buffer and logs p50/p95/p99 frame time, dropped frames, ART GC deltas, battery percent and thermal status every five seconds. `FrameHealthAudit` covers the maths headlessly. In `v0.3.32`, `Diagnostics` is an optional file sink for those snapshots plus lifecycle/touch/audio/user events, exposed through **Settings → DIAGNOSTICS → RECORD / SAVE REPORT**. [`DEVICE-VALIDATION.md`](DEVICE-VALIDATION.md) contains the 30-minute, two-OEM, 4P Party + max FX + hazard-heavy soak, the no-ADB JSONL workflow (commit to `main`, agent retrieves with `git show`), Perfetto/atrace commands, TTS/SoundPool checks and suggested acceptance gates. Running that soak is the remaining release-gate task; it cannot be completed inside the headless sandbox.
+
+---
+
+## 3A. New in v0.3.32 — exportable on-device recorder
+
+The one practical gap after `0.3.31` was that the soak still required a PC with `adb logcat`. `v0.3.32` removes that requirement:
+
+- **`Diagnostics.java`** implements `FrameHealth.ReportSink`. It writes a JSON Lines file to `getExternalFilesDir(null)/diagnostics/` on a daemon thread, with a meta header (version, device, API, refresh rate, session), one report row per five seconds, and event rows for pause/resume, surface changes, `ACTION_CANCEL`, TTS/SoundPool failures and user marks.
+- **Settings → DIAGNOSTICS** opens a modal with RECORD / STOP, SAVE REPORT, MARK LAG and CLOSE. `Game.Host` gained **default** diagnostics methods so no existing headless/test host needed rewriting.
+- **SAVE REPORT** stops recording and launches `ACTION_CREATE_DOCUMENT`. On Android 9 the file is also directly visible at `Android/data/com.arena.duelist.debug/files/diagnostics/`. No permissions, no AndroidX, no `FileProvider`, no ADB.
+- The user commits the `.jsonl` to `docs/device-reports/` on `main`; the agent runs `git fetch origin main && git show origin/main:<path>` and analyses it.
+- `DiagnosticsAudit` (18 checks) and a new `SmokeTest` method (147 JUnit checks total) prove the file format, `FrameHealth → sink` path, events and byte-for-byte SAF export.
+
+Full detail: [`IMPLEMENTATION-0.3.32.md`](IMPLEMENTATION-0.3.32.md) and [`DEVICE-VALIDATION.md`](DEVICE-VALIDATION.md).
 
 ---
 
@@ -125,7 +140,7 @@ Do **not** re-report these from `BUG-HUNT-0.3.30.md` without rechecking current 
 2. Fill its results table with p50/p95/p99 frame time, dropped frames, GC pauses, battery/thermal state and TTS/SoundPool observations.
 3. If p95/p99 or thermal gates fail, profile GPU/raster and ART GC on device; the headless path cannot distinguish those from stub drawing.
 
-No other confirmed code defect, exploit, data-loss path, crash, unbounded-list condition or per-frame allocation source remains in the repository after `v0.3.31`.
+No other confirmed code defect, exploit, data-loss path, crash, unbounded-list condition or per-frame allocation source remains in the repository after `v0.3.32`.
 
 ---
 

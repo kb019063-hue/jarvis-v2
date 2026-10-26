@@ -1,10 +1,15 @@
 # On-device performance and fidelity validation
 
-**Status:** release-gate protocol. The headless battery cannot run on ART, rasterise with the GPU, drive real multi-touch, or exercise OEM TTS/SoundPool implementations. This document is the procedure for the physical-device soak that remains after the `0.3.31` code fixes. It is intentionally a checklist with numbers, not a claim that the soak has already happened.
+**Status:** release-gate protocol. The headless battery cannot run on ART, rasterise with the GPU, drive real multi-touch, or exercise OEM TTS/SoundPool implementations. Since `v0.3.32` the APK also contains an **in-app diagnostics recorder** that writes an exportable JSON Lines report, so a human can run the soak without ADB and upload the result to `main`. This document is the procedure; it is intentionally a checklist with numbers, not a claim that the soak has already happened.
 
 ## Runtime instrumentation
 
-`FrameHealth` runs inside `GameView` and logs one line every five seconds to logcat tag `StickDuelist/FrameHealth`:
+Two classes cooperate:
+
+- `FrameHealth` runs inside `GameView` and samples every rendered frame into a preallocated ring buffer. Every five seconds it computes p50/p95/p99 frame time, dropped frames, ART GC deltas, battery percent and thermal status.
+- `Diagnostics` is the optional file sink. It receives each `FrameHealth` snapshot through `FrameHealth.ReportSink`, adds lifecycle / touch / TTS / SoundPool / user-mark events, and writes one JSON object per line to a `.jsonl` file on a dedicated daemon thread. The render loop only offers preformatted strings to a queue, so the recorder does not add per-frame work.
+
+Logcat still receives the same line every five seconds under tag `StickDuelist/FrameHealth`:
 
 ```
 frames=300 p50=8.2ms p95=17.9ms p99=31.4ms dropped=12 gcCountDelta=2 gcTimeDelta=6 battery=78% thermal=0 api=33
@@ -22,18 +27,68 @@ Fields:
 | `thermal` | `PowerManager.getCurrentThermalStatus()` on API 29+; `-2` means pre-29, `-1` unavailable. |
 | `api` | `Build.VERSION.SDK_INT`. |
 
-`onFrame()` only writes into a preallocated `long[]`, so telemetry itself does not add per-frame allocations. `tools/verify/FrameHealthAudit` proves the percentiles, dropped-frame count and report path headlessly.
+`FrameHealth.onFrame()` only writes into a preallocated `long[]`; `Diagnostics` writes at most once per five seconds plus rare events. `tools/verify/FrameHealthAudit` proves the percentiles, dropped-frame count and report path headlessly; `tools/verify/DiagnosticsAudit` proves the JSONL file, event markers and SAF export.
+
+## Fast path: in-app recorder (no ADB, works on Android 9)
+
+This is the path for a single tester who wants to send the agent a report.
+
+1. **Install the debug APK built from `main`.** On push, CI publishes `stick-duelist-<run>.apk` as a GitHub release asset; allow unknown sources and install it. The debug build uses package `com.arena.duelist.debug`, so on **Android 9 (API 28)** the report folder is:
+
+   ```
+   Android/data/com.arena.duelist.debug/files/diagnostics/
+   ```
+
+   A normal file manager can browse that folder on Android 9. No storage permission and no PC are required.
+
+2. **Open the recorder.** Go to **Settings → DIAGNOSTICS**. The modal shows the current status and the shortened file path.
+
+3. **Tap RECORD.** The app creates `stick-duelist-soak-<UTC timestamp>.jsonl` and starts logging. The header records `versionName`, `versionCode`, `buildTag=diag1`, manufacturer, model, Android release, API level, display refresh rate, and a session descriptor (mode, party rule, human count, arena, modifier, control config, sound/voice flags).
+
+4. **Run the worst-case scene.** Select `PARTY` with four human sticks, `4P FFA`, maximum combat effects, and a hazard-heavy arena (saws + lasers + jump pads). Keep the screen in landscape, disable battery saver, and play for about **30 minutes**. Use **MARK LAG** whenever something stutters; that inserts a timestamped `user_mark` event.
+
+5. **Tap SAVE REPORT.** This flushes and closes the file, then launches Android's `ACTION_CREATE_DOCUMENT` picker. Choose **Downloads** (or Drive/Files) and confirm. The app copies the `.jsonl` there. No ADB command is needed.
+
+6. **Put the file on `main`.** Commit the exported file to the repository, preferably as:
+
+   ```
+   docs/device-reports/<device>-<YYYYMMDD-HHmm>.jsonl
+   ```
+
+   See [`docs/device-reports/README.md`](device-reports/README.md) for the exact convention. Then tell the agent the path. The agent will run:
+
+   ```bash
+   git fetch origin main
+   git show origin/main:docs/device-reports/<your-file>.jsonl
+   ```
+
+   and analyse the report directly from `main` without switching branches.
+
+Example report (one object per line):
+
+```json
+{"type":"meta","schema":1,"buildTag":"diag1","startedAt":"2026-10-26T20:31:00Z","package":"com.arena.duelist.debug","versionName":"0.3.32","versionCode":36,"manufacturer":"samsung","model":"SM-A505F","display":"PPR1.180610.011","release":"9","api":28,"refreshHz":60.0,"session":"PARTY ARENA | PARTY · 4P FFA | humans=4 | fighters=4 | arena=Saw Mill | mod=Standard Rules | cfg=A | sound=true | voice=true","file":"stick-duelist-soak-20261026-203100.jsonl"}
+{"type":"event","t":0,"name":"recording_started"}
+{"type":"report","t":5000,"frames":300,"p50":8.2,"p95":17.9,"p99":31.4,"dropped":12,"gcCountDelta":2,"gcTimeDelta":6,"battery":78,"thermal":0,"api":28}
+{"type":"event","t":12034,"name":"action_cancel"}
+{"type":"event","t":152000,"name":"user_mark"}
+{"type":"event","t":1800000,"name":"recording_stopped"}
+```
+
+A 30-minute soak produces roughly 360 report rows plus events — well under 100 KB.
 
 ## Device matrix
 
-Run the soak on at least two OEMs with different SoCs:
+For a real release gate, repeat the soak on at least two OEMs with different SoCs:
 
 - one mid-range device (e.g. Snapdragon 6-series / Exynos mid-range), API 24–29;
 - one recent flagship or upper-mid device, API 30–34.
 
-Install the debug APK produced by CI. Keep the device unplugged after starting the run so battery/thermal behaviour is real; record the starting charge level.
+Keep the device unplugged after starting the run so battery/thermal behaviour is real; record the starting charge level.
 
-## 30-minute 4P Party soak
+## 30-minute 4P Party soak (advanced ADB / Perfetto path)
+
+The in-app recorder is enough to produce the report. If a PC with ADB is available, the following captures a system trace alongside it.
 
 1. **Start logcat and Perfetto.**
 
@@ -52,7 +107,7 @@ Install the debug APK produced by CI. Keep the device unplugged after starting t
 
 3. **Drive four simultaneous pointers for 30 minutes.** Use a four-pointer test jig, a manufacturer multi-touch tester, or a scripted `adb shell input` sequence that keeps all four corner sticks active. Include at least 20 deliberate `ACTION_CANCEL` interruptions (home/recents/notification shade) and five orientation/surface resizes. The headless `MultiTouchAudit` and `Fuzz` probes cover the logic; this step covers real touch firmware and SurfaceView behaviour.
 
-4. **Exercise audio explicitly.** With TTS enabled, trigger `Ready`, `Fight`, K.O. and match-result announcements. Confirm SoundPool effects fire on hit, shield break, pickup and goal. Repeat with TTS disabled and with the device locale set to a language with no US English voice data.
+4. **Exercise audio explicitly.** With TTS enabled, trigger `Ready`, `Fight`, K.O. and match-result announcements. Confirm SoundPool effects fire on hit, shield break, pickup and goal. Repeat with TTS disabled and with the device locale set to a language with no US English voice data. Failures are recorded as `tts_*` / `sfx_*` events in the JSONL report.
 
 5. **Stop the trace and pull artifacts.**
 
@@ -87,4 +142,4 @@ These are release gates, not headless assertions:
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
 | _fill_ | _fill_ | _fill_ | 30 min | _ms_ | _ms_ | _ms_ | _%_ | _ms_ | _%_ | _status_ | pass/fail | pass/fail |
 
-Until this table is filled for at least two OEMs, `docs/FIDELITY-AUDIT.md` correctly keeps physical-device performance listed as an open validation item.
+Until this table is filled for at least two OEMs — preferably from JSONL reports committed to `docs/device-reports/` on `main` — `docs/FIDELITY-AUDIT.md` correctly keeps physical-device performance listed as an open validation item.
