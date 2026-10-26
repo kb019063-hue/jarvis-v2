@@ -1,3 +1,8 @@
+> **Historical note (v0.3.31):** This file describes an earlier release snapshot. Current
+> behaviour, counts and validation live in `README.md`, `docs/HEADLESS.md`,
+> `docs/BUG-HUNT-CURRENT.md`, `docs/DEVICE-VALIDATION.md` and
+> `docs/IMPLEMENTATION-0.3.31.md`. Do not use the numbers below as current totals.
+
 # Anti-Snowball Combat — Defensive Mastery + Breaker System
 **Branch:** `arena/52e321e8-jarvis-v2` · **Date:** 2026-10-26 · **Status:** implemented, battery green
 

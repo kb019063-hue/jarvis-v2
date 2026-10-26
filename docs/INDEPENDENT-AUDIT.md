@@ -1,10 +1,15 @@
+> **Historical note (v0.3.31):** This file describes an earlier release snapshot. Current
+> behaviour, counts and validation live in `README.md`, `docs/HEADLESS.md`,
+> `docs/BUG-HUNT-CURRENT.md`, `docs/DEVICE-VALIDATION.md` and
+> `docs/IMPLEMENTATION-0.3.31.md`. Do not use the numbers below as current totals.
+
 # Independent repository audit (historical snapshot)
 
 Date: 2026-10-23. Reviewed checkout: `46763c08969e1d2dd6428cd567c43ac31f117efa`.
 
 > This document describes an early checkout and is retained as audit history; its
 > roster counts, test counts and findings are not a description of the current
-> source. For the current scope, validation and fixes through `0.3.30`, see the
+> source. For the current scope, validation and fixes through `0.3.31`, see the
 > [current fidelity and reliability audit](FIDELITY-AUDIT.md). The subsequent
 > 0.3.0 pass addressed the early projectile-ordering, vibration-permission and
 > lifecycle findings, and added independent football. See

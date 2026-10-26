@@ -1,4 +1,5 @@
 import android.content.Context;
+import android.content.SharedPreferences;
 import com.arena.duelist.*;
 public final class Persist {
     static int checks=0, fails=0;
@@ -69,6 +70,32 @@ public final class Persist {
         // negative coins can never be stored
         r.addCoins(-9999);
         check("coins never go negative", r.coins==0, "coins="+r.coins);
+
+        // Corrupt/hand-edited preferences must not index ordinal arrays out of range.
+        SharedPreferences bad = ctx.getSharedPreferences("duelist", Context.MODE_PRIVATE);
+        bad.edit().clear().commit();
+        bad.edit().putInt("difficulty", 99)
+                .putInt("hair", -7)
+                .putInt("p2hair", 123)
+                .putInt("backgear", 999)
+                .putInt("p2backgear", -5)
+                .putInt("ctrl_cfg", 77)
+                .putInt("custom_slot", 99)
+                .putInt("starter", 999)
+                .commit();
+        Profile bp = new Profile(ctx);
+        check("corrupt enum-like ordinals clamp on load",
+                bp.difficulty == Profile.DIFFICULTY_COUNT - 1
+                        && bp.hairStyle == 0
+                        && bp.p2HairStyle == Profile.HAIR_STYLE_COUNT - 1
+                        && bp.backGear == 7 && bp.p2BackGear == 0
+                        && bp.controlConfig == 1
+                        && bp.customMapSlot == Profile.CUSTOM_SLOTS - 1,
+                "diff=" + bp.difficulty + " hair=" + bp.hairStyle + " p2hair=" + bp.p2HairStyle
+                        + " back=" + bp.backGear + " p2back=" + bp.p2BackGear
+                        + " cfg=" + bp.controlConfig + " slot=" + bp.customMapSlot);
+        check("out-of-range starter falls back to Fists", bp.starter == 0,
+                "starter=" + bp.starter);
         System.out.println("checks="+checks+" failures="+fails);
     }
 }

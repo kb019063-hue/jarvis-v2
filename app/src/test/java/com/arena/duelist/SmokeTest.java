@@ -914,6 +914,11 @@ public class SmokeTest {
         game.debugStartMatch(0, 0);
         game.debugStartFight();
         Fighter cpu = game.debugFighter(1);
+        // This is a pure poise-unit test. Leave the target under neutral human
+        // control: an unseeded CPU can win its random burst-escape roll after a
+        // jab, which subtracts 10 poise and made this test flaky (1/30 runs).
+        game.debugSeed(1234L);
+        cpu.cpu = false;
         float perHit = 8f * (1f + 250f / 500f); // fists: 8 damage, 250 knockback
         for (int i = 1; i <= 3; i++) {
             cpu.damage(8f, 250f, -90f, false);
@@ -1106,6 +1111,10 @@ public class SmokeTest {
             if (Maps.ALL[m].hazards.isEmpty()) {
                 continue;
             }
+            // This is an AI safety assertion, not a random-gravity lottery:
+            // seed each arena so a rare CPU burst/skill roll cannot make CI
+            // red once every few dozen runs. CpuHazardAudit covers 500 seeds.
+            game.debugSeed(7919L + m);
             game.debugStartMatch(0, m);
             game.debugSuppressPickups();
             Fighter cpu = game.debugFighter(1);
@@ -2939,8 +2948,11 @@ public class SmokeTest {
                 1.0f, p1.health, 0.05f);
         assertFalse(p1.dead);
 
-        // 2. RANDOM GRAV modifier: cycles gravityScale across fighters every 4.5s
+        // 2. RANDOM GRAV modifier: cycles gravityScale across fighters every 4.5s.
+        // Seed the roll: otherwise six consecutive "normal gravity" results
+        // (~0.14%) make this assertion flaky without indicating a real bug.
         game.debugSetBattleModifier(7); // MOD_RANDOM_GRAV
+        game.debugSeed(1L);
         game.debugStartMatch(1, 0);
         game.debugStartFight();
         game.debugSuppressPickups();
@@ -3250,12 +3262,13 @@ public class SmokeTest {
         assertEquals("Heavy unshielded hit must knock the Golden Crown off carrier",
                 -1, game.debugCrownCarrier());
 
-        // 3. Non-round-ending K.O. in Crown Rush grants +2.5s bonus to survivor & respawns fallen rival
+        // 3. An attributed non-round-ending K.O. grants +2.5s to the rival & respawns the fallen fighter.
         float preHold = game.debugCrownHold(0);
         p2.kill(0);
+        game.debugSetLastHitBy(1, 0, 2f); // P1 caused the K.O.; self-inflicted deaths pay nothing.
         step(2);
         assertEquals("Crown Rush K.O. does not end round immediately", 1, game.debugPhase());
-        assertTrue("K.O. awards +2.5s bonus Crown Time to rival",
+        assertTrue("Attributed K.O. awards +2.5s bonus Crown Time to rival",
                 game.debugCrownHold(0) >= preHold + 2.4f);
         step(90); // > 1.35s respawn timer
         assertTrue("KO'd fighter respawns mid-round in Crown Rush", !p2.dead && p2.health > 50f);
@@ -4664,27 +4677,20 @@ public class SmokeTest {
         }
         assertEquals("Zero text labels drawn across all 50 Attack & Special Skill icons", 0, textCalls[0]);
 
-        // 6. 2P Local Widescreen Mode: independent P1 & P2 Attack + Skill clusters!
-        game.debugStartMatch(1, 0);
+        // 6. Config B is 1P-combat-only: local multiplayer always uses joystick controls.
+        game.profile.controlConfig = Profile.CTRL_CONFIG_B;
+        game.debugStartMatch(1, 0); // M_LOCAL
         game.debugStartFight();
-        assertTrue("2P Local enables both P1 and P2 action clusters on widescreen",
-                game.debugActionBtnsEnabled(0) && game.debugActionBtnsEnabled(1));
-        Fighter lp1 = game.debugFighter(0);
-        Fighter lp2 = game.debugFighter(1);
-        lp1.spawnT = lp2.spawnT = 0f;
-        lp1.giveWeapon(Weapons.LASER_GUN);
-        lp2.giveWeapon(Weapons.SNIPER);
-        lp1.abilityT = lp2.abilityT = 0f;
-        float p1SklX = game.debugSkillBtnX(0) * k, p1SklY = game.debugSkillBtnY(0) * k;
-        float p2SklX = game.debugSkillBtnX(1) * k, p2SklY = game.debugSkillBtnY(1) * k;
-        game.pointerDown(1, p1SklX, p1SklY);
-        game.pointerDown(2, p2SklX, p2SklY);
-        step(1);
-        game.pointerUp(1, p1SklX, p1SklY);
-        game.pointerUp(2, p2SklX, p2SklY);
-        step(1);
-        assertTrue("Both P1 and P2 fire independent Special Skill buttons simultaneously in 2P Local",
-                lp1.abilityT > 0.5f && lp2.abilityT > 0.5f);
+        assertFalse("2P Local hides the P1 action cluster", game.debugActionBtnsEnabled(0));
+        assertFalse("2P Local hides the P2 action cluster", game.debugActionBtnsEnabled(1));
+        assertFalse("Config B is inactive in 2P Local", game.debugConfigBActive());
+        assertEquals("2P Local does not mutate the saved Config B setting",
+                Profile.CTRL_CONFIG_B, game.profile.controlConfig);
+
+        game.debugStartMatch(0, 0); // back to 1P Quick Fight
+        assertTrue("1P combat re-enables Config B", game.debugConfigBActive());
+        assertTrue("1P combat re-enables the P1 action cluster", game.debugActionBtnsEnabled(0));
+        assertFalse("1P combat still hides the P2 action cluster", game.debugActionBtnsEnabled(1));
     }
 
     @Test

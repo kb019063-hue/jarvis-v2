@@ -30,12 +30,19 @@ run LayoutAudit
 run InputAudit
 run JumpFeel
 run ModeAudit
+run GameplayRegressions
 run Draw
+run AllocAudit
+run ControlConfigAudit
+run BurstRegressions
+run FrameHealthAudit
+run MultiTouchAudit
 run TestMirror
 run WeaponHandling
 run ShieldTests
 run ClockTests
 run CpuClimb
+run CpuHazardAudit 200
 run Countdown
 run Zoom
 run MapAudit
@@ -44,6 +51,7 @@ run Persist
 run ProbeFair
 run Risky
 run Sweep
+run ModeSweep
 run Stall
 run Clock
 run Balance

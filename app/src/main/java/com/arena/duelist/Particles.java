@@ -19,24 +19,41 @@ public final class Particles {
         String label;
     }
 
-    private final ArrayList<P> list = new ArrayList<P>(256);
-    private final ArrayList<P> pool = new ArrayList<P>(256);
+    private static final int MAX_PARTICLES = 384;
+    private static final int MAX_POOL = 512;
+
+    private final ArrayList<P> list = new ArrayList<P>(MAX_PARTICLES);
+    private final ArrayList<P> pool = new ArrayList<P>(MAX_PARTICLES);
     private final Random rnd = new Random();
+    /** Round-robin eviction cursor; update() already swap-removes expired entries. */
+    private int evictCursor;
 
     public void clear() {
         for (int i = list.size() - 1; i >= 0; i--) {
             P p = list.get(i);
             p.label = null;
-            if (pool.size() < 512) pool.add(p);
+            if (pool.size() < MAX_POOL) pool.add(p);
         }
         list.clear();
+        evictCursor = 0;
     }
 
     private P make(int kind, float x, float y, int color, float size, float life) {
-        if (list.size() >= 384) {
-            P oldest = list.remove(0);
+        if (list.size() >= MAX_PARTICLES) {
+            // ArrayList.remove(0) shifts every live particle. A 120-piece
+            // confetti burst at the cap cost ~46k reference copies; remove the
+            // tail instead and swap the chosen victim into that slot. Expired
+            // particles are already swap-removed, so list order is not FIFO.
+            int victim = evictCursor;
+            evictCursor = (evictCursor + 1) % MAX_PARTICLES;
+            int last = list.size() - 1;
+            P oldest = list.get(victim);
+            if (victim != last) {
+                list.set(victim, list.get(last));
+            }
+            list.remove(last);
             oldest.label = null;
-            if (pool.size() < 512) {
+            if (pool.size() < MAX_POOL) {
                 pool.add(oldest);
             }
         }
@@ -126,7 +143,7 @@ public final class Particles {
                 if (i != last) list.set(i, list.get(last));
                 list.remove(last);
                 p.label = null;
-                if (pool.size() < 512) {
+                if (pool.size() < MAX_POOL) {
                     pool.add(p);
                 }
                 continue;

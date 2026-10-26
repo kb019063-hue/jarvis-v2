@@ -155,6 +155,18 @@ public class Canvas {
         }
     }
 
+    /**
+     * Android copies a generic CharSequence into a thread-local char[] before
+     * rasterising. With SINK null (the normal headless case) that is a no-op,
+     * so reusable TextBuf labels stay allocation-free here too.
+     */
+    public void drawText(CharSequence seq, int start, int end, float x, float y, Paint paint) {
+        if (SINK != null && paint != null && seq != null && end > start) {
+            SINK.text(seq.subSequence(start, end).toString(), x, y, paint.effectiveColor(),
+                    paint.getTextSize(), paint.isBold(), paint.getTextAlign());
+        }
+    }
+
     public void drawBitmap(Bitmap bitmap, float left, float top, Paint paint) {
     }
 

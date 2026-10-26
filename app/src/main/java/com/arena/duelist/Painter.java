@@ -169,11 +169,27 @@ public final class Painter {
         c.drawText(s, x, y, text);
     }
 
+    /** Allocation-free variant for reusable {@link TextBuf} labels. */
+    public void text(CharSequence s, float x, float y, int color) {
+        text.setShader(null);
+        text.setColor(tint(color));
+        c.drawText(s, 0, s.length(), x, y, text);
+    }
+
     public void textCenter(String s, float cx, float y, int color) {
         text.setShader(null);
         text.setColor(tint(color));
         text.setTextAlign(Paint.Align.CENTER);
         c.drawText(s, cx, y, text);
+        text.setTextAlign(Paint.Align.LEFT);
+    }
+
+    /** Allocation-free centred variant for reusable {@link TextBuf} labels. */
+    public void textCenter(CharSequence s, float cx, float y, int color) {
+        text.setShader(null);
+        text.setColor(tint(color));
+        text.setTextAlign(Paint.Align.CENTER);
+        c.drawText(s, 0, s.length(), cx, y, text);
         text.setTextAlign(Paint.Align.LEFT);
     }
 
@@ -186,11 +202,42 @@ public final class Painter {
         text.setTextAlign(Paint.Align.LEFT);
     }
 
+    /** Allocation-free shadowed/centred variant for reusable {@link TextBuf} labels. */
+    public void textShadowCenter(CharSequence s, float cx, float y, int color, float shadow) {
+        text.setTextAlign(Paint.Align.CENTER);
+        text.setColor(tint(0x99000000));
+        c.drawText(s, 0, s.length(), cx + shadow, y + shadow, text);
+        text.setColor(tint(color));
+        c.drawText(s, 0, s.length(), cx, y, text);
+        text.setTextAlign(Paint.Align.LEFT);
+    }
+
     public void textShadow(String s, float x, float y, int color, float shadow) {
         text.setColor(tint(0x99000000));
         c.drawText(s, x + shadow, y + shadow, text);
         text.setColor(tint(color));
         c.drawText(s, x, y, text);
+    }
+
+    /** Allocation-free shadowed variant for reusable {@link TextBuf} labels. */
+    public void textShadow(CharSequence s, float x, float y, int color, float shadow) {
+        text.setColor(tint(0x99000000));
+        c.drawText(s, 0, s.length(), x + shadow, y + shadow, text);
+        text.setColor(tint(color));
+        c.drawText(s, 0, s.length(), x, y, text);
+    }
+
+    /** Measures a reusable label without turning it into a String. */
+    public float measureText(TextBuf b) {
+        return text.measureText(b.array(), 0, b.length());
+    }
+
+    /** Measures any label, preferring the char[] path for TextBuf. */
+    public float measureText(CharSequence s) {
+        if (s instanceof TextBuf) {
+            return text.measureText(((TextBuf) s).array(), 0, s.length());
+        }
+        return text.measureText(s, 0, s.length());
     }
 
     public void gradient(float x, float y, float w, float h, int top, int bottom) {
@@ -241,7 +288,29 @@ public final class Painter {
         return v < 0 ? 0 : (v > 255 ? 255 : v);
     }
 
-    public static int hsv(float h, float s, float v) {
-        return Color.HSVToColor(new float[]{h, s, v});
+    /**
+     * Allocation-free HSV conversion. Particles.confetti() used to allocate a
+     * three-float array for each of 120 pieces through Color.HSVToColor().
+     * This mirrors Android's HSV sector formula without the temporary object.
+     */
+    public static int hsv(float hue, float saturation, float value) {
+        float h = ((hue % 360f) + 360f) % 360f / 60f;
+        float s = Math.max(0f, Math.min(1f, saturation));
+        float v = Math.max(0f, Math.min(1f, value));
+        int sector = (int) Math.floor(h);
+        float f = h - sector;
+        float p = v * (1f - s);
+        float q = v * (1f - s * f);
+        float t = v * (1f - s * (1f - f));
+        float r, g, b;
+        switch (sector % 6) {
+            case 0: r = v; g = t; b = p; break;
+            case 1: r = q; g = v; b = p; break;
+            case 2: r = p; g = v; b = t; break;
+            case 3: r = p; g = q; b = v; break;
+            case 4: r = t; g = p; b = v; break;
+            default: r = v; g = p; b = q; break;
+        }
+        return Color.argb(255, (int) (r * 255f), (int) (g * 255f), (int) (b * 255f));
     }
 }
