@@ -17,11 +17,11 @@ moves/jumps/shields/evades; `CONFIG A` in Settings: classic one-stick attack &
 release-skill), ragdoll knockouts, coins and weapon unlocks (plus a developer
 4-digit unlock code `7777` in `SETTINGS` -> `ENTER CODE` to unlock all 50
 weapons for testing), the arena and mode structure, the menu. Current release is
-**0.3.29**, `versionCode 33` (bump `versionCode` and `versionName` on every round of changes).
+**0.3.30**, `versionCode 34` (bump `versionCode` and `versionName` on every round of changes).
 14 source files in `app/src/main/java/com/arena/duelist`.
 
 Shipped so far: 50 weapons (crowned by Tesla Cannon & Vortex Blade, `Balance`
-fair-TTK spread `1.7x`) + Per-Weapon Mastery Ranks (`Bronze`/`Silver`/`Gold` +
+fair-TTK spread `4.7s .. 8.8s = 1.9x`) + Per-Weapon Mastery Ranks (`Bronze`/`Silver`/`Gold` +
 Gold weapon-tip glints) + Quick Double-Move Joystick Evasion Techniques (Ground
 Phantom Roll, Guard-Cancel Vault Roll, and Aerial Phantom Air-Dash via
 held-thumb double-nudge or lift-and-flick double-tap, cyan ghost afterimages,

@@ -210,6 +210,11 @@ public final class GameView extends SurfaceView implements SurfaceHolder.Callbac
                     } catch (InterruptedException ie) {
                         return;
                     }
+                } else {
+                    // The frame is already over budget. Spinning straight back
+                    // into lockCanvas() pegs a core and starves the UI thread,
+                    // which needs the Game lock for pointer events.
+                    Thread.yield();
                 }
             }
         }

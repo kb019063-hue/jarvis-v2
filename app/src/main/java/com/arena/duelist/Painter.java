@@ -241,7 +241,29 @@ public final class Painter {
         return v < 0 ? 0 : (v > 255 ? 255 : v);
     }
 
-    public static int hsv(float h, float s, float v) {
-        return Color.HSVToColor(new float[]{h, s, v});
+    /**
+     * Allocation-free HSV conversion. Particles.confetti() used to allocate a
+     * three-float array for each of 120 pieces through Color.HSVToColor().
+     * This mirrors Android's HSV sector formula without the temporary object.
+     */
+    public static int hsv(float hue, float saturation, float value) {
+        float h = ((hue % 360f) + 360f) % 360f / 60f;
+        float s = Math.max(0f, Math.min(1f, saturation));
+        float v = Math.max(0f, Math.min(1f, value));
+        int sector = (int) Math.floor(h);
+        float f = h - sector;
+        float p = v * (1f - s);
+        float q = v * (1f - s * f);
+        float t = v * (1f - s * (1f - f));
+        float r, g, b;
+        switch (sector % 6) {
+            case 0: r = v; g = t; b = p; break;
+            case 1: r = q; g = v; b = p; break;
+            case 2: r = p; g = v; b = t; break;
+            case 3: r = p; g = q; b = v; break;
+            case 4: r = t; g = p; b = v; break;
+            default: r = v; g = p; b = q; break;
+        }
+        return Color.argb(255, (int) (r * 255f), (int) (g * 255f), (int) (b * 255f));
     }
 }

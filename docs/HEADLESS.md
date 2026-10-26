@@ -9,7 +9,7 @@
 **You can build this game and run the real engine in this sandbox.** No Gradle,
 no Android SDK, no emulator, no device, no `javac` binary, no `java.awt`, and no
 access to Maven Central. A full build takes about **6 seconds** and the entire
-verification battery takes about **24 seconds**.
+verification battery takes about **90 seconds**.
 
 That is not a mock: the probes drive `com.arena.duelist.Game` — the same class
 the APK runs — through real matches, and screenshots come from the same draw
@@ -19,12 +19,12 @@ calls the phone executes.
 $ tools/headless/build.sh
 STUBS=32
 ANDROID_API_CHECK=29
-GAME=29
-HARNESS=66
+GAME=43
+HARNESS=89
 TESTCHECK=7
 
 $ tools/headless/battery
-Harness          ok    checks=15 failures=0
+Harness          ok    checks=41 failures=0
 ...
 Soak             ok    checks=6 failures=0
 
@@ -37,7 +37,7 @@ all probes green
 tools/headless/bootstrap.sh   # once per sandbox; fetches a JRE, javac and android.jar
 tools/headless/build.sh       # ~6 s
 tools/headless/probe Harness  # run one probe
-tools/headless/battery        # all 25 probes, ~24 s
+tools/headless/battery        # all 31 probes, ~90 s
 ```
 
 `bootstrap.sh` needs no arguments and no credentials. It downloads from three
@@ -148,7 +148,7 @@ tools/headless/probe Harness                 # one probe
 tools/headless/probe Soak 100                # with arguments
 tools/headless/probe Shots /tmp/shots 1600 720
 tools/headless/probe LayoutAudit
-tools/headless/battery                       # everything, ~24 s
+tools/headless/battery                       # everything, ~90 s
 ```
 
 `tools/headless/probe` is a one-line wrapper around:
@@ -163,7 +163,7 @@ Probes print `checks=N failures=M` (or `matches=`, `frames=`, `stalls=`) and
 
 ### What the probes cover
 
-32 probes; `battery` runs 25 of them in regression-first order.
+39 probes; `battery` runs 31 of them in regression-first order.
 
 | Probe | Subject |
 |---|---|
@@ -172,31 +172,34 @@ Probes print `checks=N failures=M` (or `matches=`, `frames=`, `stalls=`) and
 | `MenuGraph` | every screen and every legal transition between them |
 | `LayoutAudit` | every hitbox on screen and non-overlapping at 10 window shapes |
 | `InputAudit` | taps, drags, repeat purchases, edge taps |
-| `ModeAudit` | all six modes start, play and reach a result |
+| `ModeAudit` | mode state machines, scores and reward accounting |
+| `GameplayRegressions` | Crown Rush K.O. forfeiture, Arms Race timeout scoring, one-commit match rewards |
 | `Draw` | draw-path allocation per frame; hitboxes still live after 40 pooled draws |
+| `AllocAudit` | diagnostic: heap bytes allocated per real draw call, including HUD strings |
 | `TestMirror` | the invariants the Robolectric suite asserts, mirrored headlessly |
-| `WeaponHandling`, `ShieldTests`, `ClockTests`, `CpuClimb`, `Countdown` | weapon rules, shield regen/break, match clocks, CPU engagement, the 3-2-1 |
+| `WeaponHandling`, `ShieldTests`, `ClockTests`, `CpuClimb`, `CpuHazardAudit`, `Countdown` | weapon rules, shield regen/break, match clocks, CPU engagement/hazard safety, the 3-2-1 |
 | `Zoom`, `MapAudit` | camera framing on every arena |
 | `Timing`, `Persist`, `ProbeFair`, `Risky` | frame pacing, saved profile, symmetric physics, hazard behaviour |
 | `Balance` | time-to-kill spread across weapons |
 | `Economy`, `Measure`, `Audit`, `Audit2`, `Audit3`, `Shield` | one-off studies; kept for reference |
-| `Sweep`, `Stall`, `Clock`, `Soak` | volume: 300-match sweeps, stall hunting, long soaks |
+| `Sweep`, `ModeSweep`, `Stall`, `Clock`, `Soak` | volume: seeded sweeps, newer-mode termination, stall hunting, long soaks |
 | `Fuzz` | 57,600 frames of random input across window sizes |
 
 Expected numbers on a healthy tree — if you see these, the engine is the same one
 this documentation was written against:
 
 ```
-Harness 15/0    PickerFlow 52/0    LayoutAudit 110/0    InputAudit 20/0
-ModeAudit 43/0  Draw 2/0 (0.00 objects/frame)  TestMirror 23/0
-WeaponHandling 13/0  ShieldTests 4/0  ClockTests 7/0  CpuClimb 41/0
-Countdown 48/0  Timing 10/0  Persist 18/0  Risky 35/0
-Zoom 0/7558     MapAudit 0    MenuGraph 0    ProbeFair SYMMETRIC
-Sweep matches=300 stalls=0    Stall 0/300
+Harness 41/0    BugRegressions 90/0    JUnitSuite 146/0    PickerFlow 88/0
+LayoutAudit 120/0    InputAudit 26/0    ModeAudit 59/0    GameplayRegressions 8/0
+Draw 2/0 (0.00 objects/frame)    TestMirror 23/0    WeaponHandling 13/0
+ShieldTests 4/0    ClockTests 7/0    CpuClimb 145/0    CpuHazardAudit 1/0
+Countdown 186/0  Timing 10/0  Persist 34/0  Risky 139/0
+Zoom 0/5734     MapAudit 0    MenuGraph 0    ProbeFair SYMMETRIC
+Sweep matches=1080 stalls=0    ModeSweep checks=45 failures=0    Stall 0/1080
 Clock football local ENDED after 124s
-Balance 5.0s .. 24.3s = 4.8x
+Balance 4.7s .. 8.8s = 1.9x
 Fuzz frames=57600 failures=0
-Soak matches=600 stalls=0 exceptions=0 NaN=0 checks=6 failures=0
+Soak checks=6 failures=0
 ```
 
 ## Screenshots and the renderer

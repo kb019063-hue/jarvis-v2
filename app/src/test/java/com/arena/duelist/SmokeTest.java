@@ -914,6 +914,11 @@ public class SmokeTest {
         game.debugStartMatch(0, 0);
         game.debugStartFight();
         Fighter cpu = game.debugFighter(1);
+        // This is a pure poise-unit test. Leave the target under neutral human
+        // control: an unseeded CPU can win its random burst-escape roll after a
+        // jab, which subtracts 10 poise and made this test flaky (1/30 runs).
+        game.debugSeed(1234L);
+        cpu.cpu = false;
         float perHit = 8f * (1f + 250f / 500f); // fists: 8 damage, 250 knockback
         for (int i = 1; i <= 3; i++) {
             cpu.damage(8f, 250f, -90f, false);
@@ -1106,6 +1111,10 @@ public class SmokeTest {
             if (Maps.ALL[m].hazards.isEmpty()) {
                 continue;
             }
+            // This is an AI safety assertion, not a random-gravity lottery:
+            // seed each arena so a rare CPU burst/skill roll cannot make CI
+            // red once every few dozen runs. CpuHazardAudit covers 500 seeds.
+            game.debugSeed(7919L + m);
             game.debugStartMatch(0, m);
             game.debugSuppressPickups();
             Fighter cpu = game.debugFighter(1);
@@ -2939,8 +2948,11 @@ public class SmokeTest {
                 1.0f, p1.health, 0.05f);
         assertFalse(p1.dead);
 
-        // 2. RANDOM GRAV modifier: cycles gravityScale across fighters every 4.5s
+        // 2. RANDOM GRAV modifier: cycles gravityScale across fighters every 4.5s.
+        // Seed the roll: otherwise six consecutive "normal gravity" results
+        // (~0.14%) make this assertion flaky without indicating a real bug.
         game.debugSetBattleModifier(7); // MOD_RANDOM_GRAV
+        game.debugSeed(1L);
         game.debugStartMatch(1, 0);
         game.debugStartFight();
         game.debugSuppressPickups();

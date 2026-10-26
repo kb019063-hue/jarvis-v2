@@ -441,6 +441,8 @@ public final class Game {
     private int styleTarget;
     /** Per-match P1 combat telemetry & live combo state. */
     private float matchDamageDealt;
+    /** Damage opponents dealt to P1; the Arms Race timeout tie-break needs both sides. */
+    private float matchDamageTaken;
     private int matchHitsLanded;
     private int matchShieldsBroken;
     private int p1Combo;
@@ -1655,6 +1657,7 @@ public final class Game {
         mode = newMode;
         layoutControls();
         matchDamageDealt = 0f;
+        matchDamageTaken = 0f;
         matchHitsLanded = 0;
         matchShieldsBroken = 0;
         p1Combo = 0;
@@ -3480,6 +3483,9 @@ public final class Game {
     private void recordCombatHit(Fighter attacker, Fighter target, float dealt, boolean wasShielded) {
         if (dealt <= 0f) {
             return;
+        }
+        if (target == fighters[0] && attacker.team != fighters[0].team) {
+            matchDamageTaken += dealt;
         }
         if (battleModifier == MOD_VAMPIRE && !wasShielded && !attacker.dead) {
             float vamp = Math.min(attacker.maxHealth - attacker.health, dealt * 0.25f);
@@ -5340,7 +5346,12 @@ public final class Game {
         for (int i = 0; i < 2; i++) {
             Fighter f = fighters[i];
             if (f.dead) {
-                if (crownCarrier == i) {
+                boolean wasCarrier = crownCarrier == i;
+                if (wasCarrier) {
+                    // A K.O. forfeits the carrier's banked objective time.
+                    // Otherwise a player could hold for 11.9 s, die with the
+                    // crown, respawn, reclaim it and win 0.1 s later.
+                    crownHold[i] = 0f;
                     dropCrown(f, i == 0 ? 1f : -1f);
                 }
                 if (crownRespawnT[i] <= 0f) {
@@ -5832,10 +5843,8 @@ public final class Game {
                 f.health = 0;
                 f.kill(0);
                 shake = 8f;
-                if (mode == M_CROWN && crownCarrier == f.id) {
-                    crownHold[f.id] = 0f;
-                    dropCrown(f, f.facing >= 0 ? 1f : -1f);
-                }
+                // updateCrownRush() now forfeits a dead carrier's hold time on
+                // every death path, not just gradual hazard damage.
             }
         }
     }
@@ -5993,29 +6002,34 @@ public final class Game {
             return;
         }
         if (mode == M_GUNGAME) {
-            // Highest tier wins; on equal tier, highest damage dealt wins (BUG-HUNT 1.4).
+            // Arms Race has one timed round: tier progress is the score. On an
+            // equal tier, prefer the fighter who actually dealt more damage,
+            // then remaining health. The previous implementation computed an
+            // unused dmgA/dmgB pair and made the health term smaller than its
+            // own draw threshold, so same-tier timeouts were always draws.
             int tA = gunGameTier[0], tB = gunGameTier[1];
-            float dmgA = matchDamageDealt; // P1 dealt total
-            float dmgB = 0f; // approximate from health deficit
-            if (tA != tB) {
-                float scoreA = tA, scoreB = tB;
-                float hpA = fighters[0].dead ? 0f : (fighters[0].health / Math.max(1f, fighters[0].maxHealth));
-                float hpB = fighters[1].dead ? 0f : (fighters[1].health / Math.max(1f, fighters[1].maxHealth));
-                scoreA += hpA * 0.01f; scoreB += hpB * 0.01f;
-                if (scoreA != scoreB) {
-                    // tier diff dominates; hp only epsilon tie break
-                }
-            }
             float hpA = fighters[0].dead ? 0f : (fighters[0].health / Math.max(1f, fighters[0].maxHealth));
             float hpB = fighters[1].dead ? 0f : (fighters[1].health / Math.max(1f, fighters[1].maxHealth));
-            float scoreA = tA + hpA * 0.01f;
-            float scoreB = tB + hpB * 0.01f;
             shots.clear();
             releaseControls();
-            if (Math.abs(scoreA - scoreB) < 0.01f) {
+            int verdict;
+            if (tA != tB) {
+                verdict = tA > tB ? 1 : -1;
+            } else if (matchDamageDealt > matchDamageTaken + 0.01f) {
+                verdict = 1;
+            } else if (matchDamageTaken > matchDamageDealt + 0.01f) {
+                verdict = -1;
+            } else if (hpA > hpB + 0.001f) {
+                verdict = 1;
+            } else if (hpB > hpA + 0.001f) {
+                verdict = -1;
+            } else {
+                verdict = 0;
+            }
+            if (verdict == 0) {
                 endDraw();
             } else {
-                boolean p1Won = scoreA > scoreB;
+                boolean p1Won = verdict > 0;
                 roundWinsA = p1Won ? 1 : 0;
                 roundWinsB = p1Won ? 0 : 1;
                 if (p1Won) {
@@ -6090,9 +6104,8 @@ public final class Game {
                 + "  ·  " + arena.name;
         profile.totalShieldBreaks += matchShieldsBroken;
         profile.maxComboEver = Math.max(profile.maxComboEver, matchMaxCombo);
-        leveledUpBanner = profile.addXp(resultXp);
-        profile.addCoins(resultCoins);
-        profile.save();
+        // One synchronous commit instead of addXp + addCoins + a redundant save.
+        leveledUpBanner = profile.grantMatchRewards(resultXp, resultCoins);
         host.vibrate(20);
         if (profile.voice) {
             announce("Draw");
@@ -6321,9 +6334,8 @@ public final class Game {
         resultXp = won
                 ? (mode == M_BOSS ? 85 : 48 + Math.min(28, matchMaxCombo * 4))
                 : (mode == M_SURVIVAL ? 16 + Math.max(0, wave - 1) * 12 : 20);
-        leveledUpBanner = profile.addXp(resultXp);
-        profile.addCoins(resultCoins);
-        profile.save();
+        // Coalesce XP, coins, achievements and records into one disk commit.
+        leveledUpBanner = profile.grantMatchRewards(resultXp, resultCoins);
         host.vibrate(won ? 40 : 20);
         if (profile.voice) {
             announce(won ? "Victory" : "Defeat");
@@ -10477,6 +10489,10 @@ public final class Game {
 
     float debugMatchDamageDealt() {
         return matchDamageDealt;
+    }
+
+    float debugMatchDamageTaken() {
+        return matchDamageTaken;
     }
 
     int debugMatchHitsLanded() {

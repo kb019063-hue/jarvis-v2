@@ -379,4 +379,27 @@ public final class Profile {
         }
         save();
     }
+
+    /**
+     * Applies a finished match's XP and coin reward in one synchronous write.
+     * Returns true when the XP award crossed a level boundary.
+     *
+     * endMatch()/endDraw() used to call addXp(), addCoins() and save(), which
+     * wrote the whole profile three times on the render thread. All three
+     * methods call commit(), so a result screen could block three times on
+     * flash storage. This keeps the durable-write guarantee with one commit.
+     */
+    public boolean grantMatchRewards(int xpDelta, int coinDelta) {
+        int before = level();
+        if (xpDelta > 0) {
+            xp += xpDelta;
+        }
+        coins += coinDelta;
+        if (coins < 0) {
+            coins = 0;
+        }
+        evaluateAchievements();
+        save();
+        return level() > before;
+    }
 }
