@@ -17,17 +17,62 @@ public final class Profile {
     public int bossClears;
     public int skinColor;
     public int hairStyle;
+    public int backGear;
     public int p2SkinColor;
     public int p2HairStyle;
+    public int p2BackGear;
     public int starter;
     public boolean gravity = true;
     public boolean instantKO = true;
     public boolean energyShield = true;
+    public static final int CTRL_CONFIG_A = 0; // Config A: Attack & Special Skills on Joystick
+    public static final int CTRL_CONFIG_B = 1; // Config B: Attack & Special Skills on Buttons Only (default)
+    public static final String DEV_UNLOCK_CODE = "7777";
+
     public boolean fixedStick = false;
+    public int controlConfig = CTRL_CONFIG_B;
     public boolean sound = true;
     public boolean voice = true;
-    public int difficulty = 1; // 0 easy, 1 normal, 2 hard, 3 insane
+    public int difficulty = 1; // 0 easy, 1 normal, 2 hard, 3 insane, 4 impossible
     public final boolean[] weaponUnlocked = new boolean[Weapons.COUNT];
+
+    // Progression: XP/Level, Achievements, Daily Reward Chest, Custom Map Slots, Evasion & Bounty
+    public static final int XP_PER_LEVEL = 120;
+    public static final int MASTERY_BRONZE = 15;
+    public static final int MASTERY_SILVER = 45;
+    public static final int MASTERY_GOLD = 100;
+    public static final int CUSTOM_SLOTS = 3;
+    public static final int ACH_COUNT = 12;
+    public static final String[] ACH_TITLES = {
+        "First Blood", "Hot Streak", "Guard Breaker", "Combo Artist",
+        "Wave Survivor", "Boss Slayer", "Arms Collector", "Architect",
+        "Arms Champion", "Weapon Master", "Phantom Dancer", "Bounty Hunter"
+    };
+    public static final String[] ACH_DESCS = {
+        "Win 1 match", "3-win streak", "Break 3 shields", "5-hit combo",
+        "Reach Wave 5", "Clear Boss Tour", "Own 8 weapons", "Save Custom Map",
+        "Win Arms Race", "Gold Mastery x1", "5 Perfect Dodges", "Clear Daily Bout"
+    };
+    public static final int[] ACH_REWARDS = {
+        80, 120, 140, 150, 160, 250, 200, 100, 180, 220, 200, 180
+    };
+
+    public int xp;
+    public int totalShieldBreaks;
+    public int maxComboEver;
+    public int customMapsSaved;
+    public int armsWins;
+    public int perfectDodges;
+    public int bountyClears;
+    public final int[] weaponMasteryXp = new int[Weapons.COUNT];
+    public int achUnlocked;
+    public int achClaimed;
+    public long lastDailyDay = -1L;
+    public long lastBountyDay = -1L;
+    public int dailyStreak;
+    public int customMapSlot;
+    public String customMapData = "";
+    public final String[] customMapSlots = { "", "", "" };
 
     public Profile(Context ctx) {
         sp = ctx.getSharedPreferences("duelist", Context.MODE_PRIVATE);
@@ -40,22 +85,44 @@ public final class Profile {
         bossClears = sp.getInt("bossclears", 0);
         skinColor = sp.getInt("skin", 0xFF48E879);
         hairStyle = sp.getInt("hair", 2);
+        backGear = Math.max(0, Math.min(7, sp.getInt("backgear", 0)));
         p2SkinColor = sp.getInt("p2skin", 0xFFFFE52E);
         p2HairStyle = sp.getInt("p2hair", 1);
+        p2BackGear = Math.max(0, Math.min(7, sp.getInt("p2backgear", 0)));
         starter = sp.getInt("starter", 0);
         gravity = sp.getBoolean("gravity", true);
         instantKO = sp.getBoolean("instantko", true);
         energyShield = sp.getBoolean("shield", true);
         fixedStick = sp.getBoolean("fixedstick", false);
+        controlConfig = Math.max(0, Math.min(1, sp.getInt("ctrl_cfg", CTRL_CONFIG_B)));
         sound = sp.getBoolean("sound", true);
         voice = sp.getBoolean("voice", true);
         difficulty = sp.getInt("difficulty", 1);
+        xp = sp.getInt("xp", 0);
+        totalShieldBreaks = sp.getInt("shieldbreaks", 0);
+        maxComboEver = sp.getInt("maxcombo", 0);
+        customMapsSaved = sp.getInt("customsaved", 0);
+        armsWins = sp.getInt("armswins", 0);
+        perfectDodges = sp.getInt("perfectdodges", 0);
+        bountyClears = sp.getInt("bountyclears", 0);
+        achUnlocked = sp.getInt("achunlocked", 0);
+        achClaimed = sp.getInt("achclaimed", 0);
+        lastDailyDay = sp.getLong("lastdaily", -1L);
+        lastBountyDay = sp.getLong("lastbounty", -1L);
+        dailyStreak = sp.getInt("dailystreak", 0);
+        customMapSlot = Math.max(0, Math.min(CUSTOM_SLOTS - 1, sp.getInt("custom_slot", 0)));
+        customMapSlots[0] = sp.getString("custom_map", "");
+        customMapSlots[1] = sp.getString("custom_map_1", "");
+        customMapSlots[2] = sp.getString("custom_map_2", "");
+        customMapData = customMapSlots[0];
         for (int i = 0; i < Weapons.COUNT; i++) {
             weaponUnlocked[i] = sp.getBoolean("w" + i, Weapons.DEFS[i].cost == 0);
+            weaponMasteryXp[i] = Math.max(0, sp.getInt("wm" + i, 0));
         }
         if (starter < 0 || starter >= Weapons.COUNT || !weaponUnlocked[starter]) {
             starter = 0;
         }
+        evaluateAchievements();
     }
 
     public boolean unlocked(int weapon) {
@@ -72,8 +139,169 @@ public final class Profile {
         }
         coins -= cost;
         weaponUnlocked[weapon] = true;
+        evaluateAchievements();
         save();
         return true;
+    }
+
+    public int level() {
+        return 1 + Math.max(0, xp) / XP_PER_LEVEL;
+    }
+
+    public float levelProgress() {
+        return (Math.max(0, xp) % XP_PER_LEVEL) / (float) XP_PER_LEVEL;
+    }
+
+    public static String rankTitle(int lvl) {
+        if (lvl >= 30) return "SUPREME";
+        if (lvl >= 22) return "LEGEND";
+        if (lvl >= 15) return "MASTER";
+        if (lvl >= 10) return "VANGUARD";
+        if (lvl >= 6) return "RONIN";
+        if (lvl >= 3) return "BRAWLER";
+        return "ROOKIE";
+    }
+
+    /** Adds XP and returns true when the player leveled up. */
+    public boolean addXp(int delta) {
+        if (delta <= 0) return false;
+        int before = level();
+        xp += delta;
+        evaluateAchievements();
+        save();
+        return level() > before;
+    }
+
+    /** Unlocks any newly satisfied achievements; returns bitmask of newly unlocked ones. */
+    public int evaluateAchievements() {
+        int prev = achUnlocked;
+        if (wins >= 1) achUnlocked |= (1 << 0);
+        if (bestStreak >= 3) achUnlocked |= (1 << 1);
+        if (totalShieldBreaks >= 3) achUnlocked |= (1 << 2);
+        if (maxComboEver >= 5) achUnlocked |= (1 << 3);
+        if (bestWave >= 5) achUnlocked |= (1 << 4);
+        if (bossClears >= 1) achUnlocked |= (1 << 5);
+        if (ownedCount() >= 8) achUnlocked |= (1 << 6);
+        if (customMapsSaved >= 1) achUnlocked |= (1 << 7);
+        if (armsWins >= 1) achUnlocked |= (1 << 8);
+        if (goldMasteryCount() >= 1) achUnlocked |= (1 << 9);
+        if (perfectDodges >= 5) achUnlocked |= (1 << 10);
+        if (bountyClears >= 1) achUnlocked |= (1 << 11);
+        return achUnlocked & ~prev;
+    }
+
+    public String getActiveCustomMap() {
+        int s = Math.max(0, Math.min(CUSTOM_SLOTS - 1, customMapSlot));
+        if (s == 0) {
+            return customMapData == null ? "" : customMapData;
+        }
+        return customMapSlots[s] == null ? "" : customMapSlots[s];
+    }
+
+    public void setActiveCustomMap(String data) {
+        String clean = data == null ? "" : data;
+        int s = Math.max(0, Math.min(CUSTOM_SLOTS - 1, customMapSlot));
+        customMapSlots[s] = clean;
+        if (s == 0) {
+            customMapData = clean;
+        }
+    }
+
+    public boolean canPlayDailyBounty(long epochDay) {
+        return epochDay > lastBountyDay;
+    }
+
+    /** Returns weapon mastery tier: 0 = unranked, 1 = Bronze, 2 = Silver, 3 = Gold. */
+    public int masteryRank(int weapon) {
+        if (weapon < 0 || weapon >= Weapons.COUNT) return 0;
+        int v = weaponMasteryXp[weapon];
+        if (v >= MASTERY_GOLD) return 3;
+        if (v >= MASTERY_SILVER) return 2;
+        if (v >= MASTERY_BRONZE) return 1;
+        return 0;
+    }
+
+    public static String masteryLabel(int rank) {
+        if (rank >= 3) return "GOLD \u2605";
+        if (rank == 2) return "SILVER";
+        if (rank == 1) return "BRONZE";
+        return "NOVICE";
+    }
+
+    public int goldMasteryCount() {
+        int c = 0;
+        for (int i = 0; i < Weapons.COUNT; i++) {
+            if (weaponMasteryXp[i] >= MASTERY_GOLD) {
+                c++;
+            }
+        }
+        return c;
+    }
+
+    /** Adds mastery XP to a weapon and returns the new mastery rank (1..3) if promoted, else 0. */
+    public int addWeaponMastery(int weapon, int delta) {
+        if (weapon < 0 || weapon >= Weapons.COUNT || delta <= 0) return 0;
+        int prevRank = masteryRank(weapon);
+        weaponMasteryXp[weapon] = Math.min(9999, weaponMasteryXp[weapon] + delta);
+        int nextRank = masteryRank(weapon);
+        if (nextRank > prevRank) {
+            evaluateAchievements();
+            return nextRank;
+        }
+        return 0;
+    }
+
+    public boolean isAchievementUnlocked(int idx) {
+        return idx >= 0 && idx < ACH_COUNT && (achUnlocked & (1 << idx)) != 0;
+    }
+
+    public boolean isAchievementClaimed(int idx) {
+        return idx >= 0 && idx < ACH_COUNT && (achClaimed & (1 << idx)) != 0;
+    }
+
+    /** Claims an unlocked achievement bounty once, crediting coins and saving. */
+    public int claimAchievement(int idx) {
+        if (!isAchievementUnlocked(idx) || isAchievementClaimed(idx)) {
+            return 0;
+        }
+        achClaimed |= (1 << idx);
+        int reward = ACH_REWARDS[idx];
+        coins += reward;
+        save();
+        return reward;
+    }
+
+    public boolean canClaimDaily(long epochDay) {
+        return epochDay > lastDailyDay;
+    }
+
+    public int nextDailyReward(long epochDay) {
+        int nextStreak = (lastDailyDay >= 0 && epochDay == lastDailyDay + 1L)
+                ? Math.min(7, dailyStreak + 1) : 1;
+        return 80 + nextStreak * 25;
+    }
+
+    public int claimDaily(long epochDay) {
+        if (!canClaimDaily(epochDay)) {
+            return 0;
+        }
+        dailyStreak = (lastDailyDay >= 0 && epochDay == lastDailyDay + 1L)
+                ? Math.min(7, dailyStreak + 1) : 1;
+        lastDailyDay = epochDay;
+        int reward = 80 + dailyStreak * 25;
+        coins += reward;
+        save();
+        return reward;
+    }
+
+    public int claimableBounties(long epochDay) {
+        int count = canClaimDaily(epochDay) ? 1 : 0;
+        for (int i = 0; i < ACH_COUNT; i++) {
+            if (isAchievementUnlocked(i) && !isAchievementClaimed(i)) {
+                count++;
+            }
+        }
+        return count;
     }
 
     public int ownedCount() {
@@ -84,6 +312,15 @@ public final class Profile {
             }
         }
         return n;
+    }
+
+    /** Unlocks all 50 weapons permanently for developer testing without spending coins. */
+    public void unlockAllWeapons() {
+        for (int i = 0; i < Weapons.COUNT; i++) {
+            weaponUnlocked[i] = true;
+        }
+        evaluateAchievements();
+        save();
     }
 
     public void save() {
@@ -97,18 +334,40 @@ public final class Profile {
         e.putInt("bossclears", bossClears);
         e.putInt("skin", skinColor);
         e.putInt("hair", hairStyle);
+        e.putInt("backgear", backGear);
         e.putInt("p2skin", p2SkinColor);
         e.putInt("p2hair", p2HairStyle);
+        e.putInt("p2backgear", p2BackGear);
         e.putInt("starter", starter);
         e.putBoolean("gravity", gravity);
         e.putBoolean("instantko", instantKO);
         e.putBoolean("shield", energyShield);
         e.putBoolean("fixedstick", fixedStick);
+        e.putInt("ctrl_cfg", controlConfig);
         e.putBoolean("sound", sound);
         e.putBoolean("voice", voice);
         e.putInt("difficulty", difficulty);
+        e.putInt("xp", xp);
+        e.putInt("shieldbreaks", totalShieldBreaks);
+        e.putInt("maxcombo", maxComboEver);
+        e.putInt("customsaved", customMapsSaved);
+        e.putInt("armswins", armsWins);
+        e.putInt("perfectdodges", perfectDodges);
+        e.putInt("bountyclears", bountyClears);
+        e.putInt("achunlocked", achUnlocked);
+        e.putInt("achclaimed", achClaimed);
+        e.putLong("lastdaily", lastDailyDay);
+        e.putLong("lastbounty", lastBountyDay);
+        e.putInt("dailystreak", dailyStreak);
+        e.putInt("custom_slot", customMapSlot);
+        String slot0 = customMapData == null ? "" : customMapData;
+        customMapSlots[0] = slot0;
+        e.putString("custom_map", slot0);
+        e.putString("custom_map_1", customMapSlots[1] == null ? "" : customMapSlots[1]);
+        e.putString("custom_map_2", customMapSlots[2] == null ? "" : customMapSlots[2]);
         for (int i = 0; i < Weapons.COUNT; i++) {
             e.putBoolean("w" + i, weaponUnlocked[i]);
+            e.putInt("wm" + i, weaponMasteryXp[i]);
         }
         e.apply();
     }

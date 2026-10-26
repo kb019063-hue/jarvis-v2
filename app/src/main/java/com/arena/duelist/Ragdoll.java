@@ -26,6 +26,8 @@ public final class Ragdoll {
     public static final int KNEE_R = 9;
     public static final int FOOT_R = 10;
     public static final int N = 11;
+    /** True in Sumo KOOUT mode so knocked-down ragdolls fly through side blast zones. */
+    public boolean openSideBounds;
 
     /** Drawn bones (the last two entries are hidden braces). */
     private static final int DRAW_BONES = 10;
@@ -189,7 +191,7 @@ public final class Ragdoll {
                 }
                 solve(a, c, len, STIFF[b]);
             }
-            collide(arena);
+            collide(arena, m > 0.85f);
         }
 
         if (m > 0f) {
@@ -208,6 +210,9 @@ public final class Ragdoll {
                     px[i] = tx[i];
                     py[i] = ty[i];
                 }
+                // One-way ledges are already resolved cleanly on Fighter.y; never
+                // yank individual joints onto a one-way ledge while jumping through it!
+                collide(arena, true);
             } else {
                 float pull = m * 0.85f;
                 for (int i = 0; i < N; i++) {
@@ -218,19 +223,21 @@ public final class Ragdoll {
                     px[i] += dx;
                     py[i] += dy;
                 }
+                collide(arena, false);
             }
-            collide(arena);
         }
 
-        float left = arena.bounds.left + 4f;
-        float right = arena.bounds.right - 4f;
-        for (int i = 0; i < N; i++) {
-            if (x[i] < left) {
-                x[i] = left;
-                px[i] = x[i];
-            } else if (x[i] > right) {
-                x[i] = right;
-                px[i] = x[i];
+        if (!openSideBounds) {
+            float left = arena.bounds.left + 4f;
+            float right = arena.bounds.right - 4f;
+            for (int i = 0; i < N; i++) {
+                if (x[i] < left) {
+                    x[i] = left;
+                    px[i] = x[i];
+                } else if (x[i] > right) {
+                    x[i] = right;
+                    px[i] = x[i];
+                }
             }
         }
 
@@ -280,6 +287,10 @@ public final class Ragdoll {
      * corpse impaled through a ledge, hanging in mid-air.
      */
     private void collide(Maps.Arena arena) {
+        collide(arena, false);
+    }
+
+    private void collide(Maps.Arena arena, boolean skipOneWay) {
         for (int i = 0; i < N; i++) {
             float r = rad[i];
             for (int k = 0; k < arena.platforms.size(); k++) {
@@ -291,19 +302,23 @@ public final class Ragdoll {
                 // Thin ledges (height <= 32) are one-way platforms: land from
                 // above, never bonk from below or eject sideways mid-jump.
                 boolean oneWay = q.height() <= 32f;
-                // "resting on the surface" beats the previous-position test: a
-                // foot that sinks a pixel below the top would otherwise be
-                // ejected sideways to the platform edge and teleport metres away
-                boolean nearTop = y[i] <= q.top + 3f;
-                boolean fromAbove = py[i] + r <= q.top + 6f || nearTop;
                 if (oneWay) {
-                    if (fromAbove && y[i] >= py[i] - 0.5f) {
+                    if (skipOneWay) {
+                        continue;
+                    }
+                    // Strictly require approaching from above while non-rising so
+                    // joints passing upward from below never snap onto the ledge.
+                    if (py[i] + r <= q.top + 4f && y[i] >= py[i]) {
                         y[i] = q.top - r;
                         py[i] = y[i];                                  // no bounce
                         px[i] = x[i] - (x[i] - px[i]) * 0.55f;         // ground friction
                     }
                     continue;
                 }
+                // "resting on the surface" beats the previous-position test on thick
+                // solid floors so a resting foot is never ejected sideways.
+                boolean nearTop = y[i] <= q.top + 3f;
+                boolean fromAbove = py[i] + r <= q.top + 6f || nearTop;
                 boolean fromBelow = py[i] - r >= q.bottom - 2f;
                 if (fromAbove) {
                     y[i] = q.top - r;

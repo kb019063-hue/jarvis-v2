@@ -131,6 +131,7 @@ public final class Shots {
         tap(g, action("A_P1_SCROLL_DOWN"));
         tap(g, action("A_P1_SCROLL_DOWN"));
         tap(g, action("A_P1_SCROLL_DOWN"));
+        tap(g, action("A_P1_SCROLL_DOWN"));
         tap(g, action("A_WEAPON_BASE") + Weapons.ENERGY_BLADE);
         shot(g, dir, "loadout-scrolled-end");
 
@@ -165,6 +166,7 @@ public final class Shots {
         shot(h, dir, "settings");
         Game i = game(pw, ph);
         tap(i, action("A_STYLE"));
+        tap(i, action("A_BACK_GEAR_BASE") + 2);
         shot(i, dir, "style");
         Game j = game(pw, ph);
         tap(j, action("A_ARSENAL"));
@@ -337,6 +339,373 @@ public final class Shots {
             cm.tick(1f / 60f);
         }
         shot(cm, dir, "combat-archetypes-motion");
+
+        // Phase 7/8 showcase: Pre-match lobby with IMPOSSIBLE CPU, Cyber Foundry & GIANT GEAR
+        Game gg = game(pw, ph);
+        gg.profile.coins = 5000;
+        gg.profile.buy(Weapons.KATANA);
+        gg.profile.starter = Weapons.KATANA;
+        gg.profile.hairStyle = 4; // RONIN KASA
+        gg.profile.difficulty = 4; // IMPOSSIBLE
+        tap(gg, action("A_QUICK"));
+        tap(gg, action("A_MAP_PREV")); // wrap to Cyber Foundry (12/12)
+        tap(gg, action("A_TOGGLE_P2_WEAPONS"));
+        tap(gg, action("A_P2_SCROLL_DOWN"));
+        tap(gg, action("A_P2_SCROLL_DOWN"));
+        tap(gg, action("A_P2_SCROLL_DOWN"));
+        tap(gg, action("A_P2_SCROLL_DOWN"));
+        tap(gg, action("A_P2_WEAPON_BASE") + Weapons.SCYTHE);
+        tap(gg, action("A_TOGGLE_P2_WEAPONS"));
+        tap(gg, action("A_MODIFIER_NEXT")); // GIANT GEAR
+        for (int t = 0; t < 12; t++) gg.tick(1f / 60f);
+        shot(gg, dir, "lobby-giant-gear");
+
+        // Phase 7 showcase 2: Chain Hook live tether yank vs Reaper Scythe + Ice Staff frost under VAMPIRE mod
+        Game na = game(pw, ph);
+        call(na, "debugStartMatch", new Class<?>[] { int.class, int.class }, 1, 8); // Local on Dojo
+        call(na, "debugStartFight", new Class<?>[] {});
+        call(na, "debugSetBattleModifier", new Class<?>[] { int.class }, 5); // MOD_VAMPIRE
+        Fighter naP1 = (Fighter) invoke(na, "debugFighter", new Class<?>[] { int.class }, 0);
+        Fighter naP2 = (Fighter) invoke(na, "debugFighter", new Class<?>[] { int.class }, 1);
+        naP1.reset(760f, dojoFloor);
+        naP2.reset(1030f, dojoFloor);
+        naP1.spawnT = naP2.spawnT = 0f;
+        naP1.hair = 2;
+        naP2.hair = 5;
+        naP1.giveWeapon(Weapons.CHAIN_HOOK);
+        naP2.giveWeapon(Weapons.SCYTHE);
+        naP1.cooldown = 0f;
+        naP2.cooldown = 0f;
+        naP2.chillT = 1.8f;
+        naP1.facing = 1;
+        naP2.facing = -1;
+        for (int t = 0; t < 6; t++) {
+            naP1.input(0f, 1f, -0.05f, false, t == 0, false);
+            naP2.input(0f, -1f, 0f, false, t == 2, false);
+            na.tick(1f / 60f);
+        }
+        shot(na, dir, "combat-new-arsenal");
+
+        // Phase 8 showcase: Cyber Foundry interactive stage (Jump Pad, Explosive Barrel & Power Orbs)
+        Game cf = game(pw, ph);
+        cf.profile.difficulty = 4; // IMPOSSIBLE
+        call(cf, "debugStartMatch", new Class<?>[] { int.class, int.class }, 0, 11); // Cyber Foundry
+        call(cf, "debugStartFight", new Class<?>[] {});
+        Fighter cfP1 = (Fighter) invoke(cf, "debugFighter", new Class<?>[] { int.class }, 0);
+        Fighter cfP2 = (Fighter) invoke(cf, "debugFighter", new Class<?>[] { int.class }, 1);
+        float foundryFloor = Maps.ALL[11].platforms.get(0).r.top - Fighter.FEET;
+        cfP1.reset(790f, foundryFloor);
+        cfP2.reset(1000f, foundryFloor);
+        cfP1.spawnT = cfP2.spawnT = 0f;
+        cfP1.giveWeapon(Weapons.KATANA);
+        cfP2.giveWeapon(Weapons.ENERGY_BLADE);
+        call(cf, "debugSpawnPowerOrb", new Class<?>[] { int.class, float.class, float.class },
+                1, 1080f, 704f);
+        cf.pointerDown(1, 140f * ks, 448f * ks);
+        cf.pointerMove(1, 152f * ks, 380f * ks); // launch smoothly off Jump Pad!
+        for (int t = 0; t < 10; t++) {
+            cf.tick(1f / 60f);
+        }
+        shot(cf, dir, "interactive-foundry-combat");
+
+        // Phase 9 showcase 1: In-Game Custom Map Editor (CYBER theme, ledges, blocks, pads, barrels, lava)
+        Game me = game(pw, ph);
+        tap(me, action("A_QUICK"));
+        tap(me, action("A_LOADOUT_NEXT")); // S_MAPS
+        tap(me, action("A_MAP_EDITOR_TOGGLE"));
+        tap(me, action("A_ED_CLEAR"));
+        tap(me, action("A_ED_THEME")); // INFERNO
+        tap(me, action("A_ED_THEME")); // GLACIER
+        tap(me, action("A_ED_THEME")); // CYBER
+        // Place symmetric high ledges + center pillar + jump pads + explosive barrels + lava edge
+        tap(me, action("A_ED_TOOL_BASE") + 0); // LEDGE
+        me.pointerDown(1, 390f * ks, 270f * ks);
+        me.pointerUp(1, 390f * ks, 270f * ks);
+        me.pointerDown(1, 810f * ks, 270f * ks);
+        me.pointerUp(1, 810f * ks, 270f * ks);
+        tap(me, action("A_ED_TOOL_BASE") + 1); // BLOCK
+        me.pointerDown(1, 600f * ks, 345f * ks);
+        me.pointerUp(1, 600f * ks, 345f * ks);
+        tap(me, action("A_ED_TOOL_BASE") + 2); // PAD
+        me.pointerDown(1, 320f * ks, 392f * ks);
+        me.pointerUp(1, 320f * ks, 392f * ks);
+        me.pointerDown(1, 880f * ks, 392f * ks);
+        me.pointerUp(1, 880f * ks, 392f * ks);
+        tap(me, action("A_ED_TOOL_BASE") + 3); // BARREL
+        me.pointerDown(1, 515f * ks, 392f * ks);
+        me.pointerUp(1, 515f * ks, 392f * ks);
+        tap(me, action("A_ED_TOOL_BASE") + 4); // LAVA
+        me.pointerDown(1, 600f * ks, 442f * ks);
+        me.pointerUp(1, 600f * ks, 442f * ks);
+        tap(me, action("A_ED_TOOL_BASE") + 11); // SAW
+        me.pointerDown(1, 600f * ks, 215f * ks);
+        me.pointerUp(1, 600f * ks, 215f * ks);
+        shot(me, dir, "map-editor");
+
+        // Phase 9 showcase 2: Live duel inside that player-built Custom Stage!
+        tap(me, action("A_PLAY_CUSTOM"));
+        call(me, "debugStartFight", new Class<?>[] {});
+        Fighter meP1 = (Fighter) invoke(me, "debugFighter", new Class<?>[] { int.class }, 0);
+        Fighter meP2 = (Fighter) invoke(me, "debugFighter", new Class<?>[] { int.class }, 1);
+        meP1.spawnT = meP2.spawnT = 0f;
+        meP1.giveWeapon(Weapons.DUAL_SABERS);
+        meP2.giveWeapon(Weapons.KATANA);
+        for (int t = 0; t < 18; t++) {
+            me.tick(1f / 60f);
+        }
+        shot(me, dir, "custom-stage-combat");
+
+        // Phase 9 showcase 3: Trophies & Daily Login Rewards modal on Title Screen
+        Game tr = game(pw, ph);
+        tr.profile.wins = 10;
+        tr.profile.bestStreak = 5;
+        tr.profile.bestWave = 6;
+        tr.profile.customMapsSaved = 1;
+        tr.profile.addXp(560); // Lv.5 CHAMPION
+        tr.profile.claimAchievement(0); // FIRST BLOOD already claimed
+        tr.profile.save();
+        tap(tr, action("A_TROPHIES_TOGGLE"));
+        shot(tr, dir, "trophies-daily");
+
+        // Phase 10 showcase 1: 4-Stickman Party Arena Lobby (2V2 TEAM · 4P LOCAL)
+        Game pl = game(pw, ph);
+        tap(pl, action("A_PARTY"));
+        call(pl, "debugConfigureParty", new Class<?>[] { int.class, int.class }, 1, 4);
+        for (int t = 0; t < 12; t++) pl.tick(1f / 60f);
+        shot(pl, dir, "party-lobby");
+
+        // Phase 10 showcase 2: Live 4-Fighter Party Brawl (4 corner joysticks + new 24-weapon gear!)
+        Game pb = game(pw, ph);
+        call(pb, "debugConfigureParty", new Class<?>[] { int.class, int.class }, 0, 4); // 4P FFA, 4 sticks
+        call(pb, "debugSetBattleModifier", new Class<?>[] { int.class }, 6); // RADIOACTIVE
+        call(pb, "debugStartMatch", new Class<?>[] { int.class, int.class }, action("M_PARTY"), 11); // Cyber Foundry
+        call(pb, "debugStartFight", new Class<?>[] {});
+        Fighter[] pfs = (Fighter[]) invoke(pb, "debugFighters", new Class<?>[] {});
+        float pfFloor = Maps.ALL[11].platforms.get(0).r.top - Fighter.FEET;
+        pfs[0].reset(720f, pfFloor);
+        pfs[1].reset(1080f, pfFloor);
+        pfs[2].reset(860f, pfFloor - 85f);
+        pfs[3].reset(1220f, pfFloor);
+        for (int pi = 0; pi < 4; pi++) pfs[pi].spawnT = 0f;
+        pfs[0].giveWeapon(Weapons.HOVER_BOOTS);
+        pfs[1].giveWeapon(Weapons.BATTLE_GUITAR);
+        pfs[2].giveWeapon(Weapons.SHURIKEN);
+        pfs[3].giveWeapon(Weapons.PORTAL_GUN);
+        pfs[0].facing = 1;
+        pfs[2].facing = 1;
+        pfs[1].facing = -1;
+        pfs[3].facing = -1;
+        for (int t = 0; t < 8; t++) {
+            pfs[2].input(0.3f, 1f, 0.08f, false, t == 0, false);
+            pfs[3].input(-0.3f, -1f, 0.02f, false, t == 1, false);
+            pfs[1].input(0f, -1f, 0f, false, t == 2, false);
+            pb.tick(1f / 60f);
+        }
+        shot(pb, dir, "party-4p-brawl");
+
+        // Phase 11 showcase 1: Live SUMO KOOUT on Sumo Shrine (Knockback % HUD, conveyors, Flail vs Battle Parasol)
+        Game ko = game(pw, ph);
+        call(ko, "debugConfigureKoout", new Class<?>[] { int.class }, 2);
+        call(ko, "debugStartMatch", new Class<?>[] { int.class, int.class }, action("M_KOOUT"), 15); // Sumo Shrine
+        call(ko, "debugStartFight", new Class<?>[] {});
+        Fighter koA = (Fighter) invoke(ko, "debugFighter", new Class<?>[] { int.class }, 0);
+        Fighter koB = (Fighter) invoke(ko, "debugFighter", new Class<?>[] { int.class }, 1);
+        float sumoFloor = Maps.ALL[15].platforms.get(0).r.top - Fighter.FEET;
+        koA.reset(910f, sumoFloor);
+        koB.reset(1160f, sumoFloor - 95f);
+        koA.kooutMode = koB.kooutMode = true;
+        koA.kooutDamage = 64f;
+        koB.kooutDamage = 188f;
+        koA.spawnT = koB.spawnT = 0f;
+        koA.giveWeapon(Weapons.FLAIL);
+        koB.giveWeapon(Weapons.UMBRELLA);
+        koA.facing = 1;
+        koB.facing = -1;
+        koB.onGround = false;
+        koB.vy = 190f;
+        for (int t = 0; t < 6; t++) {
+            koA.input(0.4f, 1f, -0.1f, false, t == 0, false);
+            ko.tick(1f / 60f);
+        }
+        shot(ko, dir, "koout-sumo");
+
+        // Phase 11 showcase 2: Kinetic Arena (Factory Belt conveyors + moving bridge + Laser Gun vs Void Scepter)
+        Game kb = game(pw, ph);
+        call(kb, "debugSetBattleModifier", new Class<?>[] { int.class }, 8); // MOD_MIRROR
+        call(kb, "debugStartMatch", new Class<?>[] { int.class, int.class }, 1, 12); // Factory Belt
+        call(kb, "debugStartFight", new Class<?>[] {});
+        Fighter kbA = (Fighter) invoke(kb, "debugFighter", new Class<?>[] { int.class }, 0);
+        Fighter kbB = (Fighter) invoke(kb, "debugFighter", new Class<?>[] { int.class }, 1);
+        kbA.reset(560f, 725f - Fighter.FEET);
+        kbB.reset(1220f, 725f - Fighter.FEET);
+        kbA.spawnT = kbB.spawnT = 0f;
+        kbA.giveWeapon(Weapons.LASER_GUN);
+        kbB.giveWeapon(Weapons.SCEPTER);
+        kbA.facing = 1;
+        kbB.facing = -1;
+        kbA.abilityT = kbB.abilityT = 0f;
+        call(kb, "debugUseAbility", new Class<?>[] { int.class, float.class, float.class }, 0, 1f, 0f);
+        call(kb, "debugUseAbility", new Class<?>[] { int.class, float.class, float.class }, 1, -1f, 0f);
+        for (int t = 0; t < 5; t++) {
+            kb.tick(1f / 60f);
+        }
+        shot(kb, dir, "kinetic-factory-belt");
+
+        // Phase 12 showcase 1: Live CROWN RUSH on Quantum Lab (Golden Crown carrier, Angel Wings + Titan Gauntlet vs Demon Wings + Chainsaw, Warp Portals & Conveyors)
+        Game cr = game(pw, ph);
+        cr.profile.backGear = 2;   // Angel Wings
+        cr.profile.p2BackGear = 3; // Demon Wings
+        call(cr, "debugStartMatch", new Class<?>[] { int.class, int.class }, action("M_CROWN"), 18); // Quantum Lab
+        call(cr, "debugStartFight", new Class<?>[] {});
+        Fighter crA = (Fighter) invoke(cr, "debugFighter", new Class<?>[] { int.class }, 0);
+        Fighter crB = (Fighter) invoke(cr, "debugFighter", new Class<?>[] { int.class }, 1);
+        crB.cpu = false;
+        crA.reset(1080f, 725f - Fighter.FEET);
+        crB.reset(1280f, 725f - Fighter.FEET);
+        crA.spawnT = crB.spawnT = 0f;
+        crA.backGear = 2;
+        crB.backGear = 3;
+        crA.giveWeapon(Weapons.TITAN_GAUNTLET);
+        crB.giveWeapon(Weapons.CHAINSAW);
+        crA.facing = 1;
+        crB.facing = -1;
+        call(cr, "debugPlaceCrown", new Class<?>[] { float.class, float.class }, crA.x, crA.y - 6f);
+        for (int t = 0; t < 180; t++) {
+            cr.tick(1f / 60f);
+        }
+        crA.abilityT = 0f;
+        call(cr, "debugUseAbility", new Class<?>[] { int.class, float.class, float.class }, 0, 1f, 0f);
+        for (int t = 0; t < 3; t++) {
+            cr.tick(1f / 60f);
+        }
+        shot(cr, dir, "crown-rush-warp");
+
+        // Phase 12 showcase 2: Cyclone Spire Wind Tunnels (Cyber Jetpack + Sniper Rail vs Raijin Ring + Tethered Yo-Yo)
+        Game wg = game(pw, ph);
+        call(wg, "debugStartMatch", new Class<?>[] { int.class, int.class }, 1, 17); // Cyclone Spire
+        call(wg, "debugStartFight", new Class<?>[] {});
+        Fighter wgA = (Fighter) invoke(wg, "debugFighter", new Class<?>[] { int.class }, 0);
+        Fighter wgB = (Fighter) invoke(wg, "debugFighter", new Class<?>[] { int.class }, 1);
+        wgA.reset(690f, 675f);
+        wgB.reset(1120f, 705f - Fighter.FEET);
+        wgA.spawnT = wgB.spawnT = 0f;
+        wgA.onGround = false;
+        wgA.vy = -180f;
+        wgA.backGear = 4; // Cyber Jetpack
+        wgB.backGear = 6; // Raijin Ring
+        wgA.giveWeapon(Weapons.SNIPER);
+        wgB.giveWeapon(Weapons.YOYO);
+        wgA.facing = 1;
+        wgB.facing = -1;
+        wgA.abilityT = wgB.abilityT = 0f;
+        call(wg, "debugUseAbility", new Class<?>[] { int.class, float.class, float.class }, 0, 1f, 0.05f);
+        call(wg, "debugUseAbility", new Class<?>[] { int.class, float.class, float.class }, 1, -1f, -0.05f);
+        for (int t = 0; t < 5; t++) {
+            wg.tick(1f / 60f);
+        }
+        shot(wg, dir, "cyclone-spire-gale");
+
+        // Phase 13 showcase 1: Live BOMB TAG on Bumper Dome (Overhead sizzling fuse, Shock Bumpers, Plasma Glaive vs Spell Grimoire Tri-Cast)
+        Game bt = game(pw, ph);
+        call(bt, "debugConfigureBombTag", new Class<?>[] { int.class }, 2);
+        call(bt, "debugStartMatch", new Class<?>[] { int.class, int.class }, action("M_BOMBTAG"), 21); // Bumper Dome
+        call(bt, "debugStartFight", new Class<?>[] {});
+        Fighter btA = (Fighter) invoke(bt, "debugFighter", new Class<?>[] { int.class }, 0);
+        Fighter btB = (Fighter) invoke(bt, "debugFighter", new Class<?>[] { int.class }, 1);
+        btA.reset(980f, 705f - Fighter.FEET);
+        btB.reset(1220f, 705f - Fighter.FEET);
+        btA.spawnT = btB.spawnT = 0f;
+        btA.backGear = 3; // Demon Wings
+        btB.backGear = 2; // Angel Wings
+        btA.giveWeapon(Weapons.TWINBLADE);
+        btB.giveWeapon(Weapons.GRIMOIRE);
+        btA.facing = 1;
+        btB.facing = -1;
+        call(bt, "debugSetBombTagState", new Class<?>[] { int.class, float.class }, 0, 2.7f);
+        btA.abilityT = btB.abilityT = 0f;
+        call(bt, "debugUseAbility", new Class<?>[] { int.class, float.class, float.class }, 0, 1f, -0.05f);
+        call(bt, "debugUseAbility", new Class<?>[] { int.class, float.class, float.class }, 1, -1f, 0.02f);
+        for (int t = 0; t < 4; t++) {
+            bt.tick(1f / 60f);
+        }
+        shot(bt, dir, "bomb-tag-bumpers");
+
+        // Phase 13 showcase 2: Astral Nexus (Engi Wrench Auto-Turret Drone + Pyro Torch Dragon Breath & Thermal Burn)
+        Game an = game(pw, ph);
+        call(an, "debugStartMatch", new Class<?>[] { int.class, int.class }, 1, 23); // Astral Nexus
+        call(an, "debugStartFight", new Class<?>[] {});
+        Fighter anA = (Fighter) invoke(an, "debugFighter", new Class<?>[] { int.class }, 0);
+        Fighter anB = (Fighter) invoke(an, "debugFighter", new Class<?>[] { int.class }, 1);
+        anA.reset(990f, 705f - Fighter.FEET);
+        anB.reset(1280f, 705f - Fighter.FEET);
+        anA.spawnT = anB.spawnT = 0f;
+        anA.backGear = 4; // Cyber Jetpack
+        anB.backGear = 5; // Crossed Katana
+        anA.giveWeapon(Weapons.WRENCH);
+        anB.giveWeapon(Weapons.FLAMETHROWER);
+        anB.burnT = 2.0f;
+        anA.facing = 1;
+        anB.facing = -1;
+        anA.abilityT = anB.abilityT = 0f;
+        call(an, "debugUseAbility", new Class<?>[] { int.class, float.class, float.class }, 0, 1f, 0f);
+        call(an, "debugUseAbility", new Class<?>[] { int.class, float.class, float.class }, 1, -1f, -0.05f);
+        for (int t = 0; t < 24; t++) {
+            an.tick(1f / 60f);
+        }
+        shot(an, dir, "astral-nexus-turret");
+
+        // Phase 14 showcase: Hyperion Spire (Armed Gold Skill Joystick + Skill Pylons + Meteor Staff Astral Rain + Rocket Salvo)
+        Game hs = game(pw, ph);
+        call(hs, "debugStartMatch", new Class<?>[] { int.class, int.class }, 1, 24); // Hyperion Spire
+        call(hs, "debugStartFight", new Class<?>[] {});
+        Fighter hsA = (Fighter) invoke(hs, "debugFighter", new Class<?>[] { int.class }, 0);
+        Fighter hsB = (Fighter) invoke(hs, "debugFighter", new Class<?>[] { int.class }, 1);
+        hsA.reset(640f, 845f - Fighter.FEET);
+        hsB.reset(1280f, 705f - Fighter.FEET);
+        hsA.spawnT = hsB.spawnT = 0f;
+        hsA.backGear = 2; // Archangel Wings
+        hsB.backGear = 6; // Demon Wings
+        hsA.giveWeapon(Weapons.METEOR_STAFF);
+        hsB.giveWeapon(Weapons.ROCKET);
+        hsA.facing = 1;
+        hsB.facing = -1;
+        hsA.abilityT = hsB.abilityT = 0f;
+        call(hs, "debugUseAbility", new Class<?>[] { int.class, float.class, float.class }, 0, 1f, -0.08f);
+        call(hs, "debugUseAbility", new Class<?>[] { int.class, float.class, float.class }, 1, -1f, 0.08f);
+        for (int t = 0; t < 8; t++) {
+            hs.tick(1f / 60f);
+        }
+        // Re-arm P1's skill and hold stick deflected right-up so the Armed Gold Aim Vector renders live!
+        hsA.abilityT = 0f;
+        hs.pointerDown(1, 140f * ks, 420f * ks);
+        hs.pointerMove(1, 215f * ks, 392f * ks);
+        hs.tick(1f / 60f);
+        shot(hs, dir, "hyperion-skill-overhaul");
+
+        // Phase 16 showcase: Sawblade Sanctum (Phantom Roll Afterimages + Perfect Dodge + Patrolling Plasma Saws)
+        Game ev = game(pw, ph);
+        call(ev, "debugStartMatch", new Class<?>[] { int.class, int.class }, 1, 33); // Sawblade Sanctum
+        call(ev, "debugStartFight", new Class<?>[] {});
+        Fighter evA = (Fighter) invoke(ev, "debugFighter", new Class<?>[] { int.class }, 0);
+        Fighter evB = (Fighter) invoke(ev, "debugFighter", new Class<?>[] { int.class }, 1);
+        float evFloor = Maps.ALL[33].platforms.get(0).r.top - Fighter.FEET;
+        evA.reset(760f, evFloor);
+        evB.reset(1080f, evFloor);
+        evA.spawnT = evB.spawnT = 0f;
+        evA.backGear = 2; // Archangel Wings
+        evB.backGear = 4; // Cyber Jetpack
+        evA.giveWeapon(Weapons.KATANA);
+        evB.giveWeapon(Weapons.TESLA_COIL);
+        evA.facing = 1;
+        evB.facing = -1;
+        evB.startAttack();
+        call(ev, "debugAddShot", new Class<?>[] { Projectile.class },
+                new Projectile(Weapons.TESLA_COIL, 1, 820f, evFloor - 8f, -860f, 0f));
+        call(ev, "triggerFighterEvade", new Class<?>[] { Fighter.class, int.class }, evA, 1);
+        for (int t = 0; t < 4; t++) {
+            ev.tick(1f / 60f);
+        }
+        shot(ev, dir, "phantom-evasion-saws");
 
         System.out.println("done");
     }

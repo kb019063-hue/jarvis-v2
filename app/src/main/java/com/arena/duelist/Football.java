@@ -80,7 +80,7 @@ public final class Football {
             float singleVx = 0f, singleVy = 0f;
             boolean singleKicks = false;
             int touchers = 0, touchMask = 0;
-            for (int i = 0; i < players.length; i++) {
+            for (int i = 0; i < Math.min(2, players.length); i++) {
                 Fighter f = players[i];
                 float cx = f.x;
                 float cy = Math.max(f.y - 40f, Math.min(f.y + Fighter.FEET - 12f, y));

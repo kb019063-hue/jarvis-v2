@@ -27,7 +27,7 @@ public class PlayabilityTest {
     }
 
     @Test public void fistsAttackAtCollisionSeparationOnEveryDifficulty() {
-        for (int level = 0; level < 4; level++) {
+        for (int level = 0; level < 5; level++) {
             Cpu cpu = new Cpu();
             cpu.seed(level);
             Fighter me = new Fighter(1, "CPU", 740, 610, true);

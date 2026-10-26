@@ -19,6 +19,20 @@ public final class Projectile {
     /** Boomerangs survive a hit: cap them to one hit per pass, two per throw. */
     public int hitCount;
     public boolean hitThisPass;
+    /** Tracks last fighter pierced by a laser lance so one beam hits each rival at most once. */
+    public int lastHitId = -1;
+    /** Cooldown after hopping through a stage portal pair so shots never ping-pong infinitely. */
+    public float portalCd;
+    /** Cooldown after bouncing off an arena shock bumper. */
+    public float bumperCd;
+    /** Surface ricochet count for Chakram Rings (special == 15, bounces up to 3 times). */
+    public int bounceCount;
+    /** Elemental bolt variant for Spell Grimoire (0 = Fire, 1 = Frost, 2 = Volt). */
+    public int elemKind;
+    /** Fire cadence timer for deployed Engi Wrench Auto-Turret drones (special == 13). */
+    public float turretFireCd;
+    /** True when spawned by a charged Special Skill (unlocks enhanced homing/yank/splash). */
+    public boolean skillShot;
     /** True after a melee weapon has deflected/parried this projectile. */
     public boolean deflected;
 
@@ -36,28 +50,82 @@ public final class Projectile {
         this.knock = d.knock;
         this.color = d.color;
         this.special = d.special;
-        this.r = special == 1 ? 16f : 9f;
-        this.life = 4f; // seconds, not frames: behaviour must not change with FPS
+        this.r = special == 1 ? 16f
+                : (special == 11 || special == 14 || special == 19 ? 13.5f
+                : (special == 7 || special == 9 || special == 10 || special == 15 || special == 18 || special == 20 ? 12f
+                : (special == 4 || special == 16 || special == 17 || special == 21 ? 11.5f
+                : (special >= 5 ? 10f : 9f))));
+        this.life = special == 4 ? 0.62f
+                : (special == 14 ? 0.78f
+                : (special == 10 ? 1.45f
+                : (special == 11 ? 1.15f
+                : (special == 8 || special == 12 ? 1.4f
+                : (special == 21 ? 1.8f
+                : (special == 19 || special == 20 ? 2.4f
+                : (special == 15 || special == 18 ? 2.5f
+                : (special == 9 ? 2.7f : 4f)))))))); // seconds, not frames: behaviour must not change with FPS
         this.angle = (float) Math.atan2(vy, vx);
-        this.spin = special == 3 ? 24f : 0f;
+        this.spin = weapon == Weapons.CARDS || special == 10 || special == 15 ? 34f
+                : ((special == 3 || special == 7 || special == 18) ? 24f : 0f);
     }
 
     public void update(float dt) {
         timer += dt;
+        if (portalCd > 0f) {
+            portalCd = Math.max(0f, portalCd - dt);
+        }
+        if (bumperCd > 0f) {
+            bumperCd = Math.max(0f, bumperCd - dt);
+        }
         prevX = x;
         prevY = y;
+        if (special == 13) {
+            // Hovering Auto-Turret Drone gently bobs in place
+            y += (float) Math.sin(timer * 6.5f) * 14f * dt;
+            life -= dt;
+            if (life <= 0f) {
+                dead = true;
+            }
+            return;
+        }
         if (special == 1) {
             vy += 900f * dt;
+        } else if (special == 18) {
+            vy += 460f * dt;
+        } else if (special == 19) {
+            float spd = (float) Math.hypot(vx, vy);
+            if (spd > 1f && spd < 1380f) {
+                float mult = Math.min(1380f / spd, 1f + 0.58f * dt);
+                vx *= mult;
+                vy *= mult;
+            }
+        } else if (special == 20) {
+            vy += 65f * dt;
+        } else if (special == 14) {
+            vy -= 42f * dt;
+            vx *= (float) Math.exp(-0.55f * dt);
         } else if (weapon == Weapons.BOW) {
             vy += 210f * dt;
         } else if (weapon == Weapons.KUNAI) {
             vy += 180f * dt;
+        } else if (weapon == Weapons.SHURIKEN) {
+            vy += 85f * dt;
+        } else if (weapon == Weapons.CROSSBOW) {
+            vy += 70f * dt;
+        } else if (weapon == Weapons.CHAIN_HOOK) {
+            vy += 95f * dt;
+        } else if (weapon == Weapons.CARDS || special == 11 || special == 16) {
+            vy += 35f * dt;
         }
         x += vx * dt;
         y += vy * dt;
         if (spin != 0f) {
             angle += spin * dt;
-        } else if (weapon == Weapons.BOW || weapon == Weapons.KUNAI) {
+        } else if (weapon == Weapons.BOW || weapon == Weapons.KUNAI || weapon == Weapons.CROSSBOW
+                || weapon == Weapons.CHAIN_HOOK || weapon == Weapons.ICE_STAFF
+                || weapon == Weapons.LASER_GUN || weapon == Weapons.SNIPER
+                || special == 11 || special == 16 || special == 17
+                || special == 19 || special == 20 || special == 21) {
             angle = (float) Math.atan2(vy, vx);
         }
         life -= dt;

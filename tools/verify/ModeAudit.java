@@ -163,6 +163,94 @@ public final class ModeAudit {
             check("a 0-0 football match is a draw", (Boolean) invoke(g, "debugDrawn", new Class<?>[] {}), "drawn=false");
         }
 
+        // ---------- 7. koout: two ring-outs win the match and pay once ----------
+        {
+            Game g = boot(7, 15);
+            Profile p = g.profile;
+            int coins0 = p.coins, wins0 = p.wins;
+            toFight(g);
+            f(g, 1).x = Maps.ALL[15].bounds.right + 70f;
+            step(g, 4);
+            check("koout ring-out awards round 1", i(g, "debugRoundWinsA") == 1,
+                    "winsA=" + i(g, "debugRoundWinsA"));
+            step(g, 200);
+            toFight(g);
+            f(g, 1).x = Maps.ALL[15].bounds.left - 70f;
+            step(g, 400);
+            check("two koout ring-outs end the match", toResult(g, 200), "screen=" + i(g, "debugScreen"));
+            check("koout win counted once", p.wins == wins0 + 1, "wins " + wins0 + " -> " + p.wins);
+            check("koout win paid coins", p.coins > coins0, "paid=" + (p.coins - coins0));
+        }
+
+        // ---------- 8. crown rush: holding Crown to 12s twice wins match and pays once ----------
+        {
+            Game g = boot(8, 16);
+            Profile p = g.profile;
+            int coins0 = p.coins, wins0 = p.wins;
+            toFight(g);
+            f(g, 1).cpu = false;
+            f(g, 1).x = 1280f;
+            call(g, "debugPlaceCrown", new Class<?>[] { float.class, float.class },
+                    f(g, 0).x, f(g, 0).y - 6f);
+            step(g, 735);
+            check("crown rush 12s hold awards round 1", i(g, "debugRoundWinsA") == 1,
+                    "winsA=" + i(g, "debugRoundWinsA"));
+            step(g, 200);
+            toFight(g);
+            f(g, 1).cpu = false;
+            f(g, 1).x = 1280f;
+            call(g, "debugPlaceCrown", new Class<?>[] { float.class, float.class },
+                    f(g, 0).x, f(g, 0).y - 6f);
+            step(g, 820);
+            check("two crown rush rounds end the match", toResult(g, 240), "screen=" + i(g, "debugScreen"));
+            check("crown rush win counted once", p.wins == wins0 + 1, "wins " + wins0 + " -> " + p.wins);
+            check("crown rush win paid coins", p.coins > coins0, "paid=" + (p.coins - coins0));
+        }
+
+        // ---------- 9. bomb tag: two rival fuse detonations win match and pay once ----------
+        {
+            Game g = boot(9, 20);
+            Profile p = g.profile;
+            int coins0 = p.coins, wins0 = p.wins;
+            toFight(g);
+            f(g, 1).cpu = false;
+            f(g, 0).x = 800f;
+            f(g, 1).x = 1350f;
+            call(g, "debugSetBombTagState", new Class<?>[] { int.class, float.class }, 1, 0.10f);
+            step(g, 12);
+            check("bomb tag detonation awards round 1", i(g, "debugRoundWinsA") == 1,
+                    "winsA=" + i(g, "debugRoundWinsA"));
+            step(g, 200);
+            toFight(g);
+            f(g, 1).cpu = false;
+            f(g, 0).x = 800f;
+            f(g, 1).x = 1350f;
+            call(g, "debugSetBombTagState", new Class<?>[] { int.class, float.class }, 1, 0.10f);
+            step(g, 260);
+            check("two bomb tag rounds end the match", toResult(g, 240), "screen=" + i(g, "debugScreen"));
+            check("bomb tag win counted once", p.wins == wins0 + 1, "wins " + wins0 + " -> " + p.wins);
+            check("bomb tag win paid coins", p.coins > coins0, "paid=" + (p.coins - coins0));
+        }
+
+        // ---------- 10. arms race: final Golden Fists K.O. wins match and pays once ----------
+        {
+            Game g = boot(10, 28);
+            Profile p = g.profile;
+            int coins0 = p.coins, wins0 = p.wins, arms0 = p.armsWins;
+            toFight(g);
+            f(g, 1).cpu = false;
+            call(g, "debugSetGunGameTier", new Class<?>[] { int.class, int.class }, 0, 5);
+            check("tier 5 equips golden fists",
+                    f(g, 0).weapon == Weapons.FIST && f(g, 0).goldenFists,
+                    "w=" + f(g, 0).weapon + " gold=" + f(g, 0).goldenFists);
+            f(g, 1).kill(0);
+            step(g, 120);
+            check("arms race final K.O. ends the match", toResult(g, 200), "screen=" + i(g, "debugScreen"));
+            check("arms race win counted once", p.wins == wins0 + 1 && p.armsWins == arms0 + 1,
+                    "wins=" + p.wins + " armsWins=" + p.armsWins);
+            check("arms race win paid coins", p.coins >= coins0 + 85, "paid=" + (p.coins - coins0));
+        }
+
         System.out.println("checks=" + checks + " failures=" + fails);
     }
 }

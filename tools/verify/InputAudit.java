@@ -67,6 +67,7 @@ public final class InputAudit {
             Game g = boot(0, 0);
             toFight(g);
             Fighter p = f(g, 0);
+            f(g, 1).cpu = false;
             g.pointerDown(1, 100 * S, 440 * S);
             g.pointerMove(1, 160 * S, 440 * S);
             for (int i = 0; i < 30; i++) g.tick(1f / 60f);
@@ -258,6 +259,76 @@ public final class InputAudit {
             g.tick(1f / 60f);
             check("a tap on empty space changes nothing", screen(g) == s0, "screen=" + screen(g));
             checks++;
+        }
+
+        // ---- 8. dedicated Attack & Special Skill buttons work while standing still & multi-touching ----
+        {
+            Game g = boot(0, 0);
+            toFight(g);
+            Fighter p = f(g, 0);
+            Fighter foe = f(g, 1);
+            float floorY = Maps.ALL[0].platforms.get(0).r.top - Fighter.FEET;
+            p.reset(260f, floorY);
+            foe.reset(820f, floorY);
+            p.spawnT = foe.spawnT = 0f;
+            p.giveWeapon(Weapons.SNIPER);
+            p.cooldown = 0f;
+            foe.cpu = false; // freeze foe so distance check is pure
+            float viewW = 1600f / S;
+            float atkX = (viewW - 84f) * S;
+            float atkY = (540f - 84f) * S;
+            float sklX = (viewW - 180f) * S;
+            float sklY = (540f - 60f) * S;
+            float x0 = p.x;
+            g.pointerDown(2, atkX, atkY);
+            for (int i = 0; i < 36; i++) g.tick(1f / 60f);
+            g.pointerUp(2, atkX, atkY);
+            check("standing-still sniper attack button fires with zero foot drift",
+                    Math.abs(p.x - x0) < 0.05f && foe.health < 100f,
+                    "dx=" + Math.abs(p.x - x0) + " foeHp=" + foe.health);
+
+            // Hold movement stick on pointer 1, attack on pointer 2, tap skill on pointer 3, then cancel
+            p.giveWeapon(Weapons.LASER_GUN);
+            p.abilityT = 0f;
+            g.pointerDown(1, 140f * S, 440f * S);
+            g.pointerMove(1, 90f * S, 440f * S);
+            g.pointerDown(2, atkX, atkY);
+            g.tick(1f / 60f);
+            g.pointerDown(3, sklX, sklY);
+            g.pointerUp(3, sklX, sklY);
+            g.tick(1f / 60f);
+            check("dedicated skill button fires while stick and attack button are held",
+                    p.abilityT > 0.5f, "abilityT=" + p.abilityT);
+            p.abilityT = 0f;
+            g.pointerUp(1, 90f * S, 440f * S);
+            g.tick(1f / 60f);
+            check("lifting stick after using action buttons does not misfire skill",
+                    p.abilityT == 0f, "abilityT=" + p.abilityT);
+            g.pointerCancel();
+            Object atkBtnA = field(g, "atkBtnA");
+            Object skillBtnA = field(g, "skillBtnA");
+            check("pointerCancel releases dedicated action buttons cleanly",
+                    (Integer) field(atkBtnA, "pointer") == -1 && (Integer) field(skillBtnA, "pointer") == -1,
+                    "pointers still held");
+
+            // In default Configuration B, moving or releasing the joystick alone NEVER attacks or fires skills!
+            p.reset(500f, floorY);
+            foe.reset(542f, floorY);
+            p.spawnT = foe.spawnT = 0f;
+            foe.health = 100f;
+            p.giveWeapon(Weapons.SWORD);
+            p.cooldown = 0f;
+            p.abilityT = 0f;
+            g.pointerDown(1, 140f * S, 440f * S);
+            g.pointerMove(1, 220f * S, 440f * S);
+            for (int i = 0; i < 12; i++) g.tick(1f / 60f);
+            check("Config B joystick movement never attacks",
+                    !p.attacking && foe.health == 100f,
+                    "attacking=" + p.attacking + " foeHp=" + foe.health);
+            g.pointerUp(1, 220f * S, 440f * S);
+            g.tick(1f / 60f);
+            check("Config B joystick release never fires Special Skill",
+                    p.abilityT == 0f, "abilityT=" + p.abilityT);
         }
 
         System.out.println("checks=" + checks + " failures=" + fails);

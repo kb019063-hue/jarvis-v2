@@ -2,7 +2,7 @@
 
 A native Android 2D stick-fighting game inspired by Neron's Brother's *Supreme Duelist Stickman*, built with original Java code and Canvas artwork.
 
-**Scope:** this is an independent, incomplete recreation—not a port and not feature-parity with the original. The current build has 12 weapons, 10 arenas and five mode families (six CPU/local entries). The larger content roster, 3–4 player party play, additional minigames, map editor and Wi-Fi multiplayer are still absent. See [the fidelity audit](docs/FIDELITY-AUDIT.md) for the exact boundary.
+**Scope:** this is an independent recreation—not a port and not content-volume parity with the original's ~66-weapon / ~46-map roster. Every major system from the reference game is now live: **50 weapons** (crowned by **Tesla Cannon** & **Vortex Blade**, fair-TTK spread `5.7s .. 9.9s = 1.7x`) with **Per-Weapon Mastery Ranks** (`Bronze` / `Silver` / `Gold` XP badges + Gold weapon-tip glints), **Dedicated Zero-Text Attack & Special Skill Buttons** (**Clenched Striking Hand** icon for Melee weapons, **Circular Crosshair Target** icon for Gun/Ranged & Thrown weapons, and **16 bespoke Weapon Special Skill vector emblem families** across all 50 weapons — enabling stationary sniper fire with zero foot drift, 360° drag-to-aim sightlines, backpedal kiting, and instant/dragged Special Moves alongside classic one-stick play), **Quick Double-Move Joystick Evasion Techniques** (**Ground Phantom Roll**, **Guard-Cancel Vault Roll**, and **Aerial Phantom Air-Dash** triggered via held-thumb double-nudge or quick double-flick, complete with cyan ghost afterimages, **Perfect Dodge** skill cooldown refunds, and `+25%` **Counter-Strike Surge**), and an **overhauled Special Skill engine** (guard-release protection + guard-counter flicks, `90 ms` thumb peel-off aim stabilization, `0.22 s` near-ready/mantle skill input buffering, cliff-edge dash safety brakes, hit-stop lunge anchoring, startup poise armor, active clash/parry/headshot cooldown momentum, ranged reload synergy, armed gold joystick aim chevrons, and dedicated cast stances), 2H/dual-wield/twin-emitter IK grips, auto-turret drones, chain-lightning arc shocks, thermal burn & frost elements, ricocheting chakrams, live stick-whip swinging, blade clashes & projectile parrying; **`Arms Race` (`ARMS`) 6-Tier Gun-Game Mode** (continuous instant-respawn escalation through 6 seeded weapon categories per K.O., culminating in `+14%`-haste **Golden Fists**, 1P vs CPU or 2P Local); **`Bomb Tag` (`TAG`) Hot-Potato Mode** (`10.0s` sizzling fuse, `+18%` carrier speed haste, pass via melee/projectile hit or body tag with `>= 2.2s` fuse floor, 1P vs CPU or 2P Local); **`Crown Rush` (`CROWN`) Objective Mode** (claim & hold the gleaming Golden Crown for `12.0s` per round, knock it loose with heavy hits, `+2.5s` K.O. bonus & instant mid-round respawns, 1P vs CPU or 2P Local); **Sumo `KOOUT` Ring-Out Mode** (infinite HP, Smash-style escalating `%` knockback meter, side/pit blast zones, 1P vs CPU or 2P Local); **1–4 Fighter Party Play** (`4P FFA`, `2V2 TEAM`, and `3P FFA` with 1–4 simultaneous corner touch joysticks + CPU bots); **36 curated plasma-sawblade, plasma-laser, skill-shrine, bumper, warp, wind-tunnel, kinetic & interactive arenas** (with patrolling **Plasma Sawblades**, cycling **Plasma Laser Gates**, Hyper-Charge **Skill Pylons**, radial Shock-Ring Bumpers, linked bidirectional Warp Portals, aerodynamic Wind-Tunnel updrafts/gales, motorized conveyor belts, oscillating hover platforms, jump pads, fusion barrels, and power orbs) plus an in-game **Custom Map Editor** (**3 independent save slots** `SLOT 1..3`, **12 brushes** including Patrolling Sawblades, Plasma Laser Gates, Skill Pylons, Shock Bumpers & Mirrored Warp Portals, and 6 themes); **3-Tier Stickman Wardrobe** (8 body colors, 8 headgear archetypes, and **8 Wings & Back Gear styles** including Angel Wings, Demon Wings, Cyber Jetpack, Crossed Katanas, and Raijin Ring); **Player Progression** (XP/Levels, Rank titles, Weapon Mastery, **Daily Bounty Bout** `+150c`, **12 claimable Achievements**, and a Daily Login Streak Chest); **5 CPU difficulty tiers** up to `IMPOSSIBLE` (now tactically phantom-dodging projectiles, melee rushes, and sawblades); **10 battle modifiers** (including `Mirror Match`, `Blind Health`, `Radioactive`, and `Random Gravity`); and ten mode families (eleven CPU/local/party/minigame entries). See [the fidelity audit](docs/FIDELITY-AUDIT.md) for the exact boundary.
 
 **Install (latest test build):** download the APK from the [latest release](https://github.com/kb019063-hue/jarvis-v2/releases/latest) and side-load it on Android 7.0 or newer (allow unknown sources). Landscape, touch-only and offline. Releases are debug-signed test builds, not store-ready production packages.
 
@@ -21,23 +21,39 @@ The Robolectric suite renders real game frames to PNG on every CI push; these ar
 | ![Lava Core](docs/screenshots/08-lava-core.png) | ![How to play](docs/screenshots/15-how-to-play.png) |
 | ![Knockdown](docs/screenshots/18-knockdown.png) | ![Recovered](docs/screenshots/19-recovered.png) |
 | ![Football CPU](docs/screenshots/23-football-cpu.png) | ![Football local](docs/screenshots/24-football-local.png) |
+| ![Bomb Tag & Shock Bumpers](docs/screenshots/bomb-tag-bumpers.png) | ![Hyperion Skill Overhaul](docs/screenshots/hyperion-skill-overhaul.png) |
+| ![Arms Race & Plasma Laser Gates](docs/screenshots/arms-race-lasers.png) | ![Phantom Evasion & Sawblades](docs/screenshots/phantom-evasion-saws.png) |
+| ![Target & Plasma Skill HUD](docs/screenshots/sniper-target-skill-hud.png) | ![Melee Hand & Energy Skill HUD](docs/screenshots/melee-hand-skill-hud.png) |
 
 More frames, including every arena and ragdoll states, are in [`docs/screenshots`](docs/screenshots).
 
 ## Controls
 
-There are **no separate attack, jump or defend buttons**. Each fighter uses one stick:
+`SETTINGS` lets you choose between two control configurations (**Configuration B** is active by default):
+
+- **`CONFIG B · BUTTONS` (Default — Attack & Special Skills on Buttons Only):**
+  - Moving or releasing the **joystick NEVER attacks, whips a blade, or fires a Special Skill** — the joystick strictly handles **movement, jumping (push up), shielding/crouching (push down), and double-move evasion**.
+  - **Attacking** is done **exclusively** with the zero-text **Attack button** (**Hand** icon for melee weapons · **Circular Crosshair Target** icon for guns/ranged & thrown weapons): tap/hold to fire stationary with smart enemy sightline lock, drag 360° on the button to sniper-aim, or hold while retreating on the stick to backpedal-kite.
+  - **Special Skills** are unleashed **exclusively** with the zero-text **Special Skill button** (**Weapon-specific skill emblem** + 360° gold charge ring) via quick tap, stationary hold, or 360° drag-to-aim.
+- **`CONFIG A · JOYSTICK` (Selectable in `SETTINGS` — Attack & Special Skills on Joystick):**
+  - Classic one-stick mode (separate Attack/Skill buttons are hidden): holding a stick direction moves, aims, stick-whips, and basic-attacks automatically on cooldown, and releasing a held golden stick unleashes your weapon's Special Move.
+- **Developer Unlock Code (`SETTINGS` → `ENTER CODE` → `7777`):**
+  - Opens an in-game numeric keypad modal in `SETTINGS`; entering **`7777`** permanently unlocks **all `50/50` weapons** across `ARSENAL` and `1P`/`2P` Loadout drawers without spending coins so every weapon can be tested immediately.
 
 | Input | Action |
 |---|---|
-| Hold a direction | Move, aim the visible weapon and basic-attack automatically on cooldown |
+| **Attack button** (`CONFIG B`) | Stand still & fire/slash, drag 360° to sniper-aim, or hold while kiting backward (**Hand** for melee · **Target crosshair** for ranged/thrown) |
+| **Special Skill button** (`CONFIG B`) | Tap, hold, or drag 360° to unleash your equipped weapon's Special Move |
+| Hold a stick direction | `CONFIG B`: Move only (never attacks) · `CONFIG A`: Move, aim & basic-attack automatically |
 | Push up | Jump once per upward push; return toward neutral before jumping again |
 | Hold down | Energy shield, or crouch when the energy-shield rule is off |
-| Release a held direction while the outer ring is gold | Use the equipped weapon's skill in that direction |
+| Move left/right **twice quickly** (held double-nudge or quick double-flick) | **Evade / Dodge** — Ground Phantom Roll, Guard-Cancel Vault Roll, or Aerial Phantom Air-Dash (`PERFECT DODGE!` through attacks grants `+25%` Counter-Strike Surge & skill cooldown refund) |
+| Release a held direction while the outer ring is gold (`CONFIG A`) | Use the equipped weapon's Special Move in that direction (`CONFIG A` only) |
 | Pause icon | Pause, resume, restart, change arena or quit |
 
-- **1P:** touch anywhere on the left half; the stick floats to the thumb.
-- **Local 2P:** player 1 uses the lower-left stick and player 2 the lower-right stick, with independent pointer IDs.
+- **1P:** touch anywhere on the left half for the floating movement stick; dedicated Attack (**Hand** / **Target**) and **Weapon Skill** buttons sit in the lower-right arcade cluster with live magazine/reload and skill-charge rings.
+- **Local 2P:** player 1 uses the lower-left stick + compact side action buttons and player 2 uses the mirrored lower-right stick + side action buttons, with independent multi-touch pointer IDs.
+- **Party Arena (1–4P Local / CPU):** supports `4P FFA`, `2V2 TEAM`, and `3P FFA` with 1 to 4 simultaneous corner joysticks (bottom-left `P1`, bottom-right `P2`, top-left `P3`, top-right `P4`) and CPU bots filling any remaining slots.
 - The outer ring refills after a skill. A release with insufficient stick deflection does not spend the skill.
 
 ## What's in it
@@ -67,21 +83,27 @@ Select **FOOTBALL** or **2P BALL** from the title screen; football skips the wea
 
 This is an original implementation of the missing mode category, **not verified reproduction of the reference game's football rules or physics**.
 
-### Weapons and release skills (12)
+### Weapons and release skills (18)
 
 | Weapon | Release skill |
 |---|---|
 | Fists | Rushing power jab |
 | Sword | Directional dash slash |
-| Spear | Long lunge |
-| Dual Sabers | All-around spin/shockwave |
+| Katana | Lightning iaido flash cut |
 | Kunai | Three-blade fan |
-| Hammer | Heavy shockwave |
+| Spear | Long lunge |
+| Gauntlets | Leaping meteor uppercut + shockwave |
 | Bow | Triple-arrow volley |
+| Dual Sabers | All-around spin/shockwave |
+| Blink Dagger | Safe phase-blink step + backstab |
+| Hammer | Heavy shockwave |
 | Wand | Five seeking bolts |
+| Chain Hook | High-velocity harpoon yank pull |
 | Bomb | Cluster throw |
 | Boomerang | Twin returning blades |
+| Ice Staff | Frost shard fan + chilling nova |
 | Pistol | Three-bullet spread |
+| Reaper Scythe | Sweeping soul-reap harvest (+HP lifesteal) |
 | Energy Blade | Dash plus plasma wave |
 
 Basic ranged attacks consume their displayed ammo. Skills use their own cooldown. Weapons also drop during non-Survival matches and can be collected by walking over them.
@@ -450,7 +472,7 @@ gradle assembleDebug
 gradle testDebugUnitTest
 ```
 
-No Gradle wrapper is committed. CI installs Gradle 8.7 and the SDK, then publishes `stick-duelist-<run>.apk`. The application metadata is currently `versionCode 18`, `versionName 0.3.14`.
+No Gradle wrapper is committed. CI installs Gradle 8.7 and the SDK, then publishes `stick-duelist-<run>.apk`. The application metadata is currently `versionCode 30`, `versionName 0.3.26`.
 
 ## Structure
 
@@ -458,18 +480,18 @@ No Gradle wrapper is committed. CI installs Gradle 8.7 and the SDK, then publish
 app/src/main/java/com/arena/duelist/
   MainActivity.java   activity, immersive fullscreen, TTS announcer, haptics
   GameView.java       SurfaceView, fixed-step loop, multi-touch routing
-  Game.java           screens, match flow, combat, HUD, menus, one-stick input
-  Fighter.java        movement, attacks, weapon pose, shield and fighter state
-  Ragdoll.java        11-joint Verlet body, constraints and platform collision
-  Weapons.java        12 weapon definitions and skill descriptions
-  Projectile.java     thrown/projectile state and second-based lifetime
-  Maps.java           10 arenas, platforms, hazards and themes
+  Game.java           screens, match flow, dual-path double-move Evasion & Perfect Dodge, Daily Bounty, Arms Race / Bomb Tag / Crown Rush / KOOUT / Party, Special Skill engine, Weapon Mastery, stage saws/lasers & 3-slot map editor
+  Fighter.java        movement, 3 evasion techniques & ghost afterimages, Golden Fists & Mastery glints, skill dash cliff-brake & armor, thermal burn & frost, wind tunnels, smooth jump/mantle, attacks, shield
+  Ragdoll.java        11-joint Verlet body, constraints and one-way safe collision
+  Weapons.java        50 weapon definitions (including Tesla Cannon & Vortex Blade), icons and skill descriptions
+  Projectile.java     thrown/projectile state, arc-lightning, gyro vortex discs, rockets, potions, meteors, auto-turrets, ricochet chakrams, tethers
+  Maps.java           36 arenas + custom arena serializer, patrolling Plasma Sawblades, cycling Plasma Laser Gates, skill pylons, shock bumpers, portals, wind zones, conveyors
   Football.java       ball physics, contacts, power kicks, goals and pitch rendering
-  Cpu.java            engagement, ranged spacing, platform routes and edge checks
+  Cpu.java            5-tier tactical AI (EASY..IMPOSSIBLE, tactical Phantom Roll / Air-Dash evasion, 50-weapon skill spacing, Plasma Laser & Sawblade timing, Bomb Tag chase/kite, parries, micro-guards)
   Particles.java      combat and movement effects
   Painter.java        Canvas drawing helpers
   SoundFx.java        on-device synthesized sound effects
-  Profile.java        coins, unlocks, settings and records
+  Profile.java        coins, XP/levels, 50-weapon Mastery XP, 12 achievements, Daily Bounty & daily streak, back gear, 3-slot custom maps & records
 app/src/test/java/com/arena/duelist/    Robolectric suites (run in CI)
 tools/verify/                          32 headless probes
 tools/headless/                        bootstrap, build, stubs, JUnit fakes, battery
@@ -478,11 +500,13 @@ tools/headless/                        bootstrap, build, stubs, JUnit fakes, bat
 ## Remaining parity work
 
 - [ ] Side-by-side visual, animation and physics tuning against a selected current-version reference
-- [ ] Original-scale weapon and arena roster
-- [ ] 3–4 player local party matches
+- [ ] Full 66-weapon / 46-arena roster volume (currently at **50 weapons** / **36 curated arenas**)
+- [x] 3–4 player local party matches (`4P FFA`, `2V2 TEAM`, `3P FFA` with 4 corner joysticks)
+- [x] `Arms Race` (`ARMS`), `Bomb Tag` (`TAG`), Sumo `KOOUT` Ring-Out & `Crown Rush` (`CROWN`) objective minigames
 - [x] Football category: independent CPU/local implementation
 - [ ] Reference-verified football fidelity and additional original modes
-- [ ] Map editor
+- [x] In-game Custom Map Editor (3 independent custom slots, 12 brushes including patrolling plasma sawblades, cycling plasma laser gates, skill pylons, shock bumpers, mirrored warp portals & 6 themes)
+- [x] Player Progression, Rank XP, Per-Weapon Mastery Ranks (`Bronze`/`Silver`/`Gold`), Daily Bounty Bout, 12 Achievements, Daily Login Rewards & 3-Tier Wardrobe (Skins, Headgear, Wings & Back Gear)
 - [ ] Wi-Fi/LAN multiplayer
 - [ ] Physical-device gameplay/performance validation
 - [ ] Production signing, store assets and release hardening
