@@ -99,7 +99,7 @@ public final class Weapons {
      * readable wind-up. Balance of damage/reach is unchanged.
      */
     public static final Def[] DEFS = {
-            new Def("Fists", MELEE, 9.5f, 38f, 0.40f, 250f, 0xFFE8E8E8, 0, 0, -1, 0,
+            new Def("Fists", MELEE, 10.5f, 38f, 0.38f, 270f, 0xFFE8E8E8, 0, 0, -1, 0,
                     "Release: rushing power jab."),
             new Def("Sword", MELEE, 17f, 56f, 0.58f, 360f, 0xFFD8E4FF, 120, 0, -1, 0,
                     "Release: directional dash slash."),
@@ -113,13 +113,13 @@ public final class Weapons {
                     "Release: heavy shockwave."),
             new Def("Bow", RANGED, 20f, 0f, 0.62f, 300f, 0xFFB8E0A0, 460, 1300f, 6, 0,
                     "Release: triple-arrow volley. 6 ammo."),
-            new Def("Wand", RANGED, 12.5f, 0f, 0.44f, 190f, 0xFFD9A0FF, 760, 640f, 7, 2,
+            new Def("Wand", RANGED, 11.0f, 0f, 0.52f, 190f, 0xFFD9A0FF, 760, 640f, 7, 2,
                     "Release: five seeking bolts. 7 ammo."),
-            new Def("Bomb", THROW, 33f, 0f, 1.12f, 760f, 0xFFE86B6B, 880, 820f, 2, 1,
-                    "Release: bomb cluster. 2 ammo."),
+            new Def("Bomb", THROW, 28f, 0f, 0.82f, 620f, 0xFFE86B6B, 880, 820f, 3, 1,
+                    "Release: bomb cluster. 3 ammo."),
             new Def("Boomerang", THROW, 16f, 0f, 0.78f, 260f, 0xFFFFC46B, 960, 920f, 3, 3,
                     "Release: twin returning blades. 3 ammo."),
-            new Def("Pistol", RANGED, 10.5f, 0f, 0.35f, 150f, 0xFFCFCFCF, 1100, 1680f, 9, 0,
+            new Def("Pistol", RANGED, 9.5f, 0f, 0.38f, 150f, 0xFFCFCFCF, 1100, 1680f, 9, 0,
                     "Release: three-bullet spread. 9 ammo."),
             new Def("Energy Blade", MELEE, 18.5f, 68f, 0.60f, 440f, 0xFF7DF9FF, 1500, 0, -1, 0,
                     "Release: dash plus plasma wave."),
@@ -127,7 +127,7 @@ public final class Weapons {
                     "Release: lightning iaido flash cut."),
             new Def("Gauntlets", MELEE, 13f, 42f, 0.43f, 420f, 0xFFFFB347, 380, 0, -1, 0,
                     "Release: leaping meteor slam."),
-            new Def("Blink Dagger", MELEE, 14.5f, 48f, 0.48f, 270f, 0xFF64DFDF, 620, 0, -1, 0,
+            new Def("Blink Dagger", MELEE, 11.0f, 48f, 0.55f, 260f, 0xFF64DFDF, 620, 0, -1, 0,
                     "Release: phase blink behind foe."),
             new Def("Chain Hook", RANGED, 20.5f, 0f, 0.56f, 520f, 0xFF7AE582, 820, 1260f, 5, 4,
                     "Release: harpoon yank pull. 5 ammo."),
@@ -189,13 +189,13 @@ public final class Weapons {
                     "Splash brew flask. Release: elixir + 3 flasks. 5 ammo."),
             new Def("Thunder Bell", MELEE, 18.5f, 56f, 0.66f, 450f, 0xFFFBBF24, 800, 0f, -1, 0,
                     "Resonance temple bell. Release: sonic gong."),
-            new Def("Rocket Launcher", RANGED, 28f, 0f, 0.76f, 680f, 0xFFFB7185, 1220, 1060f, 3, 19,
+            new Def("Rocket Launcher", RANGED, 26f, 0f, 0.68f, 560f, 0xFFFB7185, 1220, 1060f, 4, 19,
                     "HE warhead tube. Release: salvo rocket-jump. 3 ammo."),
             new Def("Plasma Whip", MELEE, 17f, 90f, 0.60f, 350f, 0xFFF472B6, 1380, 0f, -1, 0,
                     "Long-reach energy lash. Release: snare crack."),
             new Def("Astral Staff", RANGED, 19.5f, 0f, 0.56f, 360f, 0xFFFB923C, 1470, 980f, 5, 20,
                     "Solar meteor staff. Release: starfall barrage. 5 ammo."),
-            new Def("Tesla Cannon", RANGED, 16.5f, 0f, 0.52f, 290f, 0xFF22D3EE, 1180, 1280f, 5, 21,
+            new Def("Tesla Cannon", RANGED, 14.0f, 0f, 0.58f, 270f, 0xFF22D3EE, 1180, 1280f, 5, 21,
                     "Arc-volt coil gun. Release: storm trident. 5 ammo."),
             new Def("Vortex Blade", MELEE, 16.5f, 66f, 0.56f, 420f, 0xFFC084FC, 1340, 960f, -1, 3,
                     "Gyro chakram glaive. Release: cyclone disc."),
@@ -217,8 +217,8 @@ public final class Weapons {
         switch (weapon) {
             case KUNAI: return 1.45f;
             case BOW: return 1.55f;
-            case WAND: return 1.50f;
-            case BOMB: return 1.95f;
+            case WAND: return 1.75f;
+            case BOMB: return 1.55f;
             case BOOMERANG: return 1.40f;
             case PISTOL: return 1.45f;
             case CHAIN_HOOK: return 1.45f;
@@ -236,9 +236,9 @@ public final class Weapons {
             case SCROLL: return 1.45f;
             case GRIMOIRE: return 1.50f;
             case POTION: return 1.50f;
-            case ROCKET: return 1.85f;
+            case ROCKET: return 1.45f;
             case METEOR_STAFF: return 1.60f;
-            case TESLA_COIL: return 1.50f;
+            case TESLA_COIL: return 1.70f;
             default: return 0f;
         }
     }

@@ -444,7 +444,9 @@ public final class Fighter {
         }
         float dmg = amount * damageScale;
         if (damageScale < 1f) {
-            poiseScale *= damageScale;
+            // Decouple poise from damage armor: IMPOSSIBLE CPU still falls over,
+            // it just needs ~1.6x hits rather than ~2.8x (see BUG-HUNT 1.2).
+            poiseScale *= 0.60f + 0.40f * damageScale;
         }
         // A downed fighter is already on the floor and cannot block, so a
         // knockdown must not be an automatic kill: halve the damage taken while
@@ -735,7 +737,7 @@ public final class Fighter {
             return false;
         }
         int d = dir >= 0 ? 1 : -1;
-        float haste = (bombTagHaste ? 1.15f : (goldenFists ? 1.12f : 1f))
+        float haste = (bombTagHaste ? 1.10f : (goldenFists ? 1.12f : 1f))
                 * (chillT > 0f ? 0.78f : 1f) * speedScale;
         evadeDir = d;
         evadeRewarded = false;
@@ -1160,7 +1162,7 @@ public final class Fighter {
         boolean icyFloor = onGround && arena != null && "Frozen Lake".equals(arena.name);
         float accel = onGround ? (icyFloor ? 1150f : 2700f) : 1600f;
         float chillMult = chillT > 0f ? 0.68f : 1f;
-        float hasteMult = bombTagHaste ? 1.18f : (goldenFists ? 1.14f : 1f);
+        float hasteMult = bombTagHaste ? 1.10f : (goldenFists ? 1.14f : 1f);
         float maxSpeed = 320f * weaponSpeedScale() * speedScale * chillMult * hasteMult;
         float desired = target * maxSpeed;
         // A hit's knockback (and a release-skill dash) sets vx directly. Braking
@@ -1888,6 +1890,7 @@ public final class Fighter {
                     x += cv.speed * dt;
                     left = x - HALF_W;
                     right = x + HALF_W;
+                    break; // one belt at a time — overlapping belts must not double-add
                 }
             }
         }
@@ -1946,7 +1949,7 @@ public final class Fighter {
             if (r.top < y - 10f || r.top > y + FEET - 4f) {
                 continue;
             }
-            if (x < r.left && (x + HALF_W + 13f) >= r.left) {
+            if (x < r.left && (x + HALF_W + 10f) >= r.left) {
                 boolean wantsClimb = moveX > 0.08f || aimY < -0.25f
                         || (x + HALF_W + 5f) >= r.left;
                 if (wantsClimb) {
@@ -1958,7 +1961,7 @@ public final class Fighter {
                         return true;
                     }
                 }
-            } else if (x > r.right && (x - HALF_W - 13f) <= r.right) {
+            } else if (x > r.right && (x - HALF_W - 10f) <= r.right) {
                 boolean wantsClimb = moveX < -0.08f || aimY < -0.25f
                         || (x - HALF_W - 5f) <= r.right;
                 if (wantsClimb) {

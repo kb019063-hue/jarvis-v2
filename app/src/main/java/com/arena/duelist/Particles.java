@@ -25,12 +25,11 @@ public final class Particles {
 
     public void clear() {
         for (int i = list.size() - 1; i >= 0; i--) {
-            P p = list.remove(i);
+            P p = list.get(i);
             p.label = null;
-            if (pool.size() < 512) {
-                pool.add(p);
-            }
+            if (pool.size() < 512) pool.add(p);
         }
+        list.clear();
     }
 
     private P make(int kind, float x, float y, int color, float size, float life) {
@@ -123,7 +122,9 @@ public final class Particles {
             P p = list.get(i);
             p.life -= dt;
             if (p.life <= 0) {
-                list.remove(i);
+                int last = list.size() - 1;
+                if (i != last) list.set(i, list.get(last));
+                list.remove(last);
                 p.label = null;
                 if (pool.size() < 512) {
                     pool.add(p);

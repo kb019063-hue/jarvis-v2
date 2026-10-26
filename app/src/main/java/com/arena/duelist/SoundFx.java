@@ -238,7 +238,8 @@ public final class SoundFx {
         header[39] = 'a';
         putInt(header, 40, dataLen);
 
-        FileOutputStream out = new FileOutputStream(f);
+        File tmp = new File(f.getParentFile(), f.getName() + ".tmp");
+        FileOutputStream out = new FileOutputStream(tmp);
         try {
             out.write(header);
             byte[] data = new byte[dataLen];
@@ -247,9 +248,11 @@ public final class SoundFx {
                 data[i * 2 + 1] = (byte) ((samples[i] >> 8) & 0xFF);
             }
             out.write(data);
+            out.getFD().sync();
         } finally {
             out.close();
         }
+        if (!tmp.renameTo(f)) { f.delete(); tmp.renameTo(f); }
     }
 
     private static void putInt(byte[] b, int off, int v) {

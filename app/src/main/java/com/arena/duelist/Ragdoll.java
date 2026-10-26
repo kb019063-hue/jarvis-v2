@@ -243,7 +243,10 @@ public final class Ragdoll {
 
         float speed = 0f;
         for (int i = 0; i < N; i++) {
-            speed = Math.max(speed, Math.abs(x[i] - px[i]) + Math.abs(y[i] - py[i]));
+            float dx = x[i] - px[i];
+            float dy = y[i] - py[i];
+            float euclid = (float) Math.sqrt(dx * dx + dy * dy);
+            speed = Math.max(speed, euclid);
         }
         quiet = speed / dt < 24f;
         quietT = quiet ? quietT + dt : 0f;

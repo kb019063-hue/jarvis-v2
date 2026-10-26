@@ -369,7 +369,7 @@ public final class Profile {
             e.putBoolean("w" + i, weaponUnlocked[i]);
             e.putInt("wm" + i, weaponMasteryXp[i]);
         }
-        e.apply();
+        e.commit();
     }
 
     public void addCoins(int n) {
