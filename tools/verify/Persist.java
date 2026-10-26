@@ -5,7 +5,11 @@ public final class Persist {
     static void check(String n, boolean ok, String d){checks++; if(!ok){fails++;System.out.println("FAIL "+n+"  ["+d+"]");}}
     public static void main(String[] a){
         Context ctx=new Context();
+        Profile def=new Profile(ctx);
+        check("default controlConfig is CONFIG B (1)", def.controlConfig==Profile.CTRL_CONFIG_B,
+                "ctrl="+def.controlConfig);
         Profile p=new Profile(ctx);
+        p.controlConfig=Profile.CTRL_CONFIG_A;
         p.coins=1234; p.wins=7; p.losses=3; p.streak=4; p.bestStreak=9;
         p.bestWave=11; p.bossClears=3;
         p.skinColor=0xFF112233; p.hairStyle=2; p.p2SkinColor=0xFF445566; p.p2HairStyle=3; p.starter=3;
@@ -46,6 +50,7 @@ public final class Persist {
         check("instant KO persists", !q.instantKO, "instantKO="+q.instantKO);
         check("shield rule persists", !q.energyShield, "shield="+q.energyShield);
         check("fixed stick persists", q.fixedStick, "fixedStick="+q.fixedStick);
+        check("controlConfig persists", q.controlConfig==Profile.CTRL_CONFIG_A, "ctrl="+q.controlConfig);
         check("sound persists", !q.sound, "sound="+q.sound);
         check("voice persists", !q.voice, "voice="+q.voice);
         check("difficulty persists", q.difficulty==3, "diff="+q.difficulty);

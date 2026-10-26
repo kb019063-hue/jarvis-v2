@@ -310,6 +310,25 @@ public final class InputAudit {
             check("pointerCancel releases dedicated action buttons cleanly",
                     (Integer) field(atkBtnA, "pointer") == -1 && (Integer) field(skillBtnA, "pointer") == -1,
                     "pointers still held");
+
+            // In default Configuration B, moving or releasing the joystick alone NEVER attacks or fires skills!
+            p.reset(500f, floorY);
+            foe.reset(542f, floorY);
+            p.spawnT = foe.spawnT = 0f;
+            foe.health = 100f;
+            p.giveWeapon(Weapons.SWORD);
+            p.cooldown = 0f;
+            p.abilityT = 0f;
+            g.pointerDown(1, 140f * S, 440f * S);
+            g.pointerMove(1, 220f * S, 440f * S);
+            for (int i = 0; i < 12; i++) g.tick(1f / 60f);
+            check("Config B joystick movement never attacks",
+                    !p.attacking && foe.health == 100f,
+                    "attacking=" + p.attacking + " foeHp=" + foe.health);
+            g.pointerUp(1, 220f * S, 440f * S);
+            g.tick(1f / 60f);
+            check("Config B joystick release never fires Special Skill",
+                    p.abilityT == 0f, "abilityT=" + p.abilityT);
         }
 
         System.out.println("checks=" + checks + " failures=" + fails);

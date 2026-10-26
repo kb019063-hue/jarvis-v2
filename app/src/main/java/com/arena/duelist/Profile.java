@@ -25,7 +25,11 @@ public final class Profile {
     public boolean gravity = true;
     public boolean instantKO = true;
     public boolean energyShield = true;
+    public static final int CTRL_CONFIG_A = 0; // Config A: Attack & Special Skills on Joystick
+    public static final int CTRL_CONFIG_B = 1; // Config B: Attack & Special Skills on Buttons Only (default)
+
     public boolean fixedStick = false;
+    public int controlConfig = CTRL_CONFIG_B;
     public boolean sound = true;
     public boolean voice = true;
     public int difficulty = 1; // 0 easy, 1 normal, 2 hard, 3 insane, 4 impossible
@@ -89,6 +93,7 @@ public final class Profile {
         instantKO = sp.getBoolean("instantko", true);
         energyShield = sp.getBoolean("shield", true);
         fixedStick = sp.getBoolean("fixedstick", false);
+        controlConfig = Math.max(0, Math.min(1, sp.getInt("ctrl_cfg", CTRL_CONFIG_B)));
         sound = sp.getBoolean("sound", true);
         voice = sp.getBoolean("voice", true);
         difficulty = sp.getInt("difficulty", 1);
@@ -328,6 +333,7 @@ public final class Profile {
         e.putBoolean("instantko", instantKO);
         e.putBoolean("shield", energyShield);
         e.putBoolean("fixedstick", fixedStick);
+        e.putInt("ctrl_cfg", controlConfig);
         e.putBoolean("sound", sound);
         e.putBoolean("voice", voice);
         e.putInt("difficulty", difficulty);

@@ -1265,6 +1265,7 @@ public class SmokeTest {
     @Test
     public void touchReleaseTriggersWeaponSkill() {
         boot();
+        game.profile.controlConfig = Profile.CTRL_CONFIG_A;
         game.debugStartMatch(1, 3);
         game.debugStartFight();
         Fighter p = game.debugFighter(0);
@@ -1300,6 +1301,7 @@ public class SmokeTest {
     @Test
     public void releaseUsesFinalTouchPositionForSkillDirection() {
         boot();
+        game.profile.controlConfig = Profile.CTRL_CONFIG_A;
         game.debugStartMatch(1, 3);
         game.debugStartFight();
         Fighter p = game.debugFighter(0);
@@ -1412,6 +1414,7 @@ public class SmokeTest {
     @Test
     public void meleeContactFollowsWeaponDirection() {
         boot();
+        game.profile.controlConfig = Profile.CTRL_CONFIG_A;
         game.debugStartMatch(1, 3);
         game.debugStartFight();
         step(40);
@@ -1630,6 +1633,7 @@ public class SmokeTest {
     @Test
     public void combatTelemetryTracksDamageHitsAndComboStreak() {
         boot();
+        game.profile.controlConfig = Profile.CTRL_CONFIG_A;
         game.profile.starter = Weapons.SWORD;
         game.profile.weaponUnlocked[Weapons.SWORD] = true;
         game.debugStartMatch(0, 0);
@@ -1762,6 +1766,7 @@ public class SmokeTest {
     @Test
     public void swordSwingDeflectsIncomingBulletBackAtShooter() {
         boot();
+        game.profile.controlConfig = Profile.CTRL_CONFIG_A;
         game.debugStartMatch(1, 0); // 2P local so we control both fighters directly via sticks
         game.debugStartFight();
         Fighter p1 = game.debugFighter(0);
@@ -1830,6 +1835,7 @@ public class SmokeTest {
     @Test
     public void simultaneousSwordSwingsClashWithZeroHealthLoss() {
         boot();
+        game.profile.controlConfig = Profile.CTRL_CONFIG_A;
         game.debugStartMatch(1, 0);
         game.debugStartFight();
         Fighter p1 = game.debugFighter(0);
@@ -1873,6 +1879,7 @@ public class SmokeTest {
     @Test
     public void downwardStickFlickSwingsBladeAcrossTorsoAndDeflectsBulletWhileOnCooldown() {
         boot();
+        game.profile.controlConfig = Profile.CTRL_CONFIG_A;
         game.debugStartMatch(1, 0);
         game.debugStartFight();
         Fighter p1 = game.debugFighter(0);
@@ -1922,6 +1929,7 @@ public class SmokeTest {
     @Test
     public void spinningStickFarFromEnemySwingsSpearWithTwoHandedGripAndMomentum() {
         boot();
+        game.profile.controlConfig = Profile.CTRL_CONFIG_A;
         game.debugStartMatch(1, 0);
         game.debugStartFight();
         Fighter p1 = game.debugFighter(0);
@@ -1995,6 +2003,7 @@ public class SmokeTest {
     @Test
     public void manualStickWhipCanStrikeCloseFoeBetweenAutoSwings() {
         boot();
+        game.profile.controlConfig = Profile.CTRL_CONFIG_A;
         game.debugStartMatch(1, 0);
         game.debugStartFight();
         Fighter p1 = game.debugFighter(0);
@@ -2423,6 +2432,7 @@ public class SmokeTest {
 
         // 1. Kinetic Jump Pad launches jumping fighter cleanly above -850 vy
         boot();
+        game.profile.controlConfig = Profile.CTRL_CONFIG_A;
         game.debugStartMatch(1, 1); // Neon Alley: jump pad at (640, 780)
         game.debugStartFight();
         Fighter p1 = game.debugFighter(0);
@@ -3521,6 +3531,7 @@ public class SmokeTest {
     @Test
     public void phase14SpecialSkillGuardReleasePeelBufferAndCliffBrakeWorkEndToEnd() {
         boot();
+        game.profile.controlConfig = Profile.CTRL_CONFIG_A;
         game.debugStartMatch(0, 0); // Solo on Rooftop Dusk (floating stickA anchors wherever pointerDown lands)
         game.debugStartFight();
         game.debugSuppressPickups();
@@ -3843,6 +3854,7 @@ public class SmokeTest {
     @Test
     public void bombSelfSafetyTetherReturnAndProjectileDeflectionRulesHold() {
         boot();
+        game.profile.controlConfig = Profile.CTRL_CONFIG_A;
         game.debugStartMatch(1, 0);
         game.debugStartFight();
         game.debugSuppressPickups();
@@ -4597,6 +4609,108 @@ public class SmokeTest {
         step(1);
         assertTrue("Both P1 and P2 fire independent Special Skill buttons simultaneously in 2P Local",
                 lp1.abilityT > 0.5f && lp2.abilityT > 0.5f);
+    }
+
+    @Test
+    public void controlConfigurationsAAndBSeparateStickVsButtonCombatAndPersist() {
+        // 1. Fresh default Profile starts in Configuration B (Buttons Only for Attack & Special Skills)
+        boot();
+        assertEquals("Fresh profile defaults to Configuration B (Buttons Only)",
+                Profile.CTRL_CONFIG_B, game.profile.controlConfig);
+        game.debugStartMatch(0, 0);
+        game.debugStartFight();
+        assertTrue("Configuration B enables dedicated Attack & Skill buttons",
+                game.debugActionBtnsEnabled(0));
+
+        Fighter p1 = game.debugFighter(0);
+        Fighter p2 = game.debugFighter(1);
+        p2.cpu = false;
+        float floorY = Maps.ALL[0].platforms.get(0).r.top - Fighter.FEET;
+        float k = SCREEN_H / 540f;
+
+        // 2a. Config B with Ranged Weapon (Sniper): moving & releasing joystick NEVER shoots or fires skill!
+        p1.reset(420f, floorY);
+        p2.reset(760f, floorY);
+        p1.spawnT = p2.spawnT = 0f;
+        p1.giveWeapon(Weapons.SNIPER);
+        p1.cooldown = 0f;
+        p1.abilityT = 0f;
+        game.pointerDown(1, 140f * k, 430f * k);
+        game.pointerMove(1, 220f * k, 430f * k); // hold stick full RIGHT
+        for (int f = 0; f < 16; f++) {
+            step(1);
+            assertFalse("Config B joystick never triggers ranged attack", p1.attacking);
+        }
+        assertTrue("Config B joystick still moves fighter smoothly", p1.x > 450f);
+        assertEquals("Config B joystick movement fires zero shots", 0, game.debugShotCount());
+        assertEquals("Config B distant enemy untouched while moving stick", 100f, p2.health, 0.001f);
+        game.pointerUp(1, 220f * k, 430f * k); // release fully deflected stick while abilityT == 0!
+        step(1);
+        assertEquals("Config B joystick release NEVER fires Special Skill", 0f, p1.abilityT, 0.001f);
+
+        // 2b. Config B with Melee Blade (Katana): moving, spinning, & flicking stick adjacent to enemy
+        // NEVER swings, NEVER stick-whips, and NEVER fires skill!
+        p1.reset(500f, floorY);
+        p2.reset(542f, floorY);
+        p1.spawnT = p2.spawnT = 0f;
+        p2.health = 100f;
+        p1.giveWeapon(Weapons.KATANA);
+        p1.cooldown = 0f;
+        p1.abilityT = 0f;
+        game.pointerDown(1, 150f * k, 410f * k);
+        for (int i = 0; i < 12; i++) {
+            float ang = i * 0.55f;
+            game.pointerMove(1, (150f + (float) Math.cos(ang) * 70f) * k,
+                    (410f + (float) Math.sin(ang) * 70f) * k);
+            step(1);
+            assertFalse("Config B joystick rotation never triggers melee attack", p1.attacking);
+            assertFalse("Config B joystick rotation never triggers blade whip", p1.whipSwinging());
+        }
+        assertEquals("Config B adjacent rival takes zero damage from stick movement/rotation",
+                100f, p2.health, 0.001f);
+        game.pointerUp(1, 220f * k, 410f * k);
+        step(1);
+        assertEquals("Config B melee stick release NEVER fires Special Skill", 0f, p1.abilityT, 0.001f);
+
+        // 3. Switch to Configuration A in SETTINGS -> persists, hides buttons, & restores 1-stick attack + skill!
+        boot();
+        assertTrue("Title opens Settings", tapAction("A_SETTINGS"));
+        assertTrue("Settings exposes CONFIG A button", tapAction("A_CTRL_CFG_A"));
+        assertEquals("Profile switched to CONFIG A", Profile.CTRL_CONFIG_A, game.profile.controlConfig);
+        Profile reloadedA = new Profile(RuntimeEnvironment.getApplication());
+        assertEquals("CONFIG A persists across app restart", Profile.CTRL_CONFIG_A, reloadedA.controlConfig);
+
+        game.debugStartMatch(0, 0);
+        game.debugStartFight();
+        assertFalse("CONFIG A hides separate Attack & Skill buttons", game.debugActionBtnsEnabled(0));
+        p1 = game.debugFighter(0);
+        p2 = game.debugFighter(1);
+        p2.cpu = false;
+        p1.reset(500f, floorY);
+        p2.reset(544f, floorY);
+        p1.spawnT = p2.spawnT = 0f;
+        p2.health = 100f;
+        p1.giveWeapon(Weapons.KATANA);
+        p1.cooldown = 0f;
+        p1.abilityT = 0f;
+        game.pointerDown(1, 140f * k, 430f * k);
+        game.pointerMove(1, 220f * k, 430f * k);
+        for (int f = 0; f < 12; f++) {
+            step(1);
+        }
+        assertTrue("CONFIG A joystick movement attacks & damages enemy", p2.health < 100f);
+        game.pointerUp(1, 220f * k, 430f * k);
+        step(1);
+        assertTrue("CONFIG A joystick release unleashes Special Skill", p1.abilityT > 0.5f);
+
+        // 4. Switch back to Configuration B in SETTINGS -> persists & re-enables strict Button-Only combat!
+        boot();
+        assertTrue(tapAction("A_SETTINGS"));
+        assertTrue("Settings exposes CONFIG B button", tapAction("A_CTRL_CFG_B"));
+        shot("13-settings");
+        assertEquals("Profile switched back to CONFIG B", Profile.CTRL_CONFIG_B, game.profile.controlConfig);
+        Profile reloadedB = new Profile(RuntimeEnvironment.getApplication());
+        assertEquals("CONFIG B persists across app restart", Profile.CTRL_CONFIG_B, reloadedB.controlConfig);
     }
 
 }

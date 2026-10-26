@@ -10,11 +10,12 @@ mistakes; ignoring it means re-paying for them.
 ## 1. What this project is
 
 An Android game written from scratch in plain Java + Canvas (no engine, no game
-framework), with the original as the fidelity target: one joystick where release
-casts the weapon skill plus dedicated zero-text Attack (Hand / Target crosshair)
-& Special Skill (bespoke weapon emblem) buttons for stationary sniping & two-thumb
-play, ragdoll knockouts, coins and weapon unlocks, the arena
-and mode structure, the menu. Current release is **0.3.27**, `versionCode 31`
+framework), with the original as the fidelity target: selectable Control
+Configurations (`CONFIG B` default: Attack & Special Skills exclusively on
+zero-text Hand/Target + bespoke Weapon Emblem buttons while the joystick strictly
+moves/jumps/shields/evades; `CONFIG A` in Settings: classic one-stick attack &
+release-skill), ragdoll knockouts, coins and weapon unlocks, the arena
+and mode structure, the menu. Current release is **0.3.28**, `versionCode 32`
 (bump `versionCode` and `versionName` on every round of changes).
 14 source files in `app/src/main/java/com/arena/duelist`.
 

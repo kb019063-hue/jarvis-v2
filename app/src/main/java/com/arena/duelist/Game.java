@@ -153,6 +153,8 @@ public final class Game {
     private static final int A_P1_HAIR_NEXT = 267;
     private static final int A_P2_HAIR_NEXT = 268;
     static final int A_MODIFIER_NEXT = 269;
+    static final int A_CTRL_CFG_A = 270;
+    static final int A_CTRL_CFG_B = 271;
     private static final int A_COLOR_BASE = 300;
     private static final int A_HAIR_BASE = 400;
     static final int A_BACK_GEAR_BASE = 420;
@@ -566,28 +568,28 @@ public final class Game {
             stickC.setBase(leftX, 152f, 60f);
             stickD.setBase(rightX, 152f, 60f);
             boolean twoHumans = isLocal() || (mode == M_PARTY && partyHumans == 2);
-            if (isFootball()) {
+            if (isFootball() || profile.controlConfig == Profile.CTRL_CONFIG_A) {
+                // Config A (Joystick): Attack & Special Skills live on the joystick; no separate buttons.
                 atkBtnA.set(0f, 0f, 0f, false);
                 skillBtnA.set(0f, 0f, 0f, false);
                 atkBtnB.set(0f, 0f, 0f, false);
                 skillBtnB.set(0f, 0f, 0f, false);
             } else if (!twoHumans) {
-                // Dedicated right-hand arcade cluster for 1P combat: large Primary Attack + Special Skill
+                // Config B (Buttons Only) — 1P combat: right-hand Primary Attack + Special Skill cluster
                 atkBtnA.set(viewW - 84f, viewH - 84f, 43f, true);
                 skillBtnA.set(viewW - 180f, viewH - 60f, 33f, true);
                 atkBtnB.set(0f, 0f, 0f, false);
                 skillBtnB.set(0f, 0f, 0f, false);
-            } else if (viewW >= 760f) {
-                // Compact symmetrical side clusters beside each stick in 2P Local widescreen play
-                atkBtnA.set(234f, viewH - 58f, 28f, true);
-                skillBtnA.set(220f, viewH - 124f, 22f, true);
-                atkBtnB.set(viewW - 234f, viewH - 58f, 28f, true);
-                skillBtnB.set(viewW - 220f, viewH - 124f, 22f, true);
             } else {
-                atkBtnA.set(0f, 0f, 0f, false);
-                skillBtnA.set(0f, 0f, 0f, false);
-                atkBtnB.set(0f, 0f, 0f, false);
-                skillBtnB.set(0f, 0f, 0f, false);
+                // Config B (Buttons Only) — 2P Local combat: symmetrical side clusters beside each stick
+                float p1Ax = Math.min(234f, viewW * 0.37f);
+                float p1Sx = Math.min(220f, viewW * 0.35f);
+                float ar = viewW >= 760f ? 28f : 21f;
+                float sr = viewW >= 760f ? 22f : 17f;
+                atkBtnA.set(p1Ax, viewH - 58f, ar, true);
+                skillBtnA.set(p1Sx, viewH - 124f, sr, true);
+                atkBtnB.set(viewW - p1Ax, viewH - 58f, ar, true);
+                skillBtnB.set(viewW - p1Sx, viewH - 124f, sr, true);
             }
             pauseRect.set(viewW - 60f, 88f, viewW - 20f, 128f);
         }
@@ -764,13 +766,16 @@ public final class Game {
             // ACTION_UP can carry a newer position than the last MOVE event.
             // Sample it before interpreting the release direction.
             stickA.move(id, x, y);
-            if (screen == S_PLAY && !paused && phase == PH_FIGHT && !stickA.actionBtnUsedThisHold) {
+            // In Configuration B (atkBtnA.enabled), skills ONLY come from the dedicated Skill button!
+            if (screen == S_PLAY && !paused && phase == PH_FIGHT
+                    && !atkBtnA.enabled && !stickA.actionBtnUsedThisHold) {
                 stickA.skillFiredThisHold = triggerHumanAbility(fighters[0], stickA);
             }
         }
         if ((isLocal() || (mode == M_PARTY && partyHumans >= 2)) && stickB.pointer == id) {
             stickB.move(id, x, y);
-            if (screen == S_PLAY && !paused && phase == PH_FIGHT && !stickB.actionBtnUsedThisHold) {
+            if (screen == S_PLAY && !paused && phase == PH_FIGHT
+                    && !atkBtnB.enabled && !stickB.actionBtnUsedThisHold) {
                 stickB.skillFiredThisHold = triggerHumanAbility(fighters[1], stickB);
             }
         }
@@ -1254,6 +1259,18 @@ public final class Game {
             case A_FIXED_STICK:
                 profile.fixedStick = !profile.fixedStick;
                 profile.save();
+                break;
+            case A_CTRL_CFG_A:
+                profile.controlConfig = Profile.CTRL_CONFIG_A;
+                profile.save();
+                layoutControls();
+                announce("Configuration A, Joystick");
+                break;
+            case A_CTRL_CFG_B:
+                profile.controlConfig = Profile.CTRL_CONFIG_B;
+                profile.save();
+                layoutControls();
+                announce("Configuration B, Buttons");
                 break;
             case A_DIFF:
                 profile.difficulty = (profile.difficulty + 1) % DIFF_NAMES.length;
@@ -2264,8 +2281,15 @@ public final class Game {
         if (atkB != null) atkB.tick(dt);
         if (sklB != null) sklB.tick(dt);
 
+        boolean buttonsOnly = atkB != null && atkB.enabled;
         boolean atkHeld = atkB != null && atkB.active();
         boolean sklHeld = sklB != null && sklB.active();
+        f.allowStickWhip = !buttonsOnly || (atkHeld && atkB.dragged);
+        if (!f.allowStickWhip) {
+            f.whipSlashT = 0f;
+            f.whipVel = 0f;
+            f.whipOffset = 0f;
+        }
 
         // Stationary hold on Special Skill button (>= 0.14s without dragging) fires right in place
         // (and if held while recharging, fires the instant abilityT reaches 0!).
@@ -2457,9 +2481,10 @@ public final class Game {
             s.jumpReady = true;
         }
 
-        boolean holdsBlade = Weapons.DEFS[f.weapon].type == Weapons.MELEE
+        boolean buttonsOnly = atkB != null && atkB.enabled;
+        boolean holdsBlade = !buttonsOnly && Weapons.DEFS[f.weapon].type == Weapons.MELEE
                 && !f.isFistStyle();
-        if (mag > 0.26f) {
+        if (!buttonsOnly && mag > 0.26f) {
             float ang = (float) Math.atan2(jy, jx);
             if (s.hadAngle) {
                 float dAng = Math.abs(Fighter.shortestAngleDelta(s.prevAngle, ang));
@@ -2471,9 +2496,13 @@ public final class Game {
             s.hadAngle = true;
         } else {
             s.hadAngle = false;
+            if (buttonsOnly) {
+                s.whipT = 0f;
+                s.downSlashT = 0f;
+            }
         }
 
-        // Flicking downward with a melee weapon triggers an immediate downward
+        // Flicking downward with a melee weapon in Config A triggers an immediate downward
         // torso slash to cut/deflect incoming bullets before transitioning to shield.
         if (holdsBlade && jy > 0.45f && s.prevJy <= 0.34f) {
             s.downSlashT = 0.17f;
@@ -2500,8 +2529,6 @@ public final class Game {
             shield = jy > 0.56f || (jy > 0.46f && jy > Math.abs(jx) * 0.72f);
         }
 
-        // Directional movement is also the basic weapon action. Releasing the
-        // same stick fires the separate charged skill in pointerUp().
         boolean pureGuardDown = jy > 0.50f && Math.abs(jx) < 0.34f;
         if (shield || pureGuardDown) {
             s.shieldHoldT += dt;
@@ -2515,17 +2542,26 @@ public final class Game {
         } else {
             s.intentAge += dt;
         }
-        boolean attack = (mag > 0.32f && !shield && s.downSlashT <= 0f)
-                || (atkB != null && atkB.active());
-        if (atkB != null && atkB.active()) {
-            shield = false;
-            resolveButtonAim(f, s, atkB, false);
-            ax = tmpAimX;
-            ay = tmpAimY;
-        } else if (sklB != null && sklB.active() && sklB.dragged) {
-            resolveButtonAim(f, s, sklB, true);
-            ax = tmpAimX;
-            ay = tmpAimY;
+        boolean attack;
+        if (buttonsOnly) {
+            // Configuration B: moving the joystick NEVER attacks — attacking ONLY comes from atkB!
+            attack = atkB.active();
+            if (attack) {
+                shield = false;
+                resolveButtonAim(f, s, atkB, false);
+                ax = tmpAimX;
+                ay = tmpAimY;
+            } else if (sklB != null && sklB.active() && sklB.dragged) {
+                resolveButtonAim(f, s, sklB, true);
+                ax = tmpAimX;
+                ay = tmpAimY;
+            } else {
+                ax = Math.abs(jx) > 0.12f ? (jx >= 0f ? 1f : -1f) : f.facing;
+                ay = 0f;
+            }
+        } else {
+            // Configuration A: classic 1-stick auto-attack & release-skill
+            attack = mag > 0.32f && !shield && s.downSlashT <= 0f;
         }
         f.input(mx, ax, ay, jump, attack, shield);
     }
@@ -7188,13 +7224,15 @@ public final class Game {
         g.circle(s.baseX, s.baseY, s.radius, 0x14000000);
         float kx = s.baseX + s.dx * s.radius * 0.8f;
         float ky = s.baseY + s.dy * s.radius * 0.8f;
+        boolean buttonsOnly = !isFootball()
+                && ((s == stickA && atkBtnA.enabled) || (s == stickB && atkBtnB.enabled));
         float charge = 1f - Math.max(0f, Math.min(1f,
                 f.abilityT / abilityCooldown(f.weapon)));
-        boolean ready = f.abilityT <= 0f && !f.dead;
+        boolean ready = !buttonsOnly && f.abilityT <= 0f && !f.dead;
         float mag = (float) Math.sqrt(s.dx * s.dx + s.dy * s.dy);
         boolean guardHold = s.active() && s.shieldHoldT >= 0.12f
                 && s.dy > 0.48f && Math.abs(s.dx) < 0.36f;
-        boolean armed = ready && s.active() && !guardHold
+        boolean armed = !buttonsOnly && ready && s.active() && !guardHold
                 && (mag >= 0.35f || s.intentAge <= 0.09f);
 
         if (armed && mag > 0.08f) {
@@ -7216,11 +7254,17 @@ public final class Game {
         g.line.setStrokeWidth(2);
         g.c.drawCircle(s.baseX, s.baseY, s.radius * 0.55f, g.line);
 
-        g.line.setColor(ready ? 0xFFFFD166 : Painter.withAlpha(color, 150));
-        g.line.setStrokeWidth(armed ? 5.2f : 4f);
         float ring = s.radius + 8f;
-        drawRect.set(s.baseX - ring, s.baseY - ring, s.baseX + ring, s.baseY + ring);
-        g.c.drawArc(drawRect, -90f, 360f * charge, false, g.line);
+        if (buttonsOnly) {
+            g.line.setColor(guardHold ? 0xBB7DE8FF : Painter.withAlpha(color, 135));
+            g.line.setStrokeWidth(3.4f);
+            g.c.drawCircle(s.baseX, s.baseY, ring, g.line);
+        } else {
+            g.line.setColor(ready ? 0xFFFFD166 : Painter.withAlpha(color, 150));
+            g.line.setStrokeWidth(armed ? 5.2f : 4f);
+            drawRect.set(s.baseX - ring, s.baseY - ring, s.baseX + ring, s.baseY + ring);
+            g.c.drawArc(drawRect, -90f, 360f * charge, false, g.line);
+        }
         if (!isFootball() && !f.dead) {
             boolean evReady = f.canEvade();
             int evCol = (f.evadeT > 0f || f.counterSurgeT > 0f) ? 0xFF38BDF8
@@ -7238,12 +7282,18 @@ public final class Game {
         if (labelY > viewH - 5f) {
             labelY = s.baseY - s.radius - 12f;
         }
-        String label = guardHold ? "GUARD \u00b7 FLICK TO COUNTER"
-                : (ready ? (isFootball() ? "RELEASE \u00b7 POWER KICK"
-                : (armed ? "RELEASE \u2192 FIRE SKILL!" : "RELEASE \u00b7 SKILL"))
-                : "SKILL " + (int) (charge * 100f) + "%");
-        int labelCol = guardHold ? 0xFF7DE8FF : (ready ? 0xFFFFD166 : 0x99FFFFFF);
-        g.textCenter(label, s.baseX, labelY, labelCol);
+        if (buttonsOnly) {
+            String label = guardHold ? "GUARD \u00b7 SHIELD" : "MOVE \u00b7 EVADE";
+            int labelCol = guardHold ? 0xFF7DE8FF : 0x88FFFFFF;
+            g.textCenter(label, s.baseX, labelY, labelCol);
+        } else {
+            String label = guardHold ? "GUARD \u00b7 FLICK TO COUNTER"
+                    : (ready ? (isFootball() ? "RELEASE \u00b7 POWER KICK"
+                    : (armed ? "RELEASE \u2192 FIRE SKILL!" : "RELEASE \u00b7 SKILL"))
+                    : "SKILL " + (int) (charge * 100f) + "%");
+            int labelCol = guardHold ? 0xFF7DE8FF : (ready ? 0xFFFFD166 : 0x99FFFFFF);
+            g.textCenter(label, s.baseX, labelY, labelCol);
+        }
     }
 
 
@@ -9770,13 +9820,14 @@ public final class Game {
         Canvas c = g.c;
         c.save();
         c.scale(scale, scale);
-        header(g, "SETTINGS");
+        boolean wideCfg = viewW >= 800f;
+        header(g, "SETTINGS", wideCfg ? viewW - 146f : 212f);
 
         // compact rows: fits 6 toggles + difficulty + reset + records cleanly at 540p
         float y = 104f;
         float rowH = 47f;
         float x = 44f;
-        float wRow = Math.min(560f, viewW - 88f);
+        float wRow = wideCfg ? Math.min(485f, viewW * 0.54f) : Math.min(560f, viewW - 88f);
         toggleRow(g, x, y, wRow, rowH, "Gravity", profile.gravity, A_GRAVITY);
         toggleRow(g, x, y + rowH, wRow, rowH, "Instant KO on hazards", profile.instantKO, A_INSTANT);
         toggleRow(g, x, y + rowH * 2f, wRow, rowH, "Energy shield", profile.energyShield, A_SHIELD);
@@ -9807,12 +9858,66 @@ public final class Game {
         btn(g, resetX, resetY, resetW, 40, confirmReset ? "TAP AGAIN!" : "RESET PROGRESS",
                 A_RESET, 0xFFFF6B8A);
 
+        boolean cfgA = profile.controlConfig == Profile.CTRL_CONFIG_A;
+        if (wideCfg) {
+            float rx = x + wRow + 18f;
+            float rw = Math.min(500f, viewW - rx - 30f);
+            g.rrect(rx, y, rw, 232f, 14f, 0x33000000);
+            g.size(14.0f);
+            g.text("CONTROL CONFIGURATION", rx + 14f, y + 26f, 0xFFE2E8F0);
+
+            // Option A: Attack & Special Skills on Joystick
+            float cardAY = y + 40f;
+            float cardH = 84f;
+            g.rrect(rx + 10f, cardAY, rw - 20f, cardH, 11f, cfgA ? 0x444D9BFF : 0x260F172A);
+            g.line.setColor(cfgA ? 0xFF4D9BFF : 0x33FFFFFF);
+            g.line.setStrokeWidth(cfgA ? 2.8f : 1.4f);
+            drawRect.set(rx + 10f, cardAY, rx + rw - 10f, cardAY + cardH);
+            g.c.drawRoundRect(drawRect, 11f, 11f, g.line);
+            g.size(13.5f);
+            g.text("CONFIG A \u00b7 JOYSTICK", rx + 20f, cardAY + 25f, cfgA ? 0xFFFFE38A : 0xDDE2E8F0);
+            if (cfgA && rw >= 290f) {
+                g.size(11.0f);
+                g.textCenter("ACTIVE", rx + rw - 42f, cardAY + 24f, 0xFF4ADE80);
+            }
+            g.size(11.0f);
+            g.text("Attack & Special Skills on Joystick", rx + 20f, cardAY + 48f, 0xCCFFFFFF);
+            g.size(9.8f);
+            g.text("Hold stick to attack \u00b7 release gold ring for Skill", rx + 20f, cardAY + 68f, 0x88CBD5E1);
+            addBtn(rx + 10f, cardAY, rw - 20f, cardH, A_CTRL_CFG_A);
+
+            // Option B: Attack & Special Skills ONLY on Dedicated Buttons (Default)
+            float cardBY = cardAY + cardH + 12f;
+            g.rrect(rx + 10f, cardBY, rw - 20f, cardH, 11f, !cfgA ? 0x444ADE80 : 0x260F172A);
+            g.line.setColor(!cfgA ? 0xFF4ADE80 : 0x33FFFFFF);
+            g.line.setStrokeWidth(!cfgA ? 2.8f : 1.4f);
+            drawRect.set(rx + 10f, cardBY, rx + rw - 10f, cardBY + cardH);
+            g.c.drawRoundRect(drawRect, 11f, 11f, g.line);
+            g.size(13.5f);
+            g.text("CONFIG B \u00b7 BUTTONS", rx + 20f, cardBY + 25f, !cfgA ? 0xFFFFE38A : 0xDDE2E8F0);
+            if (!cfgA && rw >= 290f) {
+                g.size(11.0f);
+                g.textCenter("ACTIVE", rx + rw - 42f, cardBY + 24f, 0xFF4ADE80);
+            }
+            g.size(11.0f);
+            g.text("Attack & Special Skills on Buttons Only", rx + 20f, cardBY + 48f, 0xCCFFFFFF);
+            g.size(9.8f);
+            g.text("Stick moves/dodges only \u00b7 Hand/Target + Skill buttons", rx + 20f, cardBY + 68f, 0x88CBD5E1);
+            addBtn(rx + 10f, cardBY, rw - 20f, cardH, A_CTRL_CFG_B);
+        } else {
+            // Compact square/split-screen header pills left of BACK (x = viewW - 130)
+            float bxB = viewW - 138f - 84f;
+            float bxA = bxB - 6f - 84f;
+            btn(g, bxA, 32f, 84f, 40f, "CFG A", A_CTRL_CFG_A, cfgA ? 0xFF4D9BFF : 0xFF525E75);
+            btn(g, bxB, 32f, 84f, 40f, "CFG B", A_CTRL_CFG_B, !cfgA ? 0xFF2EA043 : 0xFF525E75);
+        }
+
         g.size(11);
         g.text("Wins " + profile.wins + "  \u00b7  Losses " + profile.losses
                 + "  \u00b7  Best streak " + profile.bestStreak
                 + "  \u00b7  Best wave " + profile.bestWave
                 + "  \u00b7  Boss clears " + profile.bossClears, x, viewH - 30, 0x88FFFFFF);
-        g.text("Stick Duelist v0.3.27 \u00b7 built in Arena Agent Mode", x, viewH - 13, 0x66FFFFFF);
+        g.text("Stick Duelist v0.3.28 \u00b7 built in Arena Agent Mode", x, viewH - 13, 0x66FFFFFF);
         c.restore();
     }
 
@@ -9835,11 +9940,11 @@ public final class Game {
         c.scale(scale, scale);
         header(g, "HOW TO PLAY");
         String[] lines = {
-                "1P — left stick moves/jumps/shields + right Hand/Target & Skill buttons",
+                "CONFIG B (Default): Stick ONLY moves/jumps/shields · Attack & Skill use Buttons!",
                 "Stand still & tap/drag the Hand or Target button to snipe without moving!",
-                "Tap or drag the Weapon Skill button (or release a gold stick) for Special Moves",
+                "Tap, hold, or drag the Weapon Skill button to unleash your Special Move!",
+                "CONFIG A (Settings): Classic 1-stick — hold stick to attack, release gold ring for Skill",
                 "DOUBLE-MOVE the stick quickly left or right to EVADE / AIR-DASH!",
-                "Push up to jump · push down to shield (or crouch when shields are off)",
                 "Every weapon has a different skill; its ring refills after each use",
                 "Weapons drop from the sky — stand on one and push DOWN to swap",
                 "Break an opponent's poise and they go DOWN, then recover on their own",

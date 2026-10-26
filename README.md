@@ -29,17 +29,24 @@ More frames, including every arena and ragdoll states, are in [`docs/screenshots
 
 ## Controls
 
-Combat modes combine the **movement/aiming joystick** with **dedicated, zero-text Attack & Special Skill buttons** so you can either snipe stationary from afar or play classic one-stick style seamlessly:
+`SETTINGS` lets you choose between two control configurations (**Configuration B** is active by default):
+
+- **`CONFIG B · BUTTONS` (Default — Attack & Special Skills on Buttons Only):**
+  - Moving or releasing the **joystick NEVER attacks, whips a blade, or fires a Special Skill** — the joystick strictly handles **movement, jumping (push up), shielding/crouching (push down), and double-move evasion**.
+  - **Attacking** is done **exclusively** with the zero-text **Attack button** (**Hand** icon for melee weapons · **Circular Crosshair Target** icon for guns/ranged & thrown weapons): tap/hold to fire stationary with smart enemy sightline lock, drag 360° on the button to sniper-aim, or hold while retreating on the stick to backpedal-kite.
+  - **Special Skills** are unleashed **exclusively** with the zero-text **Special Skill button** (**Weapon-specific skill emblem** + 360° gold charge ring) via quick tap, stationary hold, or 360° drag-to-aim.
+- **`CONFIG A · JOYSTICK` (Selectable in `SETTINGS` — Attack & Special Skills on Joystick):**
+  - Classic one-stick mode (separate Attack/Skill buttons are hidden): holding a stick direction moves, aims, stick-whips, and basic-attacks automatically on cooldown, and releasing a held golden stick unleashes your weapon's Special Move.
 
 | Input | Action |
 |---|---|
-| **Attack button** (**Hand** icon for melee · **Target crosshair** icon for ranged/thrown) | Stand completely still and fire/slash with smart enemy sightline lock, drag 360° on the button to sniper-aim, or hold while retreating on the stick to backpedal-kite |
-| **Special Skill button** (**Weapon-specific skill emblem** + 360° gold charge ring) | Tap, hold, or drag 360° to unleash your equipped weapon's Special Move without moving first |
-| Hold a stick direction | Move, aim the visible weapon and basic-attack automatically on cooldown |
+| **Attack button** (`CONFIG B`) | Stand still & fire/slash, drag 360° to sniper-aim, or hold while kiting backward (**Hand** for melee · **Target crosshair** for ranged/thrown) |
+| **Special Skill button** (`CONFIG B`) | Tap, hold, or drag 360° to unleash your equipped weapon's Special Move |
+| Hold a stick direction | `CONFIG B`: Move only (never attacks) · `CONFIG A`: Move, aim & basic-attack automatically |
 | Push up | Jump once per upward push; return toward neutral before jumping again |
 | Hold down | Energy shield, or crouch when the energy-shield rule is off |
 | Move left/right **twice quickly** (held double-nudge or quick double-flick) | **Evade / Dodge** — Ground Phantom Roll, Guard-Cancel Vault Roll, or Aerial Phantom Air-Dash (`PERFECT DODGE!` through attacks grants `+25%` Counter-Strike Surge & skill cooldown refund) |
-| Release a held direction while the outer ring is gold | Classic one-thumb Special Move release (automatically suppressed if you used the dedicated Attack/Skill buttons during that hold so lifting your movement thumb never wastes a skill) |
+| Release a held direction while the outer ring is gold (`CONFIG A`) | Use the equipped weapon's Special Move in that direction (`CONFIG A` only) |
 | Pause icon | Pause, resume, restart, change arena or quit |
 
 - **1P:** touch anywhere on the left half for the floating movement stick; dedicated Attack (**Hand** / **Target**) and **Weapon Skill** buttons sit in the lower-right arcade cluster with live magazine/reload and skill-charge rings.

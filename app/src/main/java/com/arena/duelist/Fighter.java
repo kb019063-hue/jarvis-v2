@@ -108,6 +108,7 @@ public final class Fighter {
     public float bladeAngVel;
     public float whipSlashT;
     public float whipHitCd;
+    public boolean allowStickWhip = true;
     private float prevBaseAim;
     private boolean hasPrevBaseAim;
     private float prevRenderedAngle;
@@ -634,7 +635,7 @@ public final class Fighter {
 
     /** True while the player is physically whipping a melee weapon with the stick. */
     public boolean whipSwinging() {
-        return !dead && !down && !shieldOn
+        return allowStickWhip && !dead && !down && !shieldOn
                 && Weapons.DEFS[weapon].type == Weapons.MELEE && !isFistStyle()
                 && (whipSlashT > 0f || Math.abs(bladeAngVel) >= 4.5f);
     }
@@ -651,7 +652,7 @@ public final class Fighter {
 
     /** Fast manual stick-whip can connect kinetic strikes even between auto-swings. */
     public boolean whipMeleeActive() {
-        return !attacking && whipHitCd <= 0f && whipSlashT > 0.03f
+        return allowStickWhip && !attacking && whipHitCd <= 0f && whipSlashT > 0.03f
                 && Math.abs(bladeAngVel) >= 7.8f
                 && Weapons.DEFS[weapon].type == Weapons.MELEE && !isFistStyle()
                 && !shieldOn;
@@ -959,7 +960,7 @@ public final class Fighter {
         float rawAim = aimLenNow < 0.2f
                 ? (facing >= 0 ? 0f : (float) Math.PI)
                 : (float) Math.atan2(aimY, aimX);
-        if (hasPrevBaseAim && inputAllowed && dt > 0.0001f) {
+        if (hasPrevBaseAim && inputAllowed && allowStickWhip && dt > 0.0001f) {
             float dAim = shortestAngleDelta(prevBaseAim, rawAim);
             if (Math.abs(dAim) > 0.025f && Weapons.DEFS[weapon].type == Weapons.MELEE
                     && !isFistStyle()) {
@@ -1987,6 +1988,7 @@ public final class Fighter {
         bladeAngVel = 0f;
         whipSlashT = 0f;
         whipHitCd = 0f;
+        allowStickWhip = true;
         hasPrevBaseAim = false;
         prevRenderedAngle = weaponAngle;
         trailCount = 0;
