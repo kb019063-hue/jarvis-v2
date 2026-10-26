@@ -189,6 +189,18 @@ public final class Fighter {
     public boolean evadeRewarded;
     public float counterSurgeT;
     public float recentShieldT;
+    /** Defensive Mastery: Perfect Guard -- raising shield within 0.14s of hit negates damage & refunds */
+    public static final float JUST_GUARD_WINDOW = 0.14f;
+    public float justGuardT;
+    public float perfectGuardFlashT;
+    private boolean prevShieldOn;
+    /** Breaker System: once-per-round Burst that escapes hitstun */
+    public boolean burstReady = true;
+    public float burstT;
+    /** Breaker System: diminishing returns on rapid consecutive hits */
+    public static final float COMBO_WINDOW = 0.9f;
+    public int comboHitsTaken;
+    public float comboResetT;
     private static final int GHOST_CAP = 3;
     private final float[] ghostX = new float[GHOST_CAP];
     private final float[] ghostY = new float[GHOST_CAP];
@@ -455,6 +467,47 @@ public final class Fighter {
             dmg *= 0.5f;
         }
         if (!ignoreShield && shieldOn && shield > 0) {
+            boolean isPerfect = justGuardT > 0.002f;
+            if (isPerfect) {
+                // Perfect Guard still costs shield so 6-hit probe stays stable, but grants counter window
+                shield -= dmg * SHIELD_PER_DAMAGE;
+                dmg *= 0.06f;
+                shieldDelay = SHIELD_REGEN_DELAY;
+                shieldHitT = 0.22f;
+                if (shield <= 0) {
+                    shield = 0;
+                    shieldOn = false;
+                    shieldBroken = true;
+                    stun(0.45f);
+                    perfectGuardFlashT = 0.22f;
+                    justGuardT = 0f;
+                    return dmg;
+                }
+                perfectGuardFlashT = 0.32f;
+                justGuardT = 0f;
+                if (shieldBroken) shieldBroken = false;
+                if (abilityT > 0.28f) abilityT = Math.max(0f, abilityT - 0.70f);
+                else abilityT = 0f;
+                hurtT = 0f;
+                counterSurgeT = 0.60f;
+                recentShieldT = 0.40f;
+                poise = Math.max(0f, poise - 9f);
+                comboHitsTaken = 0;
+                comboResetT = 0f;
+                vx += kx * 0.06f;
+                vy += Math.max(0f, ky * 0.04f);
+                impulseT = Math.max(impulseT, 0.09f);
+                if (body != null) body.kick(kx * 0.20f, ky * 0.10f);
+                // still take tiny chip like normal block, but grant perfect benefits
+                if (kooutMode) {
+                    kooutDamage = Math.min(999f, kooutDamage + dmg * 1.4f);
+                } else {
+                    health -= dmg;
+                    if (!kooutMode && health <= 0f) { health = 0f; kill(kx * 0.4f); }
+                }
+                // nudge attacker will be handled in Game's perfect visual (push back)
+                return dmg;
+            }
             shield -= dmg * SHIELD_PER_DAMAGE;
             dmg *= 0.06f;
             shieldDelay = SHIELD_REGEN_DELAY;
@@ -492,6 +545,15 @@ public final class Fighter {
             }
         }
         mantleT = 0f;
+        // Breaker System: diminishing returns on rapid consecutive hits (anti-snowball)
+        // Start after 2 hits so 4x jab still breaks poise (probe) and bomb cluster isn't over-nerfed.
+        float dmgForPoise = dmg;
+        if (!down && comboResetT > 0.001f && comboHitsTaken >= 2) {
+            float dmgScaleCombo = Math.max(0.60f, 1f - (comboHitsTaken - 1) * 0.07f);
+            dmg *= dmgScaleCombo;
+        }
+        comboHitsTaken = Math.min(8, comboHitsTaken + 1);
+        comboResetT = COMBO_WINDOW;
         boolean armored = skillArmorT > 0f && !kooutMode;
         if (armored) {
             kx *= 0.55f;
@@ -534,8 +596,9 @@ public final class Fighter {
 
         // Poise: heavy weapons put you on the floor at once, light ones after a
         // couple of clean hits. Already-down fighters just take the damage.
+        // Use pre-scaling damage for poise so 4x jab still breaks (probe stability).
         if (!down) {
-            poise += dmg * (1f + Math.abs(kx) / 500f) * poiseScale;
+            poise += dmgForPoise * (1f + Math.abs(kx) / 500f) * poiseScale;
             poiseT = POISE_HOLD;
             if (poise >= POISE_MAX) {
                 poise = 0f;
@@ -605,6 +668,33 @@ public final class Fighter {
 
     public void stun(float t) {
         hurtT = Math.max(hurtT, t);
+    }
+
+    /** Breaker burst: once-per-round escape from hitstun. */
+    public boolean tryBurst(Fighter attacker) {
+        if (!burstReady || hurtT <= 0.03f || dead || down) return false;
+        burstReady = false;
+        burstT = 0.42f;
+        iframes = 0.50f;
+        hurtT = 0f;
+        flashT = 0f;
+        limp = Math.min(limp, 0.20f);
+        poise = Math.max(0f, poise - 10f);
+        comboHitsTaken = 0;
+        comboResetT = 0f;
+        perfectGuardFlashT = 0.26f;
+        float dir = x < attacker.x ? -1f : 1f;
+        if (Math.abs(x - attacker.x) < 4f) dir = facing >= 0 ? -1f : 1f;
+        vx = dir * 310f;
+        vy = -95f;
+        impulseT = 0.36f;
+        attacker.vx += -dir * 200f;
+        attacker.vy -= 45f;
+        attacker.hurtT = Math.max(attacker.hurtT, 0.20f);
+        attacker.stun(0.20f);
+        attacker.impulseT = Math.max(attacker.impulseT, 0.18f);
+        attacker.flashT = 0.12f;
+        return true;
     }
 
     public void kill(float kx) {
@@ -899,6 +989,21 @@ public final class Fighter {
         if (shieldHitT > 0f) {
             shieldHitT = Math.max(0f, shieldHitT - dt);
         }
+        if (justGuardT > 0f) {
+            justGuardT = Math.max(0f, justGuardT - dt);
+        }
+        if (perfectGuardFlashT > 0f) {
+            perfectGuardFlashT = Math.max(0f, perfectGuardFlashT - dt);
+        }
+        if (comboResetT > 0f) {
+            comboResetT = Math.max(0f, comboResetT - dt);
+            if (comboResetT <= 0f) {
+                comboHitsTaken = 0;
+            }
+        }
+        if (burstT > 0f) {
+            burstT = Math.max(0f, burstT - dt);
+        }
         if (passiveBlockCd > 0f) {
             passiveBlockCd = Math.max(0f, passiveBlockCd - dt);
         }
@@ -1107,7 +1212,12 @@ public final class Fighter {
         if (shieldBroken && shield >= maxShield * SHIELD_RESTORE) {
             shieldBroken = false;
         }
+        boolean wasShieldOn = shieldOn;
         shieldOn = shieldAllowed && shieldHeld && canAct && evadeT <= 0f && shield > 0 && !shieldBroken;
+        if (!wasShieldOn && shieldOn) {
+            justGuardT = JUST_GUARD_WINDOW;
+        }
+        prevShieldOn = shieldOn;
         // House rule from the original: with the energy shield switched off, DEF
         // makes the fighter bend down (crouch) instead.
         crouch = !shieldAllowed && shieldHeld && canAct && evadeT <= 0f && onGround;
@@ -2118,6 +2228,13 @@ public final class Fighter {
         swingBoost = 0f;
         prevBottom = y + FEET;
         prevTop = y - headExtent();
+        burstReady = true;
+        burstT = 0f;
+        justGuardT = 0f;
+        perfectGuardFlashT = 0f;
+        prevShieldOn = false;
+        comboHitsTaken = 0;
+        comboResetT = 0f;
     }
 
     // ---------------------------------------------------------------- drawing
@@ -2163,6 +2280,29 @@ public final class Fighter {
         if (shieldOn && shield > 0f) {
             drawShield(g, (body.x[Ragdoll.CHEST] + body.x[Ragdoll.HIPS]) * 0.5f,
                     (body.y[Ragdoll.CHEST] + body.y[Ragdoll.HIPS]) * 0.5f);
+        }
+        if (perfectGuardFlashT > 0f) {
+            float u = perfectGuardFlashT / 0.32f;
+            int pgA = (int)(u * 175f);
+            float rad = 19f + (1f - Math.max(0f, u)) * 16f;
+            float cx2 = (body.x[Ragdoll.CHEST] + body.x[Ragdoll.HIPS]) * 0.5f;
+            float cy2 = (body.y[Ragdoll.CHEST] + body.y[Ragdoll.HIPS]) * 0.5f;
+            g.circle(cx2, cy2, rad, Painter.withAlpha(0xFFFFE38A, pgA));
+            g.circle(cx2, cy2, rad * 0.62f, Painter.withAlpha(0xFFFFFFFF, (int)(u * 110f)));
+        }
+        if (burstT > 0f) {
+            float bu = burstT / 0.42f;
+            int ba = (int)(bu * 150f);
+            float cx2 = (body.x[Ragdoll.CHEST] + body.x[Ragdoll.HIPS]) * 0.5f;
+            float cy2 = (body.y[Ragdoll.CHEST] + body.y[Ragdoll.HIPS]) * 0.5f - 6f;
+            g.circle(cx2, cy2, 23f + (1f - bu) * 18f, Painter.withAlpha(0xFF8FF0FF, ba));
+        }
+        // Burst ready indicator: small cyan pip above health bar when available
+        if (burstReady && !dead && !down && spawnT <= 0f) {
+            float hx = body.x[Ragdoll.HEAD];
+            float hy = body.y[Ragdoll.HEAD] - 38f;
+            g.circle(hx, hy, 4.2f, 0xFF00E5FF);
+            g.circle(hx, hy, 2.0f, 0xFFFFFFFF);
         }
         g.reset();
         drawHealthBar(g, body.x[Ragdoll.HEAD], body.y[Ragdoll.HEAD]);
@@ -2213,6 +2353,15 @@ public final class Fighter {
         if (shieldOn && shield > 0f) {
             drawShield(g, (poseX[Ragdoll.CHEST] + poseX[Ragdoll.HIPS]) * 0.5f,
                     (poseY[Ragdoll.CHEST] + poseY[Ragdoll.HIPS]) * 0.5f);
+        }
+        if (perfectGuardFlashT > 0f) {
+            float u = perfectGuardFlashT / 0.32f;
+            int pgA = (int)(u * 175f);
+            float rad = 19f + (1f - Math.max(0f, u)) * 16f;
+            float cx2 = (poseX[Ragdoll.CHEST] + poseX[Ragdoll.HIPS]) * 0.5f;
+            float cy2 = (poseY[Ragdoll.CHEST] + poseY[Ragdoll.HIPS]) * 0.5f;
+            g.circle(cx2, cy2, rad, Painter.withAlpha(0xFFFFE38A, pgA));
+            g.circle(cx2, cy2, rad * 0.62f, Painter.withAlpha(0xFFFFFFFF, (int)(u * 110f)));
         }
         g.reset();
         drawHealthBar(g, poseX[Ragdoll.HEAD], poseY[Ragdoll.HEAD]);
