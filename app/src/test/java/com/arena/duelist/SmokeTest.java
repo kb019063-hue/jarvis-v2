@@ -4713,4 +4713,58 @@ public class SmokeTest {
         assertEquals("CONFIG B persists across app restart", Profile.CTRL_CONFIG_B, reloadedB.controlConfig);
     }
 
+    @Test
+    public void developerUnlockShortCodeUnlocksAll50WeaponsWithoutSpendingCoins() {
+        boot();
+        int startCoins = game.profile.coins;
+        assertEquals("Fresh profile starts with only Fists unlocked", 1, game.profile.ownedCount());
+        assertFalse("Energy Blade starts locked", game.profile.unlocked(Weapons.ENERGY_BLADE));
+        assertFalse("Tesla Cannon starts locked", game.profile.unlocked(Weapons.TESLA_COIL));
+        assertFalse("Vortex Blade starts locked", game.profile.unlocked(Weapons.VORTEX_BLADE));
+
+        // 1. Open SETTINGS -> tap ENTER CODE -> keypad modal opens
+        assertTrue(tapAction("A_SETTINGS"));
+        assertTrue("Settings exposes ENTER CODE button", tapAction("A_DEV_CODE_TOGGLE"));
+        assertTrue("Developer code modal is open", game.debugIsDevCodeOpen());
+
+        // 2. Entering a wrong 4-digit code ("1234") does NOT unlock weapons!
+        int digitBase = action("A_DEV_CODE_DIGIT_BASE");
+        assertTrue(tapAction(digitBase + 1));
+        assertTrue(tapAction(digitBase + 2));
+        assertTrue(tapAction(digitBase + 3));
+        assertTrue(tapAction(digitBase + 4));
+        assertEquals("Wrong code leaves weapon unlocks unchanged", 1, game.profile.ownedCount());
+
+        // 3. Partial entry + CLR resets cleanly, then entering "7777" unlocks all 50 weapons!
+        assertTrue(tapAction(digitBase + 9));
+        assertTrue(tapAction("A_DEV_CODE_CLEAR"));
+        assertTrue(tapAction(digitBase + 7));
+        assertTrue(tapAction(digitBase + 7));
+        assertTrue(tapAction(digitBase + 7));
+        assertTrue(tapAction(digitBase + 7));
+        shot("dev-unlock-code");
+
+        assertEquals("Short code 7777 unlocks all 50 weapons", Weapons.COUNT, game.profile.ownedCount());
+        assertEquals("Short code 7777 spends zero coins", startCoins, game.profile.coins);
+        for (int w = 0; w < Weapons.COUNT; w++) {
+            assertTrue("Weapon " + Weapons.name(w) + " unlocked", game.profile.unlocked(w));
+        }
+
+        // 4. Close modal & verify persistence across app restart + immediate equip in Loadout!
+        assertTrue(tapAction("A_DEV_CODE_CLOSE"));
+        assertFalse("CLOSE dismisses developer code modal", game.debugIsDevCodeOpen());
+        Profile reloaded = new Profile(RuntimeEnvironment.getApplication());
+        assertEquals("All 50 unlocked weapons persist across app restart",
+                Weapons.COUNT, reloaded.ownedCount());
+
+        assertTrue(tapAction("A_BACK"));
+        assertTrue(tapAction("A_QUICK"));
+        assertTrue(tapAction("A_TOGGLE_P1_WEAPONS"));
+        // Equip highest-tier weapon (Energy Blade) directly without buying!
+        game.profile.starter = Weapons.ENERGY_BLADE;
+        assertTrue(tapAction("A_START_MATCH"));
+        assertEquals("P1 spawns holding Energy Blade unlocked via dev code",
+                Weapons.ENERGY_BLADE, game.debugFighter(0).weapon);
+    }
+
 }

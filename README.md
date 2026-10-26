@@ -37,6 +37,8 @@ More frames, including every arena and ragdoll states, are in [`docs/screenshots
   - **Special Skills** are unleashed **exclusively** with the zero-text **Special Skill button** (**Weapon-specific skill emblem** + 360° gold charge ring) via quick tap, stationary hold, or 360° drag-to-aim.
 - **`CONFIG A · JOYSTICK` (Selectable in `SETTINGS` — Attack & Special Skills on Joystick):**
   - Classic one-stick mode (separate Attack/Skill buttons are hidden): holding a stick direction moves, aims, stick-whips, and basic-attacks automatically on cooldown, and releasing a held golden stick unleashes your weapon's Special Move.
+- **Developer Unlock Code (`SETTINGS` → `ENTER CODE` → `7777`):**
+  - Opens an in-game numeric keypad modal in `SETTINGS`; entering **`7777`** permanently unlocks **all `50/50` weapons** across `ARSENAL` and `1P`/`2P` Loadout drawers without spending coins so every weapon can be tested immediately.
 
 | Input | Action |
 |---|---|

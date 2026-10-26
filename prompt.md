@@ -14,9 +14,10 @@ framework), with the original as the fidelity target: selectable Control
 Configurations (`CONFIG B` default: Attack & Special Skills exclusively on
 zero-text Hand/Target + bespoke Weapon Emblem buttons while the joystick strictly
 moves/jumps/shields/evades; `CONFIG A` in Settings: classic one-stick attack &
-release-skill), ragdoll knockouts, coins and weapon unlocks, the arena
-and mode structure, the menu. Current release is **0.3.28**, `versionCode 32`
-(bump `versionCode` and `versionName` on every round of changes).
+release-skill), ragdoll knockouts, coins and weapon unlocks (plus a developer
+4-digit unlock code `7777` in `SETTINGS` -> `ENTER CODE` to unlock all 50
+weapons for testing), the arena and mode structure, the menu. Current release is
+**0.3.29**, `versionCode 33` (bump `versionCode` and `versionName` on every round of changes).
 14 source files in `app/src/main/java/com/arena/duelist`.
 
 Shipped so far: 50 weapons (crowned by Tesla Cannon & Vortex Blade, `Balance`

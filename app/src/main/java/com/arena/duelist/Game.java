@@ -183,6 +183,13 @@ public final class Game {
     static final int A_GUNGAME_HUMANS = 702;
     static final int A_ED_SLOT = 703;
     static final int A_DAILY_BOUNTY = 704;
+    static final int A_DEV_CODE_TOGGLE = 900;
+    static final int A_DEV_CODE_CLOSE = 901;
+    static final int A_DEV_CODE_CLEAR = 902;
+    static final int A_DEV_CODE_DIGIT_BASE = 910; // 910..919 = digits 0..9
+    private static final String[] DIGIT_LABELS = {
+            "0", "1", "2", "3", "4", "5", "6", "7", "8", "9"
+    };
 
     private static final String[] PARTY_RULE_LABELS = {
             "PARTY \u00b7 4P FFA", "PARTY \u00b7 2V2 TEAM", "PARTY \u00b7 3P FFA"
@@ -464,6 +471,10 @@ public final class Game {
     private final ActionBtn skillBtnB = new ActionBtn();
     private final RectF pauseRect = new RectF();
     private float tmpAimX, tmpAimY;
+    private boolean devCodeOpen;
+    private final char[] devCodeDigits = new char[4];
+    private int devCodeLen;
+    private int devCodeStatus; // 0 = prompt, 1 = unlocked, 2 = invalid code
     // Draw scratch. Every one of these used to be allocated inside a per-frame
     // draw method; see Draw.java in tools/verify for the before/after count.
     private final RectF drawRect = new RectF();
@@ -862,6 +873,35 @@ public final class Game {
             announce(EDITOR_TOOL_NAMES[editorTool]);
             return;
         }
+        if (action >= A_DEV_CODE_DIGIT_BASE && action < A_DEV_CODE_DIGIT_BASE + 10) {
+            int digit = action - A_DEV_CODE_DIGIT_BASE;
+            if (devCodeLen < 4) {
+                devCodeDigits[devCodeLen++] = (char) ('0' + digit);
+                devCodeStatus = 0;
+            }
+            if (devCodeLen == 4) {
+                boolean match = true;
+                for (int i = 0; i < 4; i++) {
+                    if (devCodeDigits[i] != Profile.DEV_UNLOCK_CODE.charAt(i)) {
+                        match = false;
+                        break;
+                    }
+                }
+                if (match) {
+                    profile.unlockAllWeapons();
+                    devCodeStatus = 1;
+                    sfx(SoundFx.PICKUP);
+                    host.vibrate(30);
+                    announce("Developer code accepted, all 50 weapons unlocked");
+                } else {
+                    devCodeLen = 0;
+                    devCodeStatus = 2;
+                    sfx(SoundFx.SHIELD);
+                    host.vibrate(12);
+                }
+            }
+            return;
+        }
         if (action >= A_WEAPON_BASE && action < A_WEAPON_BASE + Weapons.COUNT) {
             int idx = action - A_WEAPON_BASE;
             if (idx < 0 || idx >= Weapons.COUNT) {
@@ -1185,6 +1225,7 @@ public final class Game {
                 screen = S_ARSENAL;
                 break;
             case A_SETTINGS:
+                devCodeOpen = false;
                 screen = S_SETTINGS;
                 break;
             case A_STYLE:
@@ -1272,6 +1313,18 @@ public final class Game {
                 layoutControls();
                 announce("Configuration B, Buttons");
                 break;
+            case A_DEV_CODE_TOGGLE:
+                devCodeOpen = !devCodeOpen;
+                devCodeLen = 0;
+                devCodeStatus = profile.ownedCount() == Weapons.COUNT ? 1 : 0;
+                break;
+            case A_DEV_CODE_CLOSE:
+                devCodeOpen = false;
+                break;
+            case A_DEV_CODE_CLEAR:
+                devCodeLen = 0;
+                devCodeStatus = 0;
+                break;
             case A_DIFF:
                 profile.difficulty = (profile.difficulty + 1) % DIFF_NAMES.length;
                 profile.save();
@@ -1352,6 +1405,11 @@ public final class Game {
             uiBtnCount = 0;
             return true;
         }
+        if (screen == S_SETTINGS && devCodeOpen) {
+            devCodeOpen = false;
+            uiBtnCount = 0;
+            return true;
+        }
         if (screen != S_TITLE) {
             screen = S_TITLE;
             confirmReset = false;
@@ -1360,6 +1418,7 @@ public final class Game {
             p2WeaponsOpen = false;
             mapEditorOpen = false;
             trophiesOpen = false;
+            devCodeOpen = false;
             // Back is a screen transition too: do not leave the old menu's
             // buttons tappable until the next draw rebuilds the title hitboxes.
             uiBtnCount = 0;
@@ -9904,12 +9963,31 @@ public final class Game {
             g.size(9.8f);
             g.text("Stick moves/dodges only \u00b7 Hand/Target + Skill buttons", rx + 20f, cardBY + 68f, 0x88CBD5E1);
             addBtn(rx + 10f, cardBY, rw - 20f, cardH, A_CTRL_CFG_B);
+
+            // Developer Unlock Code row right below Control Configuration
+            float devY = y + 232f + 14f;
+            boolean allOwned = profile.ownedCount() == Weapons.COUNT;
+            g.rrect(rx, devY, rw, 58f, 12f, 0x33000000);
+            g.size(13.0f);
+            g.text("DEV ACCESS", rx + 14f, devY + 24f, 0xFFFFD166);
+            g.size(10.5f);
+            g.text(profile.ownedCount() + "/" + Weapons.COUNT + " weapons unlocked",
+                    rx + 14f, devY + 43f, allOwned ? 0xFF4ADE80 : 0x99CBD5E1);
+            float codeBw = Math.min(138f, rw * 0.42f);
+            btn(g, rx + rw - codeBw - 12f, devY + 10f, codeBw, 38f,
+                    allOwned ? "ALL UNLOCKED" : "ENTER CODE",
+                    A_DEV_CODE_TOGGLE, allOwned ? 0xFF2EA043 : 0xFFD97706);
         } else {
             // Compact square/split-screen header pills left of BACK (x = viewW - 130)
             float bxB = viewW - 138f - 84f;
             float bxA = bxB - 6f - 84f;
             btn(g, bxA, 32f, 84f, 40f, "CFG A", A_CTRL_CFG_A, cfgA ? 0xFF4D9BFF : 0xFF525E75);
             btn(g, bxB, 32f, 84f, 40f, "CFG B", A_CTRL_CFG_B, !cfgA ? 0xFF2EA043 : 0xFF525E75);
+            float codeX = diffX + diffW + 8f;
+            float codeW = Math.min(82f, viewW - codeX - 24f);
+            if (codeW >= 54f) {
+                btn(g, codeX, diffY, codeW, 40f, "CODE", A_DEV_CODE_TOGGLE, 0xFFD97706);
+            }
         }
 
         g.size(11);
@@ -9917,8 +9995,82 @@ public final class Game {
                 + "  \u00b7  Best streak " + profile.bestStreak
                 + "  \u00b7  Best wave " + profile.bestWave
                 + "  \u00b7  Boss clears " + profile.bossClears, x, viewH - 30, 0x88FFFFFF);
-        g.text("Stick Duelist v0.3.28 \u00b7 built in Arena Agent Mode", x, viewH - 13, 0x66FFFFFF);
+        g.text("Stick Duelist v0.3.29 \u00b7 built in Arena Agent Mode", x, viewH - 13, 0x66FFFFFF);
+
+        if (devCodeOpen) {
+            drawDevCodeModal(g);
+        }
         c.restore();
+    }
+
+    /** Zero-allocation in-game numeric keypad modal for entering the 4-digit developer unlock code. */
+    private void drawDevCodeModal(Painter g) {
+        uiBtnCount = 0; // modal owns input exclusively while open
+        g.rect(0f, 0f, viewW, viewH, 0xCC060913);
+
+        float mw = Math.min(368f, viewW - 40f);
+        float mh = 368f;
+        float mx = (viewW - mw) * 0.5f;
+        float my = (viewH - mh) * 0.5f;
+        g.rrect(mx, my, mw, mh, 16f, 0xF5111827);
+        g.rrectStroke(mx, my, mw, mh, 16f, 2.0f, 0x66FFD166);
+
+        g.size(16f);
+        g.textCenter("DEVELOPER UNLOCK CODE", mx + mw * 0.5f, my + 30f, 0xFFFFD166);
+
+        // 4-slot code boxes
+        float boxW = 46f, boxH = 44f, boxGap = 10f;
+        float boxesW = boxW * 4f + boxGap * 3f;
+        float bx0 = mx + (mw - boxesW) * 0.5f;
+        float by0 = my + 46f;
+        for (int i = 0; i < 4; i++) {
+            float bx = bx0 + i * (boxW + boxGap);
+            boolean filled = i < devCodeLen || devCodeStatus == 1;
+            int strokeCol = devCodeStatus == 1 ? 0xFF4ADE80
+                    : (devCodeStatus == 2 ? 0xFFFF6B8A : (filled ? 0xFFFFD166 : 0x44FFFFFF));
+            g.rrect(bx, by0, boxW, boxH, 9f, 0xAA0B1020);
+            g.rrectStroke(bx, by0, boxW, boxH, 9f, 2.0f, strokeCol);
+            if (devCodeStatus == 1) {
+                g.size(21f);
+                g.textCenter(DIGIT_LABELS[Profile.DEV_UNLOCK_CODE.charAt(i) - '0'],
+                        bx + boxW * 0.5f, by0 + 30f, 0xFF4ADE80);
+            } else if (i < devCodeLen) {
+                g.size(21f);
+                g.textCenter(DIGIT_LABELS[devCodeDigits[i] - '0'],
+                        bx + boxW * 0.5f, by0 + 30f, 0xFFFFFFFF);
+            }
+        }
+
+        g.size(11.5f);
+        if (devCodeStatus == 1) {
+            g.textCenter("ALL 50 WEAPONS UNLOCKED!", mx + mw * 0.5f, by0 + boxH + 20f, 0xFF4ADE80);
+        } else if (devCodeStatus == 2) {
+            g.textCenter("INVALID CODE \u00b7 TRY AGAIN", mx + mw * 0.5f, by0 + boxH + 20f, 0xFFFF6B8A);
+        } else {
+            g.textCenter("Enter 4-digit dev code to unlock all 50 weapons",
+                    mx + mw * 0.5f, by0 + boxH + 20f, 0xAACBD5E1);
+        }
+
+        // 3x4 keypad grid (1..9, CLR / 0 / CLOSE)
+        float padGap = 8f;
+        float keyW = (mw - 44f - padGap * 2f) / 3f;
+        float keyH = 44f;
+        float gx0 = mx + 22f;
+        float gy0 = by0 + boxH + 34f;
+        for (int idx = 0; idx < 9; idx++) {
+            int d = idx + 1;
+            int col = idx % 3;
+            int row = idx / 3;
+            float kx = gx0 + col * (keyW + padGap);
+            float ky = gy0 + row * (keyH + padGap);
+            btn(g, kx, ky, keyW, keyH, DIGIT_LABELS[d], A_DEV_CODE_DIGIT_BASE + d, 0xFF334155);
+        }
+        float row4Y = gy0 + 3f * (keyH + padGap);
+        btn(g, gx0, row4Y, keyW, keyH, "CLR", A_DEV_CODE_CLEAR, 0xFF64748B);
+        btn(g, gx0 + keyW + padGap, row4Y, keyW, keyH, DIGIT_LABELS[0],
+                A_DEV_CODE_DIGIT_BASE, 0xFF334155);
+        btn(g, gx0 + 2f * (keyW + padGap), row4Y, keyW, keyH, "CLOSE",
+                A_DEV_CODE_CLOSE, devCodeStatus == 1 ? 0xFF2EA043 : 0xFF8A93A8);
     }
 
     private void toggleRow(Painter g, float x, float y, float w, float h, String label,
@@ -10193,6 +10345,10 @@ public final class Game {
 
     boolean debugActionBtnsEnabled(int idx) {
         return idx == 0 ? atkBtnA.enabled : atkBtnB.enabled;
+    }
+
+    boolean debugIsDevCodeOpen() {
+        return devCodeOpen;
     }
 
     /** Drops every held pointer and every queued gameplay action. */

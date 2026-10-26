@@ -27,6 +27,7 @@ public final class Profile {
     public boolean energyShield = true;
     public static final int CTRL_CONFIG_A = 0; // Config A: Attack & Special Skills on Joystick
     public static final int CTRL_CONFIG_B = 1; // Config B: Attack & Special Skills on Buttons Only (default)
+    public static final String DEV_UNLOCK_CODE = "7777";
 
     public boolean fixedStick = false;
     public int controlConfig = CTRL_CONFIG_B;
@@ -311,6 +312,15 @@ public final class Profile {
             }
         }
         return n;
+    }
+
+    /** Unlocks all 50 weapons permanently for developer testing without spending coins. */
+    public void unlockAllWeapons() {
+        for (int i = 0; i < Weapons.COUNT; i++) {
+            weaponUnlocked[i] = true;
+        }
+        evaluateAchievements();
+        save();
     }
 
     public void save() {
