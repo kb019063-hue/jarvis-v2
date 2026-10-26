@@ -169,11 +169,27 @@ public final class Painter {
         c.drawText(s, x, y, text);
     }
 
+    /** Allocation-free variant for reusable {@link TextBuf} labels. */
+    public void text(CharSequence s, float x, float y, int color) {
+        text.setShader(null);
+        text.setColor(tint(color));
+        c.drawText(s, 0, s.length(), x, y, text);
+    }
+
     public void textCenter(String s, float cx, float y, int color) {
         text.setShader(null);
         text.setColor(tint(color));
         text.setTextAlign(Paint.Align.CENTER);
         c.drawText(s, cx, y, text);
+        text.setTextAlign(Paint.Align.LEFT);
+    }
+
+    /** Allocation-free centred variant for reusable {@link TextBuf} labels. */
+    public void textCenter(CharSequence s, float cx, float y, int color) {
+        text.setShader(null);
+        text.setColor(tint(color));
+        text.setTextAlign(Paint.Align.CENTER);
+        c.drawText(s, 0, s.length(), cx, y, text);
         text.setTextAlign(Paint.Align.LEFT);
     }
 
@@ -186,11 +202,42 @@ public final class Painter {
         text.setTextAlign(Paint.Align.LEFT);
     }
 
+    /** Allocation-free shadowed/centred variant for reusable {@link TextBuf} labels. */
+    public void textShadowCenter(CharSequence s, float cx, float y, int color, float shadow) {
+        text.setTextAlign(Paint.Align.CENTER);
+        text.setColor(tint(0x99000000));
+        c.drawText(s, 0, s.length(), cx + shadow, y + shadow, text);
+        text.setColor(tint(color));
+        c.drawText(s, 0, s.length(), cx, y, text);
+        text.setTextAlign(Paint.Align.LEFT);
+    }
+
     public void textShadow(String s, float x, float y, int color, float shadow) {
         text.setColor(tint(0x99000000));
         c.drawText(s, x + shadow, y + shadow, text);
         text.setColor(tint(color));
         c.drawText(s, x, y, text);
+    }
+
+    /** Allocation-free shadowed variant for reusable {@link TextBuf} labels. */
+    public void textShadow(CharSequence s, float x, float y, int color, float shadow) {
+        text.setColor(tint(0x99000000));
+        c.drawText(s, 0, s.length(), x + shadow, y + shadow, text);
+        text.setColor(tint(color));
+        c.drawText(s, 0, s.length(), x, y, text);
+    }
+
+    /** Measures a reusable label without turning it into a String. */
+    public float measureText(TextBuf b) {
+        return text.measureText(b.array(), 0, b.length());
+    }
+
+    /** Measures any label, preferring the char[] path for TextBuf. */
+    public float measureText(CharSequence s) {
+        if (s instanceof TextBuf) {
+            return text.measureText(((TextBuf) s).array(), 0, s.length());
+        }
+        return text.measureText(s, 0, s.length());
     }
 
     public void gradient(float x, float y, float w, float h, int top, int bottom) {

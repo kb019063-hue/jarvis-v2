@@ -32,6 +32,11 @@ run JumpFeel
 run ModeAudit
 run GameplayRegressions
 run Draw
+run AllocAudit
+run ControlConfigAudit
+run BurstRegressions
+run FrameHealthAudit
+run MultiTouchAudit
 run TestMirror
 run WeaponHandling
 run ShieldTests

@@ -8,8 +8,8 @@
 
 **You can build this game and run the real engine in this sandbox.** No Gradle,
 no Android SDK, no emulator, no device, no `javac` binary, no `java.awt`, and no
-access to Maven Central. A full build takes about **6 seconds** and the entire
-verification battery takes about **90 seconds**.
+access to Maven Central. A full build takes about **7 seconds** and the entire
+verification battery takes about **75 seconds**.
 
 That is not a mock: the probes drive `com.arena.duelist.Game` — the same class
 the APK runs — through real matches, and screenshots come from the same draw
@@ -19,8 +19,8 @@ calls the phone executes.
 $ tools/headless/build.sh
 STUBS=32
 ANDROID_API_CHECK=29
-GAME=43
-HARNESS=89
+GAME=45
+HARNESS=90
 TESTCHECK=7
 
 $ tools/headless/battery
@@ -37,7 +37,7 @@ all probes green
 tools/headless/bootstrap.sh   # once per sandbox; fetches a JRE, javac and android.jar
 tools/headless/build.sh       # ~6 s
 tools/headless/probe Harness  # run one probe
-tools/headless/battery        # all 31 probes, ~90 s
+tools/headless/battery        # all 36 probes, ~75 s
 ```
 
 `bootstrap.sh` needs no arguments and no credentials. It downloads from three
@@ -114,8 +114,8 @@ defect got past the previous one.
 |---|---|---|
 | **STUBS** | `STUBS=32` | The `android.*` stand-ins compile. They are compiled with `-bootclasspath android.jar`, so their signatures are checked against the real API 29 rather than against themselves. |
 | **ANDROID_API_CHECK** | `ANDROID_API_CHECK=29` | The game compiles against **`android.jar` alone** — no stubs on the path. Every platform symbol it uses exists in API 29, the same check the SDK build does. This catches "it compiles against my stubs but not on a phone". |
-| **GAME** | `GAME=29` | The game compiles against the stubs. This is the build the probes run: same sources, silent platform. |
-| **HARNESS** | `HARNESS=66` | All 32 probes in `tools/verify` compile against the game. |
+| **GAME** | `GAME=45` | The game compiles against the stubs. This is the build the probes run: same sources, silent platform. |
+| **HARNESS** | `HARNESS=90` | All 43 probes in `tools/verify` compile against the game. |
 | **TESTCHECK** | `TESTCHECK=7` | The Robolectric sources in `app/src/test` still **compile** against the engine, using the JUnit/Robolectric annotations in `tools/headless/fakes`. |
 
 Stages 1, 3, 4 and 5 run every time; stage 2 is the one that fails if someone
@@ -148,7 +148,7 @@ tools/headless/probe Harness                 # one probe
 tools/headless/probe Soak 100                # with arguments
 tools/headless/probe Shots /tmp/shots 1600 720
 tools/headless/probe LayoutAudit
-tools/headless/battery                       # everything, ~90 s
+tools/headless/battery                       # everything, ~75 s
 ```
 
 `tools/headless/probe` is a one-line wrapper around:
@@ -163,7 +163,7 @@ Probes print `checks=N failures=M` (or `matches=`, `frames=`, `stalls=`) and
 
 ### What the probes cover
 
-39 probes; `battery` runs 31 of them in regression-first order.
+43 probes; `battery` runs 36 of them in regression-first order.
 
 | Probe | Subject |
 |---|---|
@@ -173,9 +173,14 @@ Probes print `checks=N failures=M` (or `matches=`, `frames=`, `stalls=`) and
 | `LayoutAudit` | every hitbox on screen and non-overlapping at 10 window shapes |
 | `InputAudit` | taps, drags, repeat purchases, edge taps |
 | `ModeAudit` | mode state machines, scores and reward accounting |
-| `GameplayRegressions` | Crown Rush K.O. forfeiture, Arms Race timeout scoring, one-commit match rewards |
-| `Draw` | draw-path allocation per frame; hitboxes still live after 40 pooled draws |
-| `AllocAudit` | diagnostic: heap bytes allocated per real draw call, including HUD strings |
+| `GameplayRegressions` | Crown Rush K.O. forfeiture/attribution, Arms Race timeout scoring, one-commit match rewards |
+| `Draw` | draw-path graphics-object allocation per frame; hitboxes still live after 40 pooled draws |
+| `AllocAudit` | allocation-budget gate: heap bytes per real title/duel/4P draw call, including HUD strings |
+| `ControlConfigAudit` | Config B is active only in 1P combat; football/local/party fall back to Config A |
+| `BurstRegressions` | once-per-round Burst Escape survives respawns and is re-armed at round/match boundaries |
+| `FrameHealthAudit` | on-device frame telemetry percentiles, dropped frames and report fields |
+| `MultiTouchAudit` | four simultaneous pointers in 4P Party with random cancels/resizes |
+| `Fuzz` | four-pointer random input/state validation over 57,600 frames |
 | `TestMirror` | the invariants the Robolectric suite asserts, mirrored headlessly |
 | `WeaponHandling`, `ShieldTests`, `ClockTests`, `CpuClimb`, `CpuHazardAudit`, `Countdown` | weapon rules, shield regen/break, match clocks, CPU engagement/hazard safety, the 3-2-1 |
 | `Zoom`, `MapAudit` | camera framing on every arena |

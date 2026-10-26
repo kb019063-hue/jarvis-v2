@@ -1,3 +1,8 @@
+> **Historical note (v0.3.31):** This file describes an earlier release snapshot. Current
+> behaviour, counts and validation live in `README.md`, `docs/HEADLESS.md`,
+> `docs/BUG-HUNT-CURRENT.md`, `docs/DEVICE-VALIDATION.md` and
+> `docs/IMPLEMENTATION-0.3.31.md`. Do not use the numbers below as current totals.
+
 # 0.3.1 — Physical-phone playability fixes
 
 The player reported passive AI at close range, recurring fall/death visuals, camera zoom pumping and arenas split by large middle gaps. This pass prioritizes those issues rather than adding more modes.

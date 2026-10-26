@@ -73,39 +73,48 @@ public final class Fuzz {
             Method draw = Game.class.getMethod("draw", android.graphics.Canvas.class);
 
             Random r = new Random(seed * 31 + 11);
-            int activePointer = -1;
-            float px = 0, py = 0;
+            int[] pointerIds = { 11, 12, 13, 14 };
+            boolean[] held = new boolean[4];
+            float[] px = new float[4], py = new float[4];
             int maxShots = 0, maxPickups = 0;
 
             for (int frame = 0; frame < 60 * 240; frame++) {   // 240 simulated seconds
                 totalFrames++;
 
-                // Random gesture decisions, weighted so the monkey mostly plays.
+                // Four independent pointer IDs, so pointer-ID collisions and
+                // stale cancel state in 3P/4P Party are reachable.
                 int roll = r.nextInt(1000);
-                if (activePointer < 0) {
-                    if (roll < 120) {
-                        activePointer = 1;
-                        px = r.nextFloat() * width;
-                        py = r.nextFloat() * 720;
-                        try { g.pointerDown(1, px, py); } catch (Throwable t) { fail("pointerDown threw", t.toString()); }
-                    }
-                } else {
-                    if (roll < 40) {
-                        try { g.pointerMove(1, px + (r.nextFloat() - 0.5f) * 120, py + (r.nextFloat() - 0.5f) * 120); }
+                for (int p = 0; p < 4; p++) {
+                    float nx = r.nextFloat() * width;
+                    float ny = r.nextFloat() * 720;
+                    if (!held[p] && r.nextInt(100) < 12) {
+                        px[p] = nx;
+                        py[p] = ny;
+                        try { g.pointerDown(pointerIds[p], nx, ny); }
+                        catch (Throwable t) { fail("pointerDown threw", t.toString()); }
+                        held[p] = true;
+                    } else if (held[p] && r.nextInt(100) < 6) {
+                        try { g.pointerUp(pointerIds[p], nx, ny); }
+                        catch (Throwable t) { fail("pointerUp threw", t.toString()); }
+                        held[p] = false;
+                    } else if (held[p]) {
+                        try { g.pointerMove(pointerIds[p], nx, ny); }
                         catch (Throwable t) { fail("pointerMove threw", t.toString()); }
-                    } else if (roll < 90) {
-                        try { g.pointerUp(1, px, py); } catch (Throwable t) { fail("pointerUp threw", t.toString()); }
-                        activePointer = -1;
                     }
                 }
                 if (roll == 500) {
                     try { g.backPressed(); } catch (Throwable t) { fail("backPressed threw", t.toString()); }
                 }
+                if (roll == 501) {
+                    try { g.pointerCancel(); held = new boolean[4]; }
+                    catch (Throwable t) { fail("pointerCancel threw", t.toString()); }
+                }
                 if (roll == 700) {
                     try { g.suspend(); } catch (Throwable t) { fail("suspend threw", t.toString()); }
                 }
-                if (roll == 800 && frame % 600 == 0) {
-                    g.resize(width, 720);
+                if (roll == 800 && frame % 300 == 0) {
+                    int[] widths = { 800, 1280, 1600, 2400 };
+                    g.resize(widths[r.nextInt(widths.length)], 720);
                 }
 
                 try { g.tick(1f / 60f); } catch (Throwable t) { fail("tick threw at frame " + frame, t.toString()); }
@@ -114,7 +123,8 @@ public final class Fuzz {
                 }
 
                 // ---- invariants ----
-                for (int i = 0; i < 2; i++) {
+                int active = (Integer) invoke(g, "debugActiveFighterCount", new Class<?>[] {});
+                for (int i = 0; i < active; i++) {
                     Fighter f = (Fighter) invoke(g, "debugFighter", new Class<?>[] { int.class }, i);
                     if (!finite(f.x) || !finite(f.y)) { fail("fighter NaN position", "seed " + seed + " f" + frame + " i" + i); return; }
                     if (!finite(f.vx) || !finite(f.vy)) { fail("fighter NaN velocity", "seed " + seed + " f" + frame + " i" + i); return; }

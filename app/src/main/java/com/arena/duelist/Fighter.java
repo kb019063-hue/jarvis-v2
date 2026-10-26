@@ -197,6 +197,14 @@ public final class Fighter {
     /** Breaker System: once-per-round Burst that escapes hitstun */
     public boolean burstReady = true;
     public float burstT;
+    /** Explicitly granted at match/round/wave start; never refreshed by a respawn. */
+    public void grantBurst() {
+        burstReady = true;
+        burstT = 0f;
+    }
+    /** Last opposing fighter to land damage; -1 means environmental/self-inflicted. */
+    public int lastHitBy = -1;
+    public float lastHitT;
     /** Breaker System: diminishing returns on rapid consecutive hits */
     public static final float COMBO_WINDOW = 0.9f;
     public int comboHitsTaken;
@@ -702,6 +710,11 @@ public final class Fighter {
             return;
         }
         dead = true;
+        // A fresh death has no rival attribution. Game.recordCombatHit() sets
+        // it again when this kill came from an opponent's damage, which happens
+        // after Fighter.damage() returns.
+        lastHitBy = -1;
+        lastHitT = 0f;
         health = 0f;
         jumpQueued = false;
         jumpBufferT = 0f;
@@ -1003,6 +1016,12 @@ public final class Fighter {
         }
         if (burstT > 0f) {
             burstT = Math.max(0f, burstT - dt);
+        }
+        if (lastHitT > 0f) {
+            lastHitT = Math.max(0f, lastHitT - dt);
+            if (lastHitT == 0f) {
+                lastHitBy = -1;
+            }
         }
         if (passiveBlockCd > 0f) {
             passiveBlockCd = Math.max(0f, passiveBlockCd - dt);
@@ -2228,8 +2247,12 @@ public final class Fighter {
         swingBoost = 0f;
         prevBottom = y + FEET;
         prevTop = y - headExtent();
-        burstReady = true;
+        // burstReady is deliberately preserved: mid-round respawns must not
+        // refresh the once-per-round breaker. Game.grantRoundBursts() is the
+        // only place that arms it for a new round/wave/match.
         burstT = 0f;
+        lastHitBy = -1;
+        lastHitT = 0f;
         justGuardT = 0f;
         perfectGuardFlashT = 0f;
         prevShieldOn = false;

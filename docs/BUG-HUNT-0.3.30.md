@@ -1,3 +1,8 @@
+> **Historical note (v0.3.31):** This file describes an earlier release snapshot. Current
+> behaviour, counts and validation live in `README.md`, `docs/HEADLESS.md`,
+> `docs/BUG-HUNT-CURRENT.md`, `docs/DEVICE-VALIDATION.md` and
+> `docs/IMPLEMENTATION-0.3.31.md`. Do not use the numbers below as current totals.
+
 # Bug Hunt & Performance Audit — v0.3.30 (`versionCode 34`)
 
 **Date:** 2026-10-26  ·  **Auditor:** Arena Agent Mode  ·  **Commit:** `47168a1` (`arena/52e321e8-jarvis-v2`)

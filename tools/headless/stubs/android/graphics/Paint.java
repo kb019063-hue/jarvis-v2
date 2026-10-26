@@ -73,6 +73,20 @@ public class Paint {
         }
         return text.length() * textSize * (bold ? 0.62f : 0.56f);
     }
+
+    public float measureText(char[] text, int index, int count) {
+        if (text == null || count <= 0 || index < 0 || index + count > text.length) {
+            return 0f;
+        }
+        return count * textSize * (bold ? 0.62f : 0.56f);
+    }
+
+    public float measureText(CharSequence text, int start, int end) {
+        if (text == null || end <= start) {
+            return 0f;
+        }
+        return (end - start) * textSize * (bold ? 0.62f : 0.56f);
+    }
     public void setTextAlign(Align a) { align = a; }
     public Align getTextAlign() { return align; }
     public void setShader(Shader s) { shader = s; }

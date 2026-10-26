@@ -26,7 +26,10 @@ public final class Profile {
     public boolean instantKO = true;
     public boolean energyShield = true;
     public static final int CTRL_CONFIG_A = 0; // Config A: Attack & Special Skills on Joystick
-    public static final int CTRL_CONFIG_B = 1; // Config B: Attack & Special Skills on Buttons Only (default)
+    public static final int CTRL_CONFIG_B = 1; // Config B: Attack & Special Skills on Buttons Only (1P combat only)
+    /** Ordinal bounds for persisted enum-like preferences. */
+    public static final int DIFFICULTY_COUNT = 5;
+    public static final int HAIR_STYLE_COUNT = Fighter.HAIR_COUNT;
     public static final String DEV_UNLOCK_CODE = "7777";
 
     public boolean fixedStick = false;
@@ -84,10 +87,10 @@ public final class Profile {
         bestWave = sp.getInt("bestwave", 0);
         bossClears = sp.getInt("bossclears", 0);
         skinColor = sp.getInt("skin", 0xFF48E879);
-        hairStyle = sp.getInt("hair", 2);
+        hairStyle = Math.max(0, Math.min(HAIR_STYLE_COUNT - 1, sp.getInt("hair", 2)));
         backGear = Math.max(0, Math.min(7, sp.getInt("backgear", 0)));
         p2SkinColor = sp.getInt("p2skin", 0xFFFFE52E);
-        p2HairStyle = sp.getInt("p2hair", 1);
+        p2HairStyle = Math.max(0, Math.min(HAIR_STYLE_COUNT - 1, sp.getInt("p2hair", 1)));
         p2BackGear = Math.max(0, Math.min(7, sp.getInt("p2backgear", 0)));
         starter = sp.getInt("starter", 0);
         gravity = sp.getBoolean("gravity", true);
@@ -97,7 +100,7 @@ public final class Profile {
         controlConfig = Math.max(0, Math.min(1, sp.getInt("ctrl_cfg", CTRL_CONFIG_B)));
         sound = sp.getBoolean("sound", true);
         voice = sp.getBoolean("voice", true);
-        difficulty = sp.getInt("difficulty", 1);
+        difficulty = Math.max(0, Math.min(DIFFICULTY_COUNT - 1, sp.getInt("difficulty", 1)));
         xp = sp.getInt("xp", 0);
         totalShieldBreaks = sp.getInt("shieldbreaks", 0);
         maxComboEver = sp.getInt("maxcombo", 0);

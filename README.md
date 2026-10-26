@@ -29,31 +29,31 @@ More frames, including every arena and ragdoll states, are in [`docs/screenshots
 
 ## Controls
 
-`SETTINGS` lets you choose between two control configurations (**Configuration B** is active by default):
+`SETTINGS` lets you choose between two control configurations (**Configuration B** is active by default). **Configuration B is intentionally 1P-combat-only**: football and every same-device multiplayer mode silently use Config A joystick controls, even when Config B is the saved setting.
 
-- **`CONFIG B · BUTTONS` (Default — Attack & Special Skills on Buttons Only):**
+- **`CONFIG B · BUTTONS` (Default — 1P combat only, Attack & Special Skills on Buttons Only):**
   - Moving or releasing the **joystick NEVER attacks, whips a blade, or fires a Special Skill** — the joystick strictly handles **movement, jumping (push up), shielding/crouching (push down), and double-move evasion**.
   - **Attacking** is done **exclusively** with the zero-text **Attack button** (**Hand** icon for melee weapons · **Circular Crosshair Target** icon for guns/ranged & thrown weapons): tap/hold to fire stationary with smart enemy sightline lock, drag 360° on the button to sniper-aim, or hold while retreating on the stick to backpedal-kite.
   - **Special Skills** are unleashed **exclusively** with the zero-text **Special Skill button** (**Weapon-specific skill emblem** + 360° gold charge ring) via quick tap, stationary hold, or 360° drag-to-aim.
-- **`CONFIG A · JOYSTICK` (Selectable in `SETTINGS` — Attack & Special Skills on Joystick):**
+- **`CONFIG A · JOYSTICK` (Selectable in `SETTINGS` — all modes, and mandatory for local multiplayer):**
   - Classic one-stick mode (separate Attack/Skill buttons are hidden): holding a stick direction moves, aims, stick-whips, and basic-attacks automatically on cooldown, and releasing a held golden stick unleashes your weapon's Special Move.
 - **Developer Unlock Code (`SETTINGS` → `ENTER CODE` → `7777`):**
   - Opens an in-game numeric keypad modal in `SETTINGS`; entering **`7777`** permanently unlocks **all `50/50` weapons** across `ARSENAL` and `1P`/`2P` Loadout drawers without spending coins so every weapon can be tested immediately.
 
 | Input | Action |
 |---|---|
-| **Attack button** (`CONFIG B`) | Stand still & fire/slash, drag 360° to sniper-aim, or hold while kiting backward (**Hand** for melee · **Target crosshair** for ranged/thrown) |
-| **Special Skill button** (`CONFIG B`) | Tap, hold, or drag 360° to unleash your equipped weapon's Special Move |
-| Hold a stick direction | `CONFIG B`: Move only (never attacks) · `CONFIG A`: Move, aim & basic-attack automatically |
+| **Attack button** (`CONFIG B`, 1P combat only) | Stand still & fire/slash, drag 360° to sniper-aim, or hold while kiting backward (**Hand** for melee · **Target crosshair** for ranged/thrown) |
+| **Special Skill button** (`CONFIG B`, 1P combat only) | Tap, hold, or drag 360° to unleash your equipped weapon's Special Move |
+| Hold a stick direction | `CONFIG B` (1P): Move only (never attacks) · `CONFIG A` (all modes): Move, aim & basic-attack automatically |
 | Push up | Tap for a short hop or hold briefly for a full jump; diagonal-up also works. Return toward neutral before jumping again |
 | Hold down | Energy shield, or crouch when the energy-shield rule is off |
 | Nudge left/right twice quickly, re-centering between moves (keep thumb down in `CONFIG A`) | **Evade / Dodge** — Ground Phantom Roll, Guard-Cancel Vault Roll, or Aerial Phantom Air-Dash (`PERFECT DODGE!` through attacks grants `+25%` Counter-Strike Surge & skill cooldown refund) |
 | Release a held direction while the outer ring is gold (`CONFIG A`) | Use the equipped weapon's Special Move in that direction (`CONFIG A` only) |
 | Pause icon | Pause, resume, restart, change arena or quit |
 
-- **1P:** touch anywhere on the left half for the floating movement stick; dedicated Attack (**Hand** / **Target**) and **Weapon Skill** buttons sit in the lower-right arcade cluster with live magazine/reload and skill-charge rings.
-- **Local 2P:** player 1 uses the lower-left stick + compact side action buttons and player 2 uses the mirrored lower-right stick + side action buttons, with independent multi-touch pointer IDs.
-- **Party Arena (1–4P Local / CPU):** supports `4P FFA`, `2V2 TEAM`, and `3P FFA` with 1 to 4 simultaneous corner joysticks (bottom-left `P1`, bottom-right `P2`, top-left `P3`, top-right `P4`) and CPU bots filling any remaining slots.
+- **1P combat:** touch anywhere on the left half for the floating movement stick; with Config B the dedicated Attack (**Hand** / **Target**) and **Weapon Skill** buttons sit in the lower-right arcade cluster with live magazine/reload and skill-charge rings. With Config A those buttons are hidden and the stick is the only control.
+- **Local 2P, Football and 2P objective modes:** Config A is always used. Both players get one joystick each with independent multi-touch pointer IDs; dedicated Attack/Skill buttons are hidden.
+- **Party Arena (1–4 humans / CPU):** supports `4P FFA`, `2V2 TEAM`, and `3P FFA` with 1 to 4 simultaneous corner joysticks (bottom-left `P1`, bottom-right `P2`, top-left `P3`, top-right `P4`) and CPU bots filling any remaining slots. With 2–4 humans, Config B is intentionally disabled and every stick uses Config A.
 - The outer ring refills after a skill. A release with insufficient stick deflection does not spend the skill.
 
 ## What's in it
@@ -437,7 +437,7 @@ See [the playability notes](docs/IMPLEMENTATION-0.3.1.md). This remains a test b
 
 ## Validation
 
-The repository currently contains **146 authored Robolectric test methods across three suites**, plus a separate headless verification battery. Coverage spans combat, all weapon skills, CPU navigation, every arena, match/football timing and scoring, persistence, menus, multi-touch, rendering, and gameplay timing. New audit regressions cover Daily Bounty lobby restoration/restarts, maximum custom-map round-trips and invalid geometry, successful double-flick/held-nudge evades and cancellation, Tesla Arc shield-break bookkeeping, active/idle display policy, SoundPool load completion, TTS language fallback, and jump height/buffering/coyote time.
+The repository currently contains **146 authored Robolectric test methods across three suites**, plus a separate headless verification battery. Coverage spans combat, all weapon skills, CPU navigation, every arena, match/football timing and scoring, persistence, menus, multi-touch, rendering, and gameplay timing. New audit regressions cover Daily Bounty lobby restoration/restarts, maximum custom-map round-trips and invalid geometry, successful double-flick/held-nudge evades and cancellation, Tesla Arc shield-break bookkeeping, active/idle display policy, SoundPool load completion, TTS language fallback, jump height/buffering/coyote time, allocation-free HUD/title text, Config B's 1P-only scope, once-per-round Burst Escape, Crown Rush K.O. attribution, corrupt preference ordinals, four-pointer 4P multi-touch, and on-device frame telemetry. See [`docs/DEVICE-VALIDATION.md`](docs/DEVICE-VALIDATION.md) for the physical-device soak protocol.
 
 Android CI is configured to run `assembleDebug` and `testDebugUnitTest`, publish rendered screenshots, and upload an installable APK. A green build is not a substitute for physical-device gameplay testing; touch feel, OEM audio/TTS, sustained performance and full original-game parity remain separate validation tasks.
 
@@ -450,7 +450,7 @@ There are two build paths, and the fast one does not need Android at all.
 ```bash
 tools/headless/bootstrap.sh   # once per fresh checkout: fetches a JRE, javac and android.jar
 tools/headless/build.sh       # compile stubs, API check, game, probes and test sources
-tools/headless/battery        # 28 deterministic probes against the real engine
+tools/headless/battery        # 36 deterministic probes against the real engine
 ```
 
 The current run compiles the game with a 32-file `android.*` stub layer,
@@ -475,14 +475,16 @@ gradle assembleDebug
 gradle testDebugUnitTest
 ```
 
-No Gradle wrapper is committed. CI installs Gradle 8.7 and the SDK, then publishes `stick-duelist-<run>.apk`. The application metadata is currently `versionCode 34`, `versionName 0.3.30`.
+No Gradle wrapper is committed. CI installs Gradle 8.7 and the SDK, then publishes `stick-duelist-<run>.apk`. The application metadata is currently `versionCode 35`, `versionName 0.3.31`.
 
 ## Structure
 
 ```text
 app/src/main/java/com/arena/duelist/
   MainActivity.java   activity, immersive fullscreen, TTS announcer, haptics
-  GameView.java       SurfaceView, fixed-step loop, multi-touch routing
+  GameView.java       SurfaceView, fixed-step loop, multi-touch routing, on-device frame telemetry hook
+  FrameHealth.java    allocation-free frame-time ring buffer; p50/p95/p99, dropped frames, GC/battery/thermal log
+  TextBuf.java        reusable CharSequence labels for allocation-free HUD/menu text
   Game.java           screens, match flow, dual-path double-move Evasion & Perfect Dodge, Daily Bounty, Arms Race / Bomb Tag / Crown Rush / KOOUT / Party, Special Skill engine, Weapon Mastery, stage saws/lasers & 3-slot map editor
   Fighter.java        movement, 3 evasion techniques & ghost afterimages, Golden Fists & Mastery glints, skill dash cliff-brake & armor, thermal burn & frost, wind tunnels, smooth jump/mantle, attacks, shield
   Ragdoll.java        11-joint Verlet body, constraints and one-way safe collision
@@ -496,7 +498,7 @@ app/src/main/java/com/arena/duelist/
   SoundFx.java        on-device synthesized sound effects
   Profile.java        coins, XP/levels, 50-weapon Mastery XP, 12 achievements, Daily Bounty & daily streak, back gear, 3-slot custom maps & records
 app/src/test/java/com/arena/duelist/    Robolectric suites (run in CI)
-tools/verify/                          34 headless probe sources (27 in the battery)
+tools/verify/                          43 headless probe sources (36 in the battery)
 tools/headless/                        bootstrap, build, stubs, JUnit fakes, battery
 ```
 
@@ -511,7 +513,7 @@ tools/headless/                        bootstrap, build, stubs, JUnit fakes, bat
 - [x] In-game Custom Map Editor (3 independent custom slots, 12 brushes including patrolling plasma sawblades, cycling plasma laser gates, skill pylons, shock bumpers, mirrored warp portals & 6 themes)
 - [x] Player Progression, Rank XP, Per-Weapon Mastery Ranks (`Bronze`/`Silver`/`Gold`), Daily Bounty Bout, 12 Achievements, Daily Login Rewards & 3-Tier Wardrobe (Skins, Headgear, Wings & Back Gear)
 - [ ] Wi-Fi/LAN multiplayer
-- [ ] Physical-device gameplay/performance validation
+- [ ] Physical-device gameplay/performance validation (instrumentation and soak protocol are ready in `docs/DEVICE-VALIDATION.md`)
 - [ ] Production signing, store assets and release hardening
 
 ---

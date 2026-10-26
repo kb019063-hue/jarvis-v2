@@ -11,13 +11,14 @@ mistakes; ignoring it means re-paying for them.
 
 An Android game written from scratch in plain Java + Canvas (no engine, no game
 framework), with the original as the fidelity target: selectable Control
-Configurations (`CONFIG B` default: Attack & Special Skills exclusively on
+Configurations (`CONFIG B` default: 1P-combat-only Attack & Special Skills on
 zero-text Hand/Target + bespoke Weapon Emblem buttons while the joystick strictly
-moves/jumps/shields/evades; `CONFIG A` in Settings: classic one-stick attack &
-release-skill), ragdoll knockouts, coins and weapon unlocks (plus a developer
+moves/jumps/shields/evades; football and every local multiplayer mode always use
+`CONFIG A` classic one-stick attack & release-skill), ragdoll knockouts, coins and
+weapon unlocks (plus a developer
 4-digit unlock code `7777` in `SETTINGS` -> `ENTER CODE` to unlock all 50
 weapons for testing), the arena and mode structure, the menu. Current release is
-**0.3.30**, `versionCode 34` (bump `versionCode` and `versionName` on every round of changes).
+**0.3.31**, `versionCode 35` (bump `versionCode` and `versionName` on every round of changes).
 14 source files in `app/src/main/java/com/arena/duelist`.
 
 Shipped so far: 50 weapons (crowned by Tesla Cannon & Vortex Blade, `Balance`

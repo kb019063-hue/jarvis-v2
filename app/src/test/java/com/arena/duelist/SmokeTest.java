@@ -3262,12 +3262,13 @@ public class SmokeTest {
         assertEquals("Heavy unshielded hit must knock the Golden Crown off carrier",
                 -1, game.debugCrownCarrier());
 
-        // 3. Non-round-ending K.O. in Crown Rush grants +2.5s bonus to survivor & respawns fallen rival
+        // 3. An attributed non-round-ending K.O. grants +2.5s to the rival & respawns the fallen fighter.
         float preHold = game.debugCrownHold(0);
         p2.kill(0);
+        game.debugSetLastHitBy(1, 0, 2f); // P1 caused the K.O.; self-inflicted deaths pay nothing.
         step(2);
         assertEquals("Crown Rush K.O. does not end round immediately", 1, game.debugPhase());
-        assertTrue("K.O. awards +2.5s bonus Crown Time to rival",
+        assertTrue("Attributed K.O. awards +2.5s bonus Crown Time to rival",
                 game.debugCrownHold(0) >= preHold + 2.4f);
         step(90); // > 1.35s respawn timer
         assertTrue("KO'd fighter respawns mid-round in Crown Rush", !p2.dead && p2.health > 50f);
@@ -4676,27 +4677,20 @@ public class SmokeTest {
         }
         assertEquals("Zero text labels drawn across all 50 Attack & Special Skill icons", 0, textCalls[0]);
 
-        // 6. 2P Local Widescreen Mode: independent P1 & P2 Attack + Skill clusters!
-        game.debugStartMatch(1, 0);
+        // 6. Config B is 1P-combat-only: local multiplayer always uses joystick controls.
+        game.profile.controlConfig = Profile.CTRL_CONFIG_B;
+        game.debugStartMatch(1, 0); // M_LOCAL
         game.debugStartFight();
-        assertTrue("2P Local enables both P1 and P2 action clusters on widescreen",
-                game.debugActionBtnsEnabled(0) && game.debugActionBtnsEnabled(1));
-        Fighter lp1 = game.debugFighter(0);
-        Fighter lp2 = game.debugFighter(1);
-        lp1.spawnT = lp2.spawnT = 0f;
-        lp1.giveWeapon(Weapons.LASER_GUN);
-        lp2.giveWeapon(Weapons.SNIPER);
-        lp1.abilityT = lp2.abilityT = 0f;
-        float p1SklX = game.debugSkillBtnX(0) * k, p1SklY = game.debugSkillBtnY(0) * k;
-        float p2SklX = game.debugSkillBtnX(1) * k, p2SklY = game.debugSkillBtnY(1) * k;
-        game.pointerDown(1, p1SklX, p1SklY);
-        game.pointerDown(2, p2SklX, p2SklY);
-        step(1);
-        game.pointerUp(1, p1SklX, p1SklY);
-        game.pointerUp(2, p2SklX, p2SklY);
-        step(1);
-        assertTrue("Both P1 and P2 fire independent Special Skill buttons simultaneously in 2P Local",
-                lp1.abilityT > 0.5f && lp2.abilityT > 0.5f);
+        assertFalse("2P Local hides the P1 action cluster", game.debugActionBtnsEnabled(0));
+        assertFalse("2P Local hides the P2 action cluster", game.debugActionBtnsEnabled(1));
+        assertFalse("Config B is inactive in 2P Local", game.debugConfigBActive());
+        assertEquals("2P Local does not mutate the saved Config B setting",
+                Profile.CTRL_CONFIG_B, game.profile.controlConfig);
+
+        game.debugStartMatch(0, 0); // back to 1P Quick Fight
+        assertTrue("1P combat re-enables Config B", game.debugConfigBActive());
+        assertTrue("1P combat re-enables the P1 action cluster", game.debugActionBtnsEnabled(0));
+        assertFalse("1P combat still hides the P2 action cluster", game.debugActionBtnsEnabled(1));
     }
 
     @Test

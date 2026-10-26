@@ -3,16 +3,24 @@ import com.arena.duelist.*;
 import java.lang.reflect.*;
 
 /**
- * Diagnostic: measures heap bytes allocated by repeated real draw calls.
+ * Allocation-budget gate for real draw calls.
  *
- * tools/verify/Draw only instruments Path/RectF/Paint/LinearGradient. This
- * probe uses the JDK's per-thread allocation counter to expose the strings and
- * StringBuilders built every frame by HUD/menu text. It is intentionally not a
- * pass/fail gate: JIT and host JVM differences affect the exact byte count.
+ * Draw only instruments Path/RectF/Paint/LinearGradient. This probe uses the
+ * JDK's per-thread allocation counter to catch the String/StringBuilder churn
+ * that those counters cannot see. The budgets are deliberately generous for
+ * JIT/JDK variance but far below the ~0.6-1.5 KB/frame the old HUD produced.
  */
 public final class AllocAudit {
+    static int checks, fails;
     static Object bean;
     static Method allocated;
+
+    static void check(String name, boolean ok, String detail) {
+        checks++;
+        if (!ok) fails++;
+        System.out.println((ok ? "PASS " : "FAIL ") + name
+                + (detail.isEmpty() ? "" : "  [" + detail + "]"));
+    }
 
     static long now() {
         try {
@@ -44,7 +52,7 @@ public final class AllocAudit {
         }
     }
 
-    static void measure(String label, Game g, android.graphics.Canvas c, int frames) {
+    static double measure(String label, Game g, android.graphics.Canvas c, int frames) {
         for (int i = 0; i < 500; i++) g.draw(c);   // warm up JIT
         long empty0 = now();
         for (int i = 0; i < frames; i++) { }
@@ -52,8 +60,14 @@ public final class AllocAudit {
         long start = now();
         for (int i = 0; i < frames; i++) g.draw(c);
         long used = now() - start - empty;
-        System.out.printf("%-20s %8.1f bytes/frame  (%d frames)%n",
-                label, (double) used / frames, frames);
+        double perFrame = (double) used / frames;
+        System.out.printf("%-20s %8.1f bytes/frame  (%d frames)%n", label, perFrame, frames);
+        return perFrame;
+    }
+
+    static void budget(String label, double perFrame, double maxBytes) {
+        check(label + " stays inside the allocation budget", perFrame <= maxBytes,
+                String.format("%.1f <= %.1f bytes/frame", perFrame, maxBytes));
     }
 
     public static void main(String[] args) throws Exception {
@@ -63,13 +77,19 @@ public final class AllocAudit {
         allocated = mx.getMethod("getCurrentThreadAllocatedBytes");
         Game g = newGame();
         android.graphics.Canvas c = new android.graphics.Canvas();
-        measure("title", g, c, 5000);
+        double title = measure("title", g, c, 5000);
         call(g, "debugStartMatch", new Class<?>[] { int.class, int.class }, 0, 0);
         call(g, "debugStartFight", new Class<?>[] {});
-        measure("duel HUD", g, c, 5000);
+        double duel = measure("duel HUD", g, c, 5000);
         call(g, "debugConfigureParty", new Class<?>[] { int.class, int.class }, 0, 4);
         call(g, "debugStartMatch", new Class<?>[] { int.class, int.class }, 6, 0);
         call(g, "debugStartFight", new Class<?>[] {});
-        measure("4P party HUD", g, c, 5000);
+        double party = measure("4P party HUD", g, c, 5000);
+
+        budget("title", title, 32.0);
+        budget("duel HUD", duel, 64.0);
+        budget("4P party HUD", party, 128.0);
+        System.out.println("checks=" + checks + " failures=" + fails);
+        if (fails > 0) System.exit(1);
     }
 }

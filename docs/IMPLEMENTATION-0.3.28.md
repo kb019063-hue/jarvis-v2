@@ -1,3 +1,8 @@
+> **Historical note (v0.3.31):** This file describes an earlier release snapshot. Current
+> behaviour, counts and validation live in `README.md`, `docs/HEADLESS.md`,
+> `docs/BUG-HUNT-CURRENT.md`, `docs/DEVICE-VALIDATION.md` and
+> `docs/IMPLEMENTATION-0.3.31.md`. Do not use the numbers below as current totals.
+
 # Implementation Notes — `v0.3.28` (`versionCode 32`)
 
 ## Summary: Strict Button-Only Default (`CONFIG B`) + Persistent `SETTINGS` Switcher (`CONFIG A` vs `CONFIG B`)

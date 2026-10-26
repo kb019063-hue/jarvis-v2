@@ -1,0 +1,187 @@
+package com.arena.duelist;
+
+import android.content.Context;
+import android.os.Build;
+import android.util.Log;
+
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.util.Arrays;
+
+/**
+ * On-device frame telemetry.
+ *
+ * The headless harness can prove logic and Canvas call sequences, but it cannot
+ * measure ART/GC, GPU raster cost, battery or thermal state. GameView feeds one
+ * sample per rendered frame into this ring buffer; every five seconds the loop
+ * logs p50/p95/p99 frame time, dropped-frame count, GC deltas and the platform
+ * battery/thermal snapshot. No object is allocated on the per-frame path.
+ *
+ * This is deliberately platform-API-light: battery, thermal and GC values are
+ * read reflectively so the class also compiles against the headless stubs.
+ */
+public final class FrameHealth {
+
+    private static final String TAG = "StickDuelist/FrameHealth";
+    private static final int SAMPLE_CAP = 4096;
+    private static final long REPORT_INTERVAL_NS = 5_000_000_000L;
+
+    private final long[] samples = new long[SAMPLE_CAP];
+    private final long[] scratch = new long[SAMPLE_CAP];
+    private int count;
+    private int next;
+    private long droppedFrames;
+    private long lastReportNs;
+    private long lastGcCount = -1L;
+    private long lastGcTime = -1L;
+
+    public FrameHealth() {
+        lastReportNs = System.nanoTime();
+    }
+
+    /** Called once per rendered frame. Must stay allocation-free. */
+    public void onFrame(long spentNs, long targetNs) {
+        if (spentNs < 0L) {
+            spentNs = 0L;
+        }
+        samples[next] = spentNs;
+        next = (next + 1) % SAMPLE_CAP;
+        if (count < SAMPLE_CAP) {
+            count++;
+        }
+        if (spentNs > targetNs) {
+            droppedFrames++;
+        }
+    }
+
+    /** Cheap on the hot path: only builds a report when the window elapsed. */
+    public void maybeReport(Context ctx) {
+        long now = System.nanoTime();
+        if (now - lastReportNs < REPORT_INTERVAL_NS || count == 0) {
+            return;
+        }
+        lastReportNs = now;
+        Log.i(TAG, snapshot(ctx));
+        count = 0;
+        next = 0;
+        droppedFrames = 0L;
+    }
+
+    /** Test/debug hook: returns the current window summary without clearing it. */
+    public String snapshot(Context ctx) {
+        if (count == 0) {
+            return "frames=0";
+        }
+        System.arraycopy(samples, 0, scratch, 0, count);
+        Arrays.sort(scratch, 0, count);
+        long p50 = percentile(0.50);
+        long p95 = percentile(0.95);
+        long p99 = percentile(0.99);
+
+        long gcCount = readGcStat("art.gc.gc-count");
+        long gcTime = readGcStat("art.gc.gc-time");
+        long dGc = gcCount >= 0L && lastGcCount >= 0L ? gcCount - lastGcCount : -1L;
+        long dGcTime = gcTime >= 0L && lastGcTime >= 0L ? gcTime - lastGcTime : -1L;
+        if (gcCount >= 0L) {
+            lastGcCount = gcCount;
+        }
+        if (gcTime >= 0L) {
+            lastGcTime = gcTime;
+        }
+
+        StringBuilder b = new StringBuilder(256);
+        b.append("frames=").append(count)
+                .append(" p50=").append(p50 / 1_000_000.0).append("ms")
+                .append(" p95=").append(p95 / 1_000_000.0).append("ms")
+                .append(" p99=").append(p99 / 1_000_000.0).append("ms")
+                .append(" dropped=").append(droppedFrames)
+                .append(" gcCountDelta=").append(dGc)
+                .append(" gcTimeDelta=").append(dGcTime)
+                .append(" battery=").append(readBatteryPercent(ctx))
+                .append("% thermal=").append(readThermalStatus(ctx))
+                .append(" api=").append(Build.VERSION.SDK_INT);
+        return b.toString();
+    }
+
+    public int sampleCount() {
+        return count;
+    }
+
+    public long droppedFrames() {
+        return droppedFrames;
+    }
+
+    public long p50() { return percentileValue(0.50); }
+    public long p95() { return percentileValue(0.95); }
+    public long p99() { return percentileValue(0.99); }
+
+    private long percentileValue(double q) {
+        if (count == 0) {
+            return -1L;
+        }
+        System.arraycopy(samples, 0, scratch, 0, count);
+        Arrays.sort(scratch, 0, count);
+        return percentile(q);
+    }
+
+    private long percentile(double q) {
+        int idx = (int) Math.floor(q * count);
+        if (idx >= count) {
+            idx = count - 1;
+        }
+        return scratch[idx];
+    }
+
+    private static long readGcStat(String key) {
+        try {
+            Class<?> dbg = Class.forName("android.os.Debug");
+            Method m = dbg.getMethod("getRuntimeStat", String.class);
+            Object v = m.invoke(null, key);
+            if (v instanceof Number) {
+                return ((Number) v).longValue();
+            }
+            if (v != null) {
+                return Long.parseLong(v.toString());
+            }
+        } catch (Throwable ignored) {
+            // Not available on this runtime; report -1 rather than crashing.
+        }
+        return -1L;
+    }
+
+    private static int readBatteryPercent(Context ctx) {
+        if (ctx == null) {
+            return -1;
+        }
+        try {
+            Object manager = ctx.getSystemService("batterymanager");
+            if (manager == null) {
+                return -1;
+            }
+            Class<?> cls = Class.forName("android.os.BatteryManager");
+            Field prop = cls.getField("BATTERY_PROPERTY_CAPACITY");
+            Method get = cls.getMethod("getIntProperty", int.class);
+            Object v = get.invoke(manager, prop.getInt(null));
+            return v instanceof Number ? ((Number) v).intValue() : -1;
+        } catch (Throwable ignored) {
+            return -1;
+        }
+    }
+
+    private static int readThermalStatus(Context ctx) {
+        if (ctx == null || Build.VERSION.SDK_INT < 29) {
+            return -2;
+        }
+        try {
+            Object manager = ctx.getSystemService("power");
+            if (manager == null) {
+                return -1;
+            }
+            Method get = manager.getClass().getMethod("getCurrentThermalStatus");
+            Object v = get.invoke(manager);
+            return v instanceof Number ? ((Number) v).intValue() : -1;
+        } catch (Throwable ignored) {
+            return -1;
+        }
+    }
+}

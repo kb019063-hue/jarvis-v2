@@ -12,14 +12,14 @@ From the repository root:
 tools/headless/bootstrap.sh   # once in a fresh environment
 tools/headless/build.sh       # compile stubs, API check, game, probes and test sources
 tools/headless/probe BugRegressions
-tools/headless/battery        # all 28 deterministic probes
+tools/headless/battery        # all 36 deterministic probes
 ```
 
 The toolchain is stored under `$HOME/.toolchain` by default; set `DUELIST_TOOLCHAIN` to use another location. The build checks the application sources against the real API 29 `android.jar`, then compiles/runs headless probes against hand-written Android stubs. Robolectric test sources are typechecked but cannot run in this headless toolchain. Use the Android Gradle/CI path for `assembleDebug` and `testDebugUnitTest`.
 
 ## Selected probes
 
-There are **35 Java probe sources** in this directory. The battery invokes 28 of them; individual probes can also be run through `tools/headless/probe <ClassName> [args...]`.
+There are **43 Java probe sources** in this directory. The battery invokes 36 of them; individual probes can also be run through `tools/headless/probe <ClassName> [args...]`.
 
 | Probe | Coverage |
 |---|---|
@@ -27,13 +27,18 @@ There are **35 Java probe sources** in this directory. The battery invokes 28 of
 | `JUnitSuite.java` | Headless execution of 146 JUnit-style assertions mirrored from the app test suite |
 | `Harness.java` | Broad deterministic gameplay checks (41 checks) |
 | `Sweep.java` / `Stall.java` / `Soak.java` | Seeded full-match sweeps and long-run termination/stall checks |
-| `Fuzz.java` | 57,600 frames of randomized input/state validation |
+| `Fuzz.java` | 57,600 frames of randomized four-pointer input/state validation, including pointer cancels and resizes |
 | `InputAudit.java` | Stick cancellation, pause/resume, countdown, local two-thumb control, purchase and resize behavior |
 | `JumpFeel.java` | Human stick threshold, diagonal takeoff, short/full hops, landing buffer, coyote grace, pads and takeoff feedback |
 | `MapAudit.java` | Built-in arena geometry, platform reachability and camera/HUD framing |
 | `Timing.java` / `Clock.java` / `ClockTests.java` | Frame-rate independence, game clocks and match termination |
 | `ModeAudit.java` | Scoring, draws, Survival, boss progression, Football and rewards across modes |
-| `Draw.java` | Game-side draw allocations and menu hitbox checks |
+| `Draw.java` | Game-side graphics-object draw allocations and menu hitbox checks |
+| `AllocAudit.java` | Per-thread allocation-budget gate for title/duel/4P HUD text |
+| `ControlConfigAudit.java` | Config B 1P-only scope and Config A fallback in football/local/party modes |
+| `BurstRegressions.java` | Once-per-round Burst Escape across respawns and round boundaries |
+| `FrameHealthAudit.java` | On-device frame telemetry percentiles and report fields |
+| `MultiTouchAudit.java` | Four-pointer 4P Party soak with random cancels/resizes |
 | `SoundFx` / `TextToSpeech` stubs | Deterministic callbacks for asynchronous SFX loads and TTS readiness tests |
 
 The complete inventory is in `tools/verify/`; see `tools/headless/battery` for the exact battery order and invocation list.

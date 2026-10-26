@@ -22,6 +22,7 @@ public final class GameView extends SurfaceView implements SurfaceHolder.Callbac
 
     private GameThread thread;
     private final Game game;
+    private final FrameHealth frameHealth;
     private volatile boolean running;
     private boolean foreground;
 
@@ -29,6 +30,7 @@ public final class GameView extends SurfaceView implements SurfaceHolder.Callbac
         super(context);
         setFocusable(true);
         getHolder().addCallback(this);
+        frameHealth = new FrameHealth();
         game = new Game(context, new Game.Host() {
             @Override
             public void announce(String text) {
@@ -203,7 +205,10 @@ public final class GameView extends SurfaceView implements SurfaceHolder.Callbac
                 }
 
                 long spentNs = System.nanoTime() - now;
-                long sleepNs = targetFrameIntervalNs(game.wantsHighFrameRate()) - spentNs;
+                long targetNs = targetFrameIntervalNs(game.wantsHighFrameRate());
+                frameHealth.onFrame(spentNs, targetNs);
+                frameHealth.maybeReport(getContext());
+                long sleepNs = targetNs - spentNs;
                 if (sleepNs > 0L) {
                     try {
                         Thread.sleep(sleepNs / 1_000_000L, (int) (sleepNs % 1_000_000L));

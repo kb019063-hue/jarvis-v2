@@ -72,29 +72,56 @@ public final class GameplayRegressions {
         return g;
     }
 
-    static void crownCarrierDeathForfeitsTime() {
-        Game g = boot(8);
-        Fighter p = f(g, 0);
-        float[] hold = (float[]) field(g, "crownHold");
+    static void setCarrier(Game g, int idx) {
         try {
             Field carrier = Game.class.getDeclaredField("crownCarrier");
             carrier.setAccessible(true);
-            hold[0] = 11.9f;
-            hold[1] = 0f;
-            carrier.setInt(g, 0);
-            p.kill(0);
-            for (int i = 0; i < 3; i++) g.tick(1f / 60f);
+            carrier.setInt(g, idx);
         } catch (Exception e) {
             throw new RuntimeException(e);
         }
+    }
+
+    static void crownCarrierDeathForfeitsTime() {
+        Game g = boot(8);
+        Fighter p = f(g, 0), rival = f(g, 1);
+        float[] hold = (float[]) field(g, "crownHold");
+        hold[0] = 11.9f;
+        hold[1] = 0f;
+        setCarrier(g, 0);
+        // Real combat sequence: Fighter.damage() -> kill() clears attribution,
+        // then Game.recordCombatHit() re-arms it for the rival.
+        p.health = p.maxHealth = 100f;
+        p.damage(999f, 0f, 0f, true);
+        recordHit(g, rival, p, 999f);
+        for (int i = 0; i < 3; i++) g.tick(1f / 60f);
         float after = (Float) invoke(g, "debugCrownHold", new Class<?>[] { int.class }, 0);
-        float rival = (Float) invoke(g, "debugCrownHold", new Class<?>[] { int.class }, 1);
+        float rivalHold = (Float) invoke(g, "debugCrownHold", new Class<?>[] { int.class }, 1);
         check("crown carrier K.O. forfeits banked time", after < 0.1f,
                 "before=11.9s after=" + after + "s");
-        check("crown K.O. still pays the documented rival bonus", rival >= 2.4f,
-                "rival=" + rival + "s");
+        check("combat K.O. is attributed to the rival",
+                (Integer) invoke(g, "debugLastHitBy", new Class<?>[] { int.class }, 0) == 1,
+                "lastHitBy=" + invoke(g, "debugLastHitBy", new Class<?>[] { int.class }, 0));
+        check("attributed crown K.O. still pays the documented rival bonus", rivalHold >= 2.4f,
+                "rival=" + rivalHold + "s");
         check("dead carrier drops the crown", i(g, "debugCrownCarrier") == -1,
                 "carrier=" + i(g, "debugCrownCarrier"));
+
+        // A self-inflicted/environmental death must not farm the +2.5s bonus.
+        Game self = boot(8);
+        Fighter sp = f(self, 0);
+        float[] selfHold = (float[]) field(self, "crownHold");
+        selfHold[0] = 11.9f;
+        selfHold[1] = 0f;
+        setCarrier(self, 0);
+        sp.kill(0);
+        for (int i = 0; i < 3; i++) self.tick(1f / 60f);
+        float selfRival = (Float) invoke(self, "debugCrownHold", new Class<?>[] { int.class }, 1);
+        check("self-inflicted crown death pays no rival bonus", selfRival < 0.1f,
+                "rival=" + selfRival + "s");
+        check("self-inflicted crown death has no K.O. attribution",
+                (Integer) invoke(self, "debugLastHitBy", new Class<?>[] { int.class }, 0) == -1,
+                "lastHitBy=" + invoke(self, "debugLastHitBy", new Class<?>[] { int.class }, 0));
     }
 
     static void recordHit(Game g, Fighter attacker, Fighter target, float dealt) {
