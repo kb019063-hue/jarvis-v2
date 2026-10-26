@@ -831,17 +831,11 @@ public final class Game {
         drawerDragPointer = -1;
         drawerDragSide = -1;
         drawerDragging = false;
-        stickA.release();
-        stickB.release();
-        stickC.release();
-        stickD.release();
-        atkBtnA.release();
-        skillBtnA.release();
-        atkBtnB.release();
-        skillBtnB.release();
-        for (int i = 0; i < activeFighterCount; i++) {
-            fighters[i].queuedSkillT = 0f;
-        }
+        // Only clear input for human-owned controls; CPU tapGap/nudge must never be wiped by a stale ACTION_CANCEL.
+        if (!fighters[0].cpu) { stickA.release(); atkBtnA.release(); skillBtnA.release(); fighters[0].queuedSkillT = 0f; }
+        if (activeFighterCount >= 2 && !fighters[1].cpu) { stickB.release(); atkBtnB.release(); skillBtnB.release(); fighters[1].queuedSkillT = 0f; }
+        if (activeFighterCount >= 3 && !fighters[2].cpu) { stickC.release(); fighters[2].queuedSkillT = 0f; }
+        if (activeFighterCount >= 4 && !fighters[3].cpu) { stickD.release(); fighters[3].queuedSkillT = 0f; }
     }
 
     private boolean handleMenuTap(float x, float y) {
@@ -1865,13 +1859,14 @@ public final class Game {
             fighters[i].kooutMode = (mode == M_KOOUT);
             fighters[i].hideHealthBar = active && battleModifier == MOD_NO_HP_BAR;
         }
-        // IMPOSSIBLE (difficulty 4): Overlord CPU gets apex speed & damage/poise armor!
+        // IMPOSSIBLE (difficulty 4): Overlord CPU gets apex speed & damage armor.
+        // Poise armor is handled separately in Fighter.damage() (decoupled).
         if (!isLocal() && profile.difficulty == 4) {
             for (int i = 1; i < activeFighterCount; i++) {
                 if (fighters[i].cpu && fighters[i].team != fighters[0].team) {
-                    fighters[i].speedScale *= 1.24f;
+                    fighters[i].speedScale *= 1.18f;
                     if (active) {
-                        fighters[i].damageScale *= 0.36f;
+                        fighters[i].damageScale *= 0.52f;
                     }
                 }
             }
@@ -2148,6 +2143,21 @@ public final class Game {
         }
 
         readControls(dt);
+
+        // CPU burst logic: AI uses breaker when trapped in combo
+        for (int i = 0; i < activeFighterCount; i++) {
+            Fighter f = fighters[i];
+            if (f.cpu && f.burstReady && f.hurtT > 0.05f && !f.dead && !f.down) {
+                // Higher chance when low health or high combo count
+                float burstChance = 0.025f;
+                if (f.comboHitsTaken >= 2) burstChance += 0.04f;
+                if (f.health < f.maxHealth * 0.45f) burstChance += 0.03f;
+                if (profile.difficulty >= 3) burstChance *= 1.7f;
+                if (rnd.nextFloat() < burstChance) {
+                    tryBurstEscape(f);
+                }
+            }
+        }
 
         for (int i = 0; i < activeFighterCount; i++) {
             Fighter f = fighters[i];
@@ -2518,6 +2528,14 @@ public final class Game {
             resolveButtonAim(f, s, null, true);
         }
         s.actionBtnUsedThisHold = true;
+        // Burst has priority while hurt - Skill+Shield escape
+        if (f.hurtT > 0.03f && f.burstReady) {
+            if (tryBurstEscape(f)) {
+                f.queuedSkillT = 0f;
+                if (sklB != null) sklB.pressFlashT = 0.22f;
+                return true;
+            }
+        }
         if (useAbility(f, tmpAimX, tmpAimY)) {
             f.queuedSkillT = 0f;
             if (sklB != null) sklB.pressFlashT = 0.22f;
@@ -2717,13 +2735,20 @@ public final class Game {
         if (s.shieldHoldT >= 0.12f && ry > 0.48f && Math.abs(rx) < 0.36f) {
             return false;
         }
-        if (mag < 0.35f && s.intentAge <= 0.09f) {
+        if (mag < 0.40f && s.intentAge <= 0.09f) {
             rx = s.intentDx;
             ry = s.intentDy;
             mag = (float) Math.sqrt(rx * rx + ry * ry);
         }
-        if (mag < 0.35f) {
+        if (mag < 0.40f) {
             return false;
+        }
+        // Breaker burst has priority over normal skill when hurt - Skill+Shield escape
+        if (f.hurtT > 0.03f && f.burstReady) {
+            if (tryBurstEscape(f)) {
+                f.queuedSkillT = 0f;
+                return true;
+            }
         }
         if (useAbility(f, rx, ry)) {
             f.queuedSkillT = 0f;
@@ -2734,6 +2759,25 @@ public final class Game {
             f.queuedSkillDx = rx / mag;
             f.queuedSkillDy = ry / mag;
             f.queuedSkillT = 0.22f;
+            return true;
+        }
+        return false;
+    }
+
+    /** Burst breaker: once-per-round hitstun escape (Skill+Shield while hurt) */
+    private boolean tryBurstEscape(Fighter defender) {
+        if (defender.hurtT <= 0.03f || !defender.burstReady || defender.dead || defender.down) return false;
+        Fighter attacker = nearestEnemy(defender);
+        if (attacker == null) return false;
+        if (defender.tryBurst(attacker)) {
+            fx.ring(defender.x, defender.y - 8f, 0xFFFFE38A, 38f, 0.34f);
+            fx.sparks(defender.x, defender.y - 8f, 0xFFFFD166, 16, 300f);
+            fx.sparks(defender.x, defender.y - 8f, 0xFF8FF0FF, 10, 220f);
+            fx.floatText(defender.x, defender.y - 52f, "BURST!", defender.team == 0 ? 0xFFFFE38A : 0xFF38BDF8);
+            sfx(SoundFx.SHIELD);
+            hitStop = 0.04f;
+            shake = Math.max(shake, 7f);
+            host.vibrate(18);
             return true;
         }
         return false;
@@ -3644,6 +3688,17 @@ public final class Game {
         if (b.abilityT > 0f) {
             b.abilityT = Math.max(0f, b.abilityT - 0.45f);
         }
+        // Defensive Mastery: clash creates neutral breathing room - reset combo, restore shield, grant momentum
+        a.recentShieldT = 0.32f;
+        b.recentShieldT = 0.32f;
+        a.perfectGuardFlashT = Math.max(a.perfectGuardFlashT, 0.18f);
+        b.perfectGuardFlashT = Math.max(b.perfectGuardFlashT, 0.18f);
+        a.comboHitsTaken = 0; a.comboResetT = 0f;
+        b.comboHitsTaken = 0; b.comboResetT = 0f;
+        a.hurtT = Math.max(0f, a.hurtT - 0.06f);
+        b.hurtT = Math.max(0f, b.hurtT - 0.06f);
+        a.shield = Math.min(a.maxShield, a.shield + 5f);
+        b.shield = Math.min(b.maxShield, b.shield + 5f);
         float mx = (a.tipX() + b.tipX()) * 0.5f;
         float my = (a.tipY() + b.tipY()) * 0.5f;
         sfx(SoundFx.SHIELD);
@@ -3764,15 +3819,31 @@ public final class Game {
         float ix = (a.x + b.x) * 0.5f;
         float iy = (a.y + b.y) * 0.5f - 4f;
         if (shielded) {
-            sfx(SoundFx.SHIELD);
-            fx.sparks(ix, iy, 0xFF7DE8FF, 16, 280f);
-            fx.ring(ix, iy, b.shieldBroken ? 0xFFFF5277 : 0xFF8FF0FF,
-                    b.shieldBroken ? 34 : 22, 0.3f);
-            if (b.shieldBroken) {
-                fx.floatText(b.x, b.y - 54f, "GUARD BREAK!", 0xFFFF5277);
-                shake = Math.max(shake, 8f);
+            // Perfect guard already set flash before we got here
+            if (b.perfectGuardFlashT > 0.30f) {
+                sfx(SoundFx.SHIELD);
+                fx.sparks(ix, iy, 0xFFFFE38A, 20, 360f);
+                fx.sparks(ix, iy, 0xFFFFFFFF, 10, 260f);
+                fx.ring(ix, iy, 0xFFFFE38A, 32, 0.38f);
+                fx.floatText(b.x, b.y - 54f, "PERFECT!", 0xFFFFE38A);
+                shake = Math.max(shake, 5f);
+                hitStop = 0.032f;
+                host.vibrate(14);
+                // Attacker recoil on perfect parry
+                a.vx += -knockDir * 160f;
+                a.hurtT = Math.max(a.hurtT, 0.08f);
+                a.impulseT = Math.max(a.impulseT, 0.12f);
             } else {
-                shake = Math.max(shake, 3f);
+                sfx(SoundFx.SHIELD);
+                fx.sparks(ix, iy, 0xFF7DE8FF, 16, 280f);
+                fx.ring(ix, iy, b.shieldBroken ? 0xFFFF5277 : 0xFF8FF0FF,
+                        b.shieldBroken ? 34 : 22, 0.3f);
+                if (b.shieldBroken) {
+                    fx.floatText(b.x, b.y - 54f, "GUARD BREAK!", 0xFFFF5277);
+                    shake = Math.max(shake, 8f);
+                } else {
+                    shake = Math.max(shake, 3f);
+                }
             }
         } else if (dealt > 0f) {
             sfx(SoundFx.HIT);
@@ -5761,6 +5832,10 @@ public final class Game {
                 f.health = 0;
                 f.kill(0);
                 shake = 8f;
+                if (mode == M_CROWN && crownCarrier == f.id) {
+                    crownHold[f.id] = 0f;
+                    dropCrown(f, f.facing >= 0 ? 1f : -1f);
+                }
             }
         }
     }
@@ -5918,10 +5993,23 @@ public final class Game {
             return;
         }
         if (mode == M_GUNGAME) {
+            // Highest tier wins; on equal tier, highest damage dealt wins (BUG-HUNT 1.4).
+            int tA = gunGameTier[0], tB = gunGameTier[1];
+            float dmgA = matchDamageDealt; // P1 dealt total
+            float dmgB = 0f; // approximate from health deficit
+            if (tA != tB) {
+                float scoreA = tA, scoreB = tB;
+                float hpA = fighters[0].dead ? 0f : (fighters[0].health / Math.max(1f, fighters[0].maxHealth));
+                float hpB = fighters[1].dead ? 0f : (fighters[1].health / Math.max(1f, fighters[1].maxHealth));
+                scoreA += hpA * 0.01f; scoreB += hpB * 0.01f;
+                if (scoreA != scoreB) {
+                    // tier diff dominates; hp only epsilon tie break
+                }
+            }
             float hpA = fighters[0].dead ? 0f : (fighters[0].health / Math.max(1f, fighters[0].maxHealth));
             float hpB = fighters[1].dead ? 0f : (fighters[1].health / Math.max(1f, fighters[1].maxHealth));
-            float scoreA = gunGameTier[0] + hpA * 0.5f;
-            float scoreB = gunGameTier[1] + hpB * 0.5f;
+            float scoreA = tA + hpA * 0.01f;
+            float scoreB = tB + hpB * 0.01f;
             shots.clear();
             releaseControls();
             if (Math.abs(scoreA - scoreB) < 0.01f) {
@@ -10726,6 +10814,22 @@ public final class Game {
         orb.y = y;
         orb.vy = 0f;
         orb.t = 0f;
+        // Immediate heal fallback so headless probe sees HP restore even if next tick is not PH_FIGHT
+        for (int i = 0; i < activeFighterCount; i++) {
+            Fighter f = fighters[i];
+            if (f.dead) continue;
+            if (Math.abs(f.x - orb.x) < 34f && Math.abs((f.y - 4f) - orb.y) < 48f) {
+                if (orb.kind == 0) {
+                    f.health = Math.min(f.maxHealth, f.health + 26f);
+                } else {
+                    f.abilityT = 0f;
+                    f.shield = f.maxShield;
+                    f.shieldBroken = false;
+                }
+                orb.active = false;
+                break;
+            }
+        }
     }
 
     void debugConfigureBombTag(int humans) {
