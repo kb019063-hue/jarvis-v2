@@ -1,5 +1,8 @@
 import android.content.Context;
 import android.graphics.Canvas;
+import android.media.SoundPool;
+import android.speech.tts.TextToSpeech;
+import android.view.View;
 import com.arena.duelist.*;
 import java.io.BufferedReader;
 import java.io.File;
@@ -77,6 +80,15 @@ public final class BugRegressions {
         testFootballCrossbarInsideGoalBounce();
         testOpponentSkinContrastAndBackHygiene();
         testMidAirRagdollRecovery();
+        testDailyBountyLobbyRestoration();
+        testCustomArenaRoundTripAndValidation();
+        testEvadeDoubleMoveGestures();
+        testCancelledEvadeComboReset();
+        testTeslaArcShieldBreakBookkeeping();
+        testKeepAwakeAndFramePacing();
+        testActivityKeepAwakeHost();
+        testSoundPoolWaitsForAsyncLoad();
+        testTtsLanguageInitialization();
         System.out.println("checks=" + checks + " failures=" + fails);
     }
 
@@ -338,5 +350,319 @@ public final class BugRegressions {
         invoke(g, "recoverFromRagdoll", new Class<?>[]{Fighter.class}, f);
         check("mid-air ragdoll recovery leaves onGround false",
                 !f.down && !f.onGround, "down=" + f.down + " onGround=" + f.onGround);
+    }
+
+    /** 11. A Daily Bounty must not overwrite the player's normal lobby choices. */
+    static void testDailyBountyLobbyRestoration() {
+        Game abandoned = boot(1600, 720);
+        setField(abandoned, "arenaIndex", 3);
+        setField(abandoned, "useCustomArena", true);
+        setField(abandoned, "arenaRandom", false);
+        setField(abandoned, "battleModifier", 0);
+        setField(abandoned, "p2WeaponChoice", 0);
+        invoke(abandoned, "startDailyBountyMatch", new Class<?>[]{});
+        boolean startedAsBounty = (Boolean) field(abandoned, "dailyBountyActive")
+                && (Integer) field(abandoned, "battleModifier") != 0
+                && (Integer) field(abandoned, "p2WeaponChoice") != 0;
+        check("Daily Bounty applies its challenge modifier/loadout without changing saved lobby yet",
+                startedAsBounty, "active=" + field(abandoned, "dailyBountyActive"));
+        invoke(abandoned, "act", new Class<?>[]{int.class}, 9); // A_RESTART
+        boolean restartStayedBounty = (Boolean) field(abandoned, "dailyBountyActive")
+                && "BOUNTY".equals(((Fighter) invoke(abandoned, "debugFighter",
+                        new Class<?>[]{int.class}, 1)).name);
+        invoke(abandoned, "act", new Class<?>[]{int.class}, 10); // A_QUIT
+        boolean restoredAfterQuit = !(Boolean) field(abandoned, "dailyBountyActive")
+                && (Integer) field(abandoned, "arenaIndex") == 3
+                && (Integer) field(abandoned, "battleModifier") == 0
+                && (Integer) field(abandoned, "p2WeaponChoice") == 0
+                && (Boolean) field(abandoned, "useCustomArena")
+                && !(Boolean) field(abandoned, "arenaRandom");
+        check("bounty restart stays in challenge and quitting restores lobby selections",
+                restartStayedBounty && restoredAfterQuit,
+                "restart=" + restartStayedBounty + " arena=" + field(abandoned, "arenaIndex")
+                        + " mod=" + field(abandoned, "battleModifier"));
+
+        Game completed = boot(1600, 720);
+        setField(completed, "arenaIndex", 2);
+        setField(completed, "arenaRandom", true);
+        setField(completed, "battleModifier", 0);
+        setField(completed, "p2WeaponChoice", -1);
+        invoke(completed, "startDailyBountyMatch", new Class<?>[]{});
+        invoke(completed, "finishMatch", new Class<?>[]{});
+        check("completing a Daily Bounty restores random arena and default weapon/modifier",
+                !(Boolean) field(completed, "dailyBountyActive")
+                        && (Integer) field(completed, "arenaIndex") == 2
+                        && (Boolean) field(completed, "arenaRandom")
+                        && (Integer) field(completed, "battleModifier") == 0
+                        && (Integer) field(completed, "p2WeaponChoice") == -1,
+                "arena=" + field(completed, "arenaIndex") + " random=" + field(completed, "arenaRandom"));
+    }
+
+    /** 12. The editor's maximum platform count survives storage; corrupt geometry is discarded. */
+    static void testCustomArenaRoundTripAndValidation() {
+        StringBuilder records = new StringBuilder("T,2");
+        for (int i = 0; i < Maps.CUSTOM_MAX_PLATFORMS - 1; i++) {
+            records.append(";P,").append(250 + i * 90).append(",350,100,22,").append(i % 4);
+        }
+        Maps.Arena before = Maps.createCustomArena();
+        Maps.deserializeCustom(before, records.toString());
+        String saved = Maps.serializeCustom(before);
+        Maps.Arena after = Maps.createCustomArena();
+        Maps.deserializeCustom(after, saved);
+        check("custom arena round-trip retains the editor's maximum 17 platforms",
+                before.platforms.size() == Maps.CUSTOM_MAX_PLATFORMS
+                        && after.platforms.size() == Maps.CUSTOM_MAX_PLATFORMS,
+                "before=" + before.platforms.size() + " after=" + after.platforms.size());
+
+        Maps.Arena corrupt = Maps.createCustomArena();
+        Maps.deserializeCustom(corrupt,
+                "T,0;P,NaN,300,100,22,0;P,2100,300,200,22,0;P,100,300,-40,22,0;"
+                        + "P,300,300,80,22,9;H,300,700,100,60,9;G,Infinity,100,600,0,1;"
+                        + "M,1100,500,400,650,1;S,1200,400,Infinity,0,100,0,18,1");
+        check("custom map parser rejects non-finite, out-of-bounds, and invalid-style geometry",
+                corrupt.platforms.size() == 1 && corrupt.hazards.isEmpty()
+                        && corrupt.bumpers.isEmpty() && corrupt.lasers.isEmpty() && corrupt.saws.isEmpty(),
+                "platforms=" + corrupt.platforms.size() + " hazards=" + corrupt.hazards.size()
+                        + " bumpers=" + corrupt.bumpers.size());
+    }
+
+    /** 13. Practical-size double flicks and held nudges both produce a lateral evade. */
+    static void testEvadeDoubleMoveGestures() {
+        final float scale = 720f / 540f;
+        Game flick = boot(1600, 720);
+        invoke(flick, "debugStartMatch", new Class<?>[]{int.class, int.class}, 0, 0);
+        invoke(flick, "debugStartFight", new Class<?>[]{});
+        Fighter flickFighter = (Fighter) invoke(flick, "debugFighter", new Class<?>[]{int.class}, 0);
+        flickFighter.spawnT = 0f;
+        flick.pointerDown(1, 160 * scale, 440 * scale);
+        flick.pointerMove(1, 136 * scale, 440 * scale); // 24 px, less than half a stick radius
+        for (int i = 0; i < 12; i++) flick.tick(1f / 60f); // 0.20 s first flick
+        flick.pointerUp(1, 136 * scale, 440 * scale);
+        for (int i = 0; i < 6; i++) flick.tick(1f / 60f);
+        flick.pointerDown(2, 160 * scale, 440 * scale);
+        flick.pointerMove(2, 136 * scale, 440 * scale);
+        flick.tick(1f / 60f);
+        boolean flickEvaded = flickFighter.evadeT > 0f && flickFighter.evadeDir == -1;
+
+        Game nudge = boot(1600, 720);
+        invoke(nudge, "debugStartMatch", new Class<?>[]{int.class, int.class}, 0, 0);
+        invoke(nudge, "debugStartFight", new Class<?>[]{});
+        Fighter nudgeFighter = (Fighter) invoke(nudge, "debugFighter", new Class<?>[]{int.class}, 0);
+        nudgeFighter.spawnT = 0f;
+        nudge.pointerDown(3, 160 * scale, 440 * scale);
+        nudge.pointerMove(3, 136 * scale, 440 * scale);
+        for (int i = 0; i < 4; i++) nudge.tick(1f / 60f);
+        nudge.pointerMove(3, 160 * scale, 440 * scale);
+        nudge.tick(1f / 60f);
+        for (int i = 0; i < 6; i++) nudge.tick(1f / 60f);
+        nudge.pointerMove(3, 136 * scale, 440 * scale);
+        nudge.tick(1f / 60f);
+        boolean nudgeEvaded = nudgeFighter.evadeT > 0f && nudgeFighter.evadeDir == -1;
+        check("small, realistic left double-flick and held-thumb double-nudge both evade",
+                flickEvaded && nudgeEvaded,
+                "flick=" + flickFighter.evadeT + " nudge=" + nudgeFighter.evadeT);
+        flick.pointerCancel();
+        nudge.pointerCancel();
+    }
+
+    /** 14. OS-cancelled input must discard a half-complete evade double-flick. */
+    static void testCancelledEvadeComboReset() {
+        final float scale = 720f / 540f;
+        Game g = boot(1600, 720);
+        invoke(g, "debugStartMatch", new Class<?>[]{int.class, int.class}, 0, 0);
+        invoke(g, "debugStartFight", new Class<?>[]{});
+        Fighter p = (Fighter) invoke(g, "debugFighter", new Class<?>[]{int.class}, 0);
+        p.spawnT = 0f;
+        g.pointerDown(1, 100 * scale, 440 * scale);
+        g.pointerMove(1, 160 * scale, 440 * scale);
+        g.tick(1f / 60f);
+        g.pointerMove(1, 100 * scale, 440 * scale);
+        g.tick(1f / 60f);
+        g.pointerCancel();
+        g.pointerDown(2, 100 * scale, 440 * scale);
+        g.tick(1f / 60f);
+        g.pointerMove(2, 160 * scale, 440 * scale);
+        g.tick(1f / 60f);
+        check("a cancelled first evade flick cannot combine with a fresh gesture",
+                p.evadeT <= 0f, "evadeT=" + p.evadeT);
+        g.pointerCancel();
+    }
+
+    /** 15. Tesla Arc's second target is recorded as shield-breaking before damage mutates the shield. */
+    @SuppressWarnings("unchecked")
+    static void testTeslaArcShieldBreakBookkeeping() {
+        Game g = boot(1600, 720);
+        invoke(g, "debugStartMatch", new Class<?>[]{int.class, int.class}, 6, 0); // Party Brawl
+        invoke(g, "debugStartFight", new Class<?>[]{});
+        Maps.Arena testArena = Maps.createCustomArena();
+        Maps.resetCustomArena(testArena, true);
+        invoke(g, "debugSetArena", new Class<?>[]{Maps.Arena.class}, testArena);
+        Fighter owner = (Fighter) invoke(g, "debugFighter", new Class<?>[]{int.class}, 0);
+        Fighter direct = (Fighter) invoke(g, "debugFighter", new Class<?>[]{int.class}, 1);
+        Fighter chained = (Fighter) invoke(g, "debugFighter", new Class<?>[]{int.class}, 2);
+        Fighter distant = (Fighter) invoke(g, "debugFighter", new Class<?>[]{int.class}, 3);
+        Fighter[] players = {owner, direct, chained, distant};
+        for (int i = 0; i < players.length; i++) {
+            Fighter f = players[i];
+            f.dead = false;
+            f.down = false;
+            f.iframes = 0f;
+            f.spawnT = 0f;
+            f.health = f.maxHealth = 100;
+            f.team = i;
+            f.shieldOn = false;
+            f.shield = 0f;
+            f.x = 300f + 300f * i;
+            f.y = 500f;
+        }
+        owner.x = 300f;
+        direct.x = 600f;
+        chained.x = 700f;
+        distant.x = 1400f;
+        chained.shieldOn = true;
+        chained.shield = 0.01f;
+        owner.giveWeapon(Weapons.TESLA_COIL);
+        Projectile shot = new Projectile(Weapons.TESLA_COIL, owner.id, direct.x, direct.y - 6f, 0f, 0f);
+        shot.vx = 0f;
+        shot.vy = 0f;
+        shot.life = 2f;
+        ArrayList<Projectile> shots = (ArrayList<Projectile>) field(g, "shots");
+        shots.add(shot);
+        invoke(g, "updateShots", new Class<?>[]{float.class}, 1f / 60f);
+        check("Tesla Arc chain that breaks a shield increments the match shield-break count",
+                chained.shieldBroken && (Integer) field(g, "matchShieldsBroken") == 1,
+                "shieldBroken=" + chained.shieldBroken + " count=" + field(g, "matchShieldsBroken"));
+    }
+
+    /** 16. Match activity drives keep-awake and active/idle render pacing. */
+    static void testKeepAwakeAndFramePacing() {
+        final boolean[] awake = {false};
+        Game g = new Game(new Context(), new Game.Host() {
+            public void announce(String text) { }
+            public void setBright(boolean on) { awake[0] = on; }
+            public void vibrate(int ms) { }
+            public void sfx(int id) { }
+        });
+        g.resize(1600, 720);
+        invoke(g, "debugStartMatch", new Class<?>[]{int.class, int.class}, 0, 0);
+        boolean activePolicy = awake[0]
+                && (Boolean) invoke(g, "wantsHighFrameRate", new Class<?>[]{});
+        g.suspend();
+        boolean idlePolicy = !awake[0]
+                && !(Boolean) invoke(g, "wantsHighFrameRate", new Class<?>[]{});
+        Method interval;
+        long activeNs;
+        long idleNs;
+        try {
+            interval = GameView.class.getDeclaredMethod("targetFrameIntervalNs", boolean.class);
+            interval.setAccessible(true);
+            activeNs = (Long) interval.invoke(null, true);
+            idleNs = (Long) interval.invoke(null, false);
+        } catch (Exception e) {
+            throw new RuntimeException(e);
+        }
+        check("active play keeps the display awake and uses 60 Hz; idle screens throttle to 30 Hz",
+                activePolicy && idlePolicy && activeNs == 16_666_666L && idleNs == 33_333_333L,
+                "active=" + activePolicy + " idle=" + idlePolicy
+                        + " intervalsNs=" + activeNs + "/" + idleNs);
+    }
+
+    /** 17. The Activity maps game-thread policy changes to its view and window safely. */
+    static void testActivityKeepAwakeHost() {
+        MainActivity owner = new MainActivity();
+        setField(owner, "instance", owner);
+        GameView first = new GameView(owner);
+        setField(owner, "view", first);
+        invoke(owner, "keepBright", new Class<?>[]{View.class, boolean.class}, first, true);
+        int keepFlag = android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON;
+        boolean active = first.isKeepScreenOn() && (owner.getWindow().getFlags() & keepFlag) != 0;
+        invoke(owner, "keepBright", new Class<?>[]{View.class, boolean.class}, first, false);
+        boolean cleared = !first.isKeepScreenOn() && (owner.getWindow().getFlags() & keepFlag) == 0;
+
+        GameView replacement = new GameView(owner);
+        setField(owner, "view", replacement);
+        invoke(owner, "keepBright", new Class<?>[]{View.class, boolean.class}, first, true);
+        boolean staleViewIgnored = !first.isKeepScreenOn()
+                && (owner.getWindow().getFlags() & keepFlag) == 0;
+        setField(owner, "instance", null);
+        check("Activity applies keep-awake to the current game view/window and clears stale requests",
+                active && cleared && staleViewIgnored,
+                "active=" + active + " cleared=" + cleared + " stale=" + staleViewIgnored);
+    }
+
+    /** 18. SoundPool samples remain silent until their asynchronous load succeeds. */
+    static void testSoundPoolWaitsForAsyncLoad() {
+        SoundFx.release();
+        SoundFx.setEnabled(true);
+        SoundFx.init(new Context());
+        SoundPool first = SoundPool.lastCreated();
+        SoundFx.play(SoundFx.HIT);
+        boolean blockedUntilLoaded = first != null && first.playCount == 0;
+        first.simulateLoadComplete(1, 0);
+        SoundFx.play(SoundFx.HIT);
+        boolean successfulSamplePlayed = first.playCount == 1 && first.lastPlayedId == 1;
+        first.simulateLoadComplete(2, -1);
+        SoundFx.play(SoundFx.KO);
+        boolean failedSampleStayedSilent = first.playCount == 1;
+        SoundFx.setEnabled(false);
+        first.simulateLoadComplete(5, 0);
+        SoundFx.play(SoundFx.PICKUP);
+        boolean disabledSampleStayedSilent = first.playCount == 1;
+        SoundFx.setEnabled(true);
+
+        SoundFx.init(new Context());
+        SoundPool replacement = SoundPool.lastCreated();
+        first.simulateLoadComplete(3, 0); // stale completion from the released pool
+        SoundFx.play(SoundFx.HIT);
+        boolean stalePoolIgnored = replacement != first && replacement.playCount == 0;
+        replacement.simulateLoadComplete(1, 0);
+        SoundFx.play(SoundFx.HIT);
+        boolean replacementSamplePlayed = replacement.playCount == 1;
+        SoundFx.release();
+        SoundFx.play(SoundFx.HIT);
+        check("SoundPool gates play on successful current-pool loads and enabled state",
+                blockedUntilLoaded && successfulSamplePlayed && failedSampleStayedSilent
+                        && disabledSampleStayedSilent && stalePoolIgnored && replacementSamplePlayed
+                        && replacement.playCount == 1,
+                "beforeLoad=" + blockedUntilLoaded + " loaded=" + successfulSamplePlayed
+                        + " failed=" + failedSampleStayedSilent + " disabled=" + disabledSampleStayedSilent
+                        + " stale=" + stalePoolIgnored + " replacement=" + replacement.playCount);
+    }
+
+    /** 19. Voice readiness requires a successful language, with a device-locale fallback. */
+    static void testTtsLanguageInitialization() {
+        MainActivity fallbackActivity = new MainActivity();
+        setField(fallbackActivity, "instance", fallbackActivity);
+        TextToSpeech.nextInitStatus = TextToSpeech.SUCCESS;
+        TextToSpeech.nextPrimaryLanguageStatus = TextToSpeech.LANG_MISSING_DATA;
+        TextToSpeech.nextFallbackLanguageStatus = TextToSpeech.LANG_COUNTRY_AVAILABLE;
+        TextToSpeech.nextSpeechRateStatus = TextToSpeech.SUCCESS;
+        invoke(fallbackActivity, "initTts", new Class<?>[]{});
+        boolean fallbackReady = (Boolean) field(fallbackActivity, "ttsReady")
+                && field(fallbackActivity, "tts") == TextToSpeech.lastCreated;
+
+        MainActivity unsupportedActivity = new MainActivity();
+        setField(unsupportedActivity, "instance", unsupportedActivity);
+        TextToSpeech.nextInitStatus = TextToSpeech.SUCCESS;
+        TextToSpeech.nextPrimaryLanguageStatus = TextToSpeech.LANG_NOT_SUPPORTED;
+        TextToSpeech.nextFallbackLanguageStatus = TextToSpeech.LANG_MISSING_DATA;
+        invoke(unsupportedActivity, "initTts", new Class<?>[]{});
+        boolean unsupportedStaysNotReady = !(Boolean) field(unsupportedActivity, "ttsReady");
+
+        MainActivity failedActivity = new MainActivity();
+        setField(failedActivity, "instance", failedActivity);
+        TextToSpeech.nextInitStatus = TextToSpeech.ERROR;
+        invoke(failedActivity, "initTts", new Class<?>[]{});
+        boolean initFailureStaysNotReady = !(Boolean) field(failedActivity, "ttsReady");
+        invoke(failedActivity, "onDestroy", new Class<?>[]{});
+
+        TextToSpeech.nextInitStatus = TextToSpeech.ERROR;
+        TextToSpeech.nextPrimaryLanguageStatus = TextToSpeech.ERROR;
+        TextToSpeech.nextFallbackLanguageStatus = TextToSpeech.ERROR;
+        TextToSpeech.nextSpeechRateStatus = TextToSpeech.ERROR;
+        check("TTS falls back to a supported device language and rejects unsupported/init-failed states",
+                fallbackReady && unsupportedStaysNotReady && initFailureStaysNotReady,
+                "fallback=" + fallbackReady + " unsupported=" + unsupportedStaysNotReady
+                        + " initFailure=" + initFailureStaysNotReady);
     }
 }

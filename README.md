@@ -2,7 +2,7 @@
 
 A native Android 2D stick-fighting game inspired by Neron's Brother's *Supreme Duelist Stickman*, built with original Java code and Canvas artwork.
 
-**Scope:** this is an independent recreation—not a port and not content-volume parity with the original's ~66-weapon / ~46-map roster. Every major system from the reference game is now live: **50 weapons** (crowned by **Tesla Cannon** & **Vortex Blade**, fair-TTK spread `5.7s .. 9.9s = 1.7x`) with **Per-Weapon Mastery Ranks** (`Bronze` / `Silver` / `Gold` XP badges + Gold weapon-tip glints), **Dedicated Zero-Text Attack & Special Skill Buttons** (**Clenched Striking Hand** icon for Melee weapons, **Circular Crosshair Target** icon for Gun/Ranged & Thrown weapons, and **16 bespoke Weapon Special Skill vector emblem families** across all 50 weapons — enabling stationary sniper fire with zero foot drift, 360° drag-to-aim sightlines, backpedal kiting, and instant/dragged Special Moves alongside classic one-stick play), **Quick Double-Move Joystick Evasion Techniques** (**Ground Phantom Roll**, **Guard-Cancel Vault Roll**, and **Aerial Phantom Air-Dash** triggered via held-thumb double-nudge or quick double-flick, complete with cyan ghost afterimages, **Perfect Dodge** skill cooldown refunds, and `+25%` **Counter-Strike Surge**), and an **overhauled Special Skill engine** (guard-release protection + guard-counter flicks, `90 ms` thumb peel-off aim stabilization, `0.22 s` near-ready/mantle skill input buffering, cliff-edge dash safety brakes, hit-stop lunge anchoring, startup poise armor, active clash/parry/headshot cooldown momentum, ranged reload synergy, armed gold joystick aim chevrons, and dedicated cast stances), 2H/dual-wield/twin-emitter IK grips, auto-turret drones, chain-lightning arc shocks, thermal burn & frost elements, ricocheting chakrams, live stick-whip swinging, blade clashes & projectile parrying; **`Arms Race` (`ARMS`) 6-Tier Gun-Game Mode** (continuous instant-respawn escalation through 6 seeded weapon categories per K.O., culminating in `+14%`-haste **Golden Fists**, 1P vs CPU or 2P Local); **`Bomb Tag` (`TAG`) Hot-Potato Mode** (`10.0s` sizzling fuse, `+18%` carrier speed haste, pass via melee/projectile hit or body tag with `>= 2.2s` fuse floor, 1P vs CPU or 2P Local); **`Crown Rush` (`CROWN`) Objective Mode** (claim & hold the gleaming Golden Crown for `12.0s` per round, knock it loose with heavy hits, `+2.5s` K.O. bonus & instant mid-round respawns, 1P vs CPU or 2P Local); **Sumo `KOOUT` Ring-Out Mode** (infinite HP, Smash-style escalating `%` knockback meter, side/pit blast zones, 1P vs CPU or 2P Local); **1–4 Fighter Party Play** (`4P FFA`, `2V2 TEAM`, and `3P FFA` with 1–4 simultaneous corner touch joysticks + CPU bots); **36 curated plasma-sawblade, plasma-laser, skill-shrine, bumper, warp, wind-tunnel, kinetic & interactive arenas** (with patrolling **Plasma Sawblades**, cycling **Plasma Laser Gates**, Hyper-Charge **Skill Pylons**, radial Shock-Ring Bumpers, linked bidirectional Warp Portals, aerodynamic Wind-Tunnel updrafts/gales, motorized conveyor belts, oscillating hover platforms, jump pads, fusion barrels, and power orbs) plus an in-game **Custom Map Editor** (**3 independent save slots** `SLOT 1..3`, **12 brushes** including Patrolling Sawblades, Plasma Laser Gates, Skill Pylons, Shock Bumpers & Mirrored Warp Portals, and 6 themes); **3-Tier Stickman Wardrobe** (8 body colors, 8 headgear archetypes, and **8 Wings & Back Gear styles** including Angel Wings, Demon Wings, Cyber Jetpack, Crossed Katanas, and Raijin Ring); **Player Progression** (XP/Levels, Rank titles, Weapon Mastery, **Daily Bounty Bout** `+150c`, **12 claimable Achievements**, and a Daily Login Streak Chest); **5 CPU difficulty tiers** up to `IMPOSSIBLE` (now tactically phantom-dodging projectiles, melee rushes, and sawblades); **10 battle modifiers** (including `Mirror Match`, `Blind Health`, `Radioactive`, and `Random Gravity`); and ten mode families (eleven CPU/local/party/minigame entries). See [the fidelity audit](docs/FIDELITY-AUDIT.md) for the exact boundary.
+**Scope:** this is an independent recreation—not a port and not content-volume parity with the original's ~66-weapon / ~46-map roster. Every major system from the reference game is now live: **50 weapons** (crowned by **Tesla Cannon** & **Vortex Blade**, fair-TTK spread `5.7s .. 9.9s = 1.7x`) with **Per-Weapon Mastery Ranks** (`Bronze` / `Silver` / `Gold` XP badges + Gold weapon-tip glints), **Dedicated Zero-Text Attack & Special Skill Buttons** (**Clenched Striking Hand** icon for Melee weapons, **Circular Crosshair Target** icon for Gun/Ranged & Thrown weapons, and **16 bespoke Weapon Special Skill vector emblem families** across all 50 weapons — enabling stationary sniper fire with zero foot drift, 360° drag-to-aim sightlines, backpedal kiting, and instant/dragged Special Moves alongside classic one-stick play), **Quick Double-Move Joystick Evasion Techniques** (**Ground Phantom Roll**, **Guard-Cancel Vault Roll**, and **Aerial Phantom Air-Dash** triggered via held-thumb double-nudge or quick double-flick, complete with cyan ghost afterimages, **Perfect Dodge** skill cooldown refunds, and `+25%` **Counter-Strike Surge**), and an **overhauled Special Skill engine** (guard-release protection + guard-counter flicks, `90 ms` thumb peel-off aim stabilization, `0.22 s` near-ready/mantle skill input buffering, cliff-edge dash safety brakes, hit-stop lunge anchoring, startup poise armor, active clash/parry/headshot cooldown momentum, ranged reload synergy, armed gold joystick aim chevrons, and dedicated cast stances), 2H/dual-wield/twin-emitter IK grips, auto-turret drones, chain-lightning arc shocks, thermal burn & frost elements, ricocheting chakrams, live stick-whip swinging, blade clashes & projectile parrying; **`Arms Race` (`ARMS`) 6-Tier Gun-Game Mode** (continuous instant-respawn escalation through 6 seeded weapon categories per K.O., culminating in `+14%`-haste **Golden Fists**, 1P vs CPU or 2P Local); **`Bomb Tag` (`TAG`) Hot-Potato Mode** (`10.0s` sizzling fuse, `+18%` carrier speed haste, pass via melee/projectile hit or body tag with `>= 2.2s` fuse floor, 1P vs CPU or 2P Local); **`Crown Rush` (`CROWN`) Objective Mode** (claim & hold the gleaming Golden Crown for `12.0s` per round, knock it loose with heavy hits, `+2.5s` K.O. bonus & instant mid-round respawns, 1P vs CPU or 2P Local); **Sumo `KOOUT` Ring-Out Mode** (infinite HP, Smash-style escalating `%` knockback meter, side/pit blast zones, 1P vs CPU or 2P Local); **1–4 Fighter Party Play** (`4P FFA`, `2V2 TEAM`, and `3P FFA` with 1–4 simultaneous corner touch joysticks + CPU bots); **36 curated plasma-sawblade, plasma-laser, skill-shrine, bumper, warp, wind-tunnel, kinetic & interactive arenas** (with patrolling **Plasma Sawblades**, cycling **Plasma Laser Gates**, Hyper-Charge **Skill Pylons**, radial Shock-Ring Bumpers, linked bidirectional Warp Portals, aerodynamic Wind-Tunnel updrafts/gales, motorized conveyor belts, oscillating hover platforms, jump pads, fusion barrels, and power orbs) plus an in-game **Custom Map Editor** (**3 independent save slots** `SLOT 1..3`, **12 brushes** including Patrolling Sawblades, Plasma Laser Gates, Skill Pylons, Shock Bumpers & Mirrored Warp Portals, and 6 themes); **3-Tier Stickman Wardrobe** (8 body colors, 8 headgear archetypes, and **8 Wings & Back Gear styles** including Angel Wings, Demon Wings, Cyber Jetpack, Crossed Katanas, and Raijin Ring); **Player Progression** (XP/Levels, Rank titles, Weapon Mastery, **Daily Bounty Bout** `+150c`, **12 claimable Achievements**, and a Daily Login Streak Chest); **5 CPU difficulty tiers** up to `IMPOSSIBLE` (now tactically phantom-dodging projectiles, melee rushes, and sawblades); **10 battle modifiers** (including `Mirror Match`, `Blind Health`, `Radioactive`, and `Random Gravity`); and ten mode families (eleven CPU/local/party/minigame entries). See [the current fidelity and reliability audit](docs/FIDELITY-AUDIT.md) for repository counts, recent fixes and remaining validation limits.
 
 **Install (latest test build):** download the APK from the [latest release](https://github.com/kb019063-hue/jarvis-v2/releases/latest) and side-load it on Android 7.0 or newer (allow unknown sources). Landscape, touch-only and offline. Releases are debug-signed test builds, not store-ready production packages.
 
@@ -45,9 +45,9 @@ More frames, including every arena and ragdoll states, are in [`docs/screenshots
 | **Attack button** (`CONFIG B`) | Stand still & fire/slash, drag 360° to sniper-aim, or hold while kiting backward (**Hand** for melee · **Target crosshair** for ranged/thrown) |
 | **Special Skill button** (`CONFIG B`) | Tap, hold, or drag 360° to unleash your equipped weapon's Special Move |
 | Hold a stick direction | `CONFIG B`: Move only (never attacks) · `CONFIG A`: Move, aim & basic-attack automatically |
-| Push up | Jump once per upward push; return toward neutral before jumping again |
+| Push up | Tap for a short hop or hold briefly for a full jump; diagonal-up also works. Return toward neutral before jumping again |
 | Hold down | Energy shield, or crouch when the energy-shield rule is off |
-| Move left/right **twice quickly** (held double-nudge or quick double-flick) | **Evade / Dodge** — Ground Phantom Roll, Guard-Cancel Vault Roll, or Aerial Phantom Air-Dash (`PERFECT DODGE!` through attacks grants `+25%` Counter-Strike Surge & skill cooldown refund) |
+| Nudge left/right twice quickly, re-centering between moves (keep thumb down in `CONFIG A`) | **Evade / Dodge** — Ground Phantom Roll, Guard-Cancel Vault Roll, or Aerial Phantom Air-Dash (`PERFECT DODGE!` through attacks grants `+25%` Counter-Strike Surge & skill cooldown refund) |
 | Release a held direction while the outer ring is gold (`CONFIG A`) | Use the equipped weapon's Special Move in that direction (`CONFIG A` only) |
 | Pause icon | Pause, resume, restart, change arena or quit |
 
@@ -68,7 +68,8 @@ More frames, including every arena and ragdoll states, are in [`docs/screenshots
 - Directional melee knockback, projectile combat, shields, hit-stop, shake, sparks, dust and damage text.
 - Fixed 60 Hz game simulation, timestep-aware ragdoll integration and second-based projectile lifetimes.
 - CPU engagement at physical weapon range, ranged fire while repositioning, committed platform routes, hazard retreats and four attack cadences.
-- Thin ledges are one-way platforms; the jump impulse can clear the arenas' 170 px rises — every tier is a single 120–140 px step, so no ledge needs a precision jump.
+- **Jumping has variable height and forgiving timing:** a quick up-tap makes a short hop; holding up for about 0.22 s gives the full route jump. Landing input is buffered for 0.12 s, and coyote time gives 0.12 s of grace after leaving a ledge. Diagonal-up takeoffs work, falls are faster than rises, and normal takeoffs have light dust/audio feedback.
+- Thin ledges are one-way platforms; a full jump clears the arenas' 170 px rises — every tier is a single 120–140 px step, so no ledge needs a precision jump.
 
 ### Football (new in 0.3.0)
 
@@ -83,7 +84,9 @@ Select **FOOTBALL** or **2P BALL** from the title screen; football skips the wea
 
 This is an original implementation of the missing mode category, **not verified reproduction of the reference game's football rules or physics**.
 
-### Weapons and release skills (18)
+### Weapons and release skills (current roster: 50)
+
+The roster contains 50 authored weapon definitions. This table keeps the 18 foundational weapons as a quick reference; it is intentionally not a complete catalogue. The canonical full roster and ability descriptions are in `Weapons.java` and the matchup/arsenal screens.
 
 | Weapon | Release skill |
 |---|---|
@@ -108,9 +111,9 @@ This is an original implementation of the missing mode category, **not verified 
 
 Basic ranged attacks consume their displayed ammo. Skills use their own cooldown. Weapons also drop during non-Survival matches and can be collected by walking over them.
 
-### Arenas (10)
+### Arenas (current roster: 36 curated stages)
 
-Rooftop Dusk, Neon Alley, Lava Core, Sky Temple, Frozen Lake, Bamboo Grove, Orbital Deck, Volcano Rim, Dojo Night and Chaos Pit. Rebuilt in 0.3.9: **1,900–2,400 px wide, 940–1,080 tall, 51 platforms across three tiers**, with a floor that runs under the whole fighting area and lava/spike hazards confined to the outer flanks. Every tier is one 140 px jump from the one below, every upper platform is verified reachable by a real jump probe, and no hazard or hole touches the spawn lane. The camera zooms out to keep both fighters framed when they separate and stops at "whole arena visible".
+Rooftop Dusk, Neon Alley, Lava Core, Sky Temple, Frozen Lake, Bamboo Grove, Orbital Deck, Volcano Rim, Dojo Night and Chaos Pit are the 10 foundational arenas; the current curated roster has 36 stages. `Maps.java` is the source of truth for the complete list. Later stages add moving platforms, bumpers, portals, wind zones, skill pylons, laser gates and patrolling sawblades. The 0.3.9-era arenas were rebuilt around wide three-tier layouts; the full current roster is not limited to that original ten-map layout. The camera zooms to keep both fighters framed while respecting arena bounds.
 
 ### Modes
 
@@ -434,26 +437,26 @@ See [the playability notes](docs/IMPLEMENTATION-0.3.1.md). This remains a test b
 
 ## Validation
 
-The repository currently contains **84 authored Robolectric tests across three suites**. Coverage includes CPU damage/engagement on every map, close-range melee and ranged combat, continuous arena floors, non-repeating corpse cleanup, K.O. camera stability, viewport framing, football scoring, kickoff/result flow, CPU/local menu access and independent two-stick input, ball timing and power kicks, projectile event ordering, interruption pause, real touch release, weapon-specific attack wind-up/recovery, swept melee contact, crouch floor alignment, every weapon skill, double-K.O. and Survival outcomes, five-boss tournament progression/rewards and mutual-K.O. handling, purchase persistence, countdown lockout, voice gating, projectile timing, ragdoll timing across frame rates, thin-ledge traversal, weapon dps ceiling, CPU arming rate, magazine reloads, deliberate weapon pickups, attack-tempo and wind-up limits, match clocks and drawn matches, football contest fairness (a contested ball stays neutral, the player left on it wins it, a lone touch is still a full kick), the win-streak bonus, shield durability and recharge, draw-path allocation, downed-fighter damage reduction, ledge descent to an opponent below, gravity-off containment, light-hit knockback, seeded matches reaching a result, first-map CPU survival/engagement, CPU opening survival in every hazard arena, menu transitions and rendering every arena/weapon combination.
+The repository currently contains **146 authored Robolectric test methods across three suites**, plus a separate headless verification battery. Coverage spans combat, all weapon skills, CPU navigation, every arena, match/football timing and scoring, persistence, menus, multi-touch, rendering, and gameplay timing. New audit regressions cover Daily Bounty lobby restoration/restarts, maximum custom-map round-trips and invalid geometry, successful double-flick/held-nudge evades and cancellation, Tesla Arc shield-break bookkeeping, active/idle display policy, SoundPool load completion, TTS language fallback, and jump height/buffering/coyote time.
 
-Android CI runs both `assembleDebug` and `testDebugUnitTest`, publishes the rendered screenshots and uploads an installable APK. A green build is not a substitute for physical-device gameplay testing; touch feel, performance and full original-game parity remain separate validation tasks.
+Android CI is configured to run `assembleDebug` and `testDebugUnitTest`, publish rendered screenshots, and upload an installable APK. A green build is not a substitute for physical-device gameplay testing; touch feel, OEM audio/TTS, sustained performance and full original-game parity remain separate validation tasks.
 
 ## Build and test
 
 There are two build paths, and the fast one does not need Android at all.
 
-**Headless (no Gradle, no SDK, no device) — about 6 s to build, 24 s to test:**
+**Headless (no Gradle, no SDK, no device):**
 
 ```bash
 tools/headless/bootstrap.sh   # once per fresh checkout: fetches a JRE, javac and android.jar
-tools/headless/build.sh       # five stages: stubs, API check, game, probes, test typecheck
-tools/headless/battery        # 25 probes against the real engine
+tools/headless/build.sh       # compile stubs, API check, game, probes and test sources
+tools/headless/battery        # 28 deterministic probes against the real engine
 ```
 
-That compiles the game with a 32-file `android.*` stub layer, checks it also
-compiles against the real API 29 `android.jar`, builds all 32 probes in
-`tools/verify`, and typechecks the Robolectric sources. Screenshots can be
-rasterised without a device:
+The current run compiles the game with a 32-file `android.*` stub layer,
+checks it against the real API 29 `android.jar`, builds all 35 probe sources
+in `tools/verify`, and typechecks the Robolectric sources. The full battery took
+about 100 seconds in the audit sandbox. Screenshots can be rasterised without a device:
 
 ```bash
 tools/headless/probe Shots /tmp/shots 1600 720
@@ -472,7 +475,7 @@ gradle assembleDebug
 gradle testDebugUnitTest
 ```
 
-No Gradle wrapper is committed. CI installs Gradle 8.7 and the SDK, then publishes `stick-duelist-<run>.apk`. The application metadata is currently `versionCode 30`, `versionName 0.3.26`.
+No Gradle wrapper is committed. CI installs Gradle 8.7 and the SDK, then publishes `stick-duelist-<run>.apk`. The application metadata is currently `versionCode 34`, `versionName 0.3.30`.
 
 ## Structure
 
@@ -493,7 +496,7 @@ app/src/main/java/com/arena/duelist/
   SoundFx.java        on-device synthesized sound effects
   Profile.java        coins, XP/levels, 50-weapon Mastery XP, 12 achievements, Daily Bounty & daily streak, back gear, 3-slot custom maps & records
 app/src/test/java/com/arena/duelist/    Robolectric suites (run in CI)
-tools/verify/                          32 headless probes
+tools/verify/                          34 headless probe sources (27 in the battery)
 tools/headless/                        bootstrap, build, stubs, JUnit fakes, battery
 ```
 

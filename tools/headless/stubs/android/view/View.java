@@ -15,6 +15,7 @@ public class View {
     public static final int GONE = 8;
 
     protected final Context context;
+    private boolean keepScreenOn;
 
     public View(Context context) {
         this.context = context;
@@ -22,7 +23,8 @@ public class View {
 
     public Context getContext() { return context; }
     public void setSystemUiVisibility(int flags) { }
-    public void setKeepScreenOn(boolean on) { }
+    public void setKeepScreenOn(boolean on) { keepScreenOn = on; }
+    public boolean isKeepScreenOn() { return keepScreenOn; }
     public void setVisibility(int visibility) { }
     public void requestLayout() { }
     public void invalidate() { }

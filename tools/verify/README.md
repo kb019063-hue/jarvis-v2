@@ -1,81 +1,47 @@
 # Headless verification harness
 
-The 0.3.2 fixes were measured **outside** Robolectric, because the environment
-where they were written had no Android SDK, no Gradle distribution and no
-device. These programs compile the real game classes and drive them headlessly,
-which is enough to prove physics and CPU-navigation behaviour but not touch
-feel, frame pacing or rendering.
+These probes compile and exercise the real game classes without Gradle, an Android SDK install, an emulator or a device. They are useful for deterministic gameplay regressions, geometry, timing, input-state, rendering-allocation and soak checks; they do **not** establish touch feel, OEM compatibility, Android UI behavior or physical-device frame pacing.
 
-They are kept here as reproducible evidence, not as part of the app.
+For the current repository scope and the latest audit results, see [`docs/FIDELITY-AUDIT.md`](../../docs/FIDELITY-AUDIT.md).
 
-## Layout
+## Run the checks
 
-| File | What it does |
-|---|---|
-| `Harness.java` | 15 broad gameplay assertions (match resolution, zero-G, stunlock, knockback, dash reach) |
-| `Sweep.java` | Seeded sweep of full matches; prints stalls, self-deaths and jump counts |
-| `Stall.java` | 12 seeds x 10 arenas stall sweep with per-arena breakdown (the pre-fix 31/120 figure) |
-| `Measure.java` | Isolated knockback, dash reach and zero-G hop with both fighters idle |
-| `TestMirror.java` | Headless mirror of the four tests added to `PlayabilityTest` |
-| `Risky.java` | Headless mirror of the existing tests most at risk from the changes (35 assertions) |
-| `Audit.java` | Weapon TTK spread, unlock economy, shield absorption, football, survival ramp |
-| `Audit2.java` | Ammo exhaustion, silent weapon-pickup swap, shield break and regen |
-| `Audit3.java` | Where weapon drops land, football stalemate risk |
-| `Balance.java` | Per-weapon time-to-kill against an idle **and** a moving target, 9 seeds each |
-| `Draw.java` | Objects allocated per drawn frame (Path/RectF/Paint), per screen and arena, plus a menu-hitbox regression check |
-| `Shield.java` | Hits to break the shield per weapon, recharge timing, and what the shield is worth against a sword CPU |
-| `ShieldTests.java` | Headless mirror of the four shield tests added to `PlayabilityTest` in 0.3.7 |
-| `Clock.java` | Does every mode terminate? Football and duel, idle and retreating players |
-| `ClockTests.java` | Headless mirror of the four clock/streak tests added in 0.3.6 |
-| `Economy.java` | Match length, coins per hour and the unlock curve over 24 simulated matches |
-| `WeaponHandling.java` | Magazine reload vs the old forced-fists downgrade, sustained fire rate, and the deliberate DOWN-to-swap drop rule |
-| `MapAudit.java` | Arena geometry, spawn-lane continuity, a real jump-reachability probe for every upper platform, camera zoom/visible width at the arena edges, and HUD-safe framing at four screen widths |
-| `CpuClimb.java` | For every upper platform in every arena: how long the CPU takes to reach a player parked there (12 s limit) |
-| `Countdown.java` | Headless mirror of the CPU engagement tests: hit landed from the real countdown on every map x 3 seeds, plus every melee weapon against an idle opponent |
-| `Zoom.java` | Camera zoom during real seeded duels, plus how many fighter-frames fall outside the viewport |
-| `Fuzz.java` | Input monkey: random taps and drags across every screen and mode, checking for crashes, NaN state, fighters escaping the world and unbounded lists |
-| `MenuGraph.java` | Walks every screen by tapping its real hitboxes and records the transition graph; checks every screen is reachable and has a way out |
-| `ModeAudit.java` | Every mode played to its result screen: scoring, draws, survival waves, boss order, football clock and reward accounting |
-| `LayoutAudit.java` | Draws each menu at ten window shapes and asserts every hitbox is on screen and no two overlap |
-| `Timing.java` | Frame-rate independence: jump apex, damage per second, match clock and extreme step sizes at 30-144 fps |
-| `InputAudit.java` | Stuck sticks across pause/resume, countdown releases, two-thumb local play, purchase charging and mid-match resize |
-| `Persist.java` | Profile round-trip for every field, and purchase safety (no double charge, never negative) |
-| `Soak.java` | Long soak: complete matches in every mode with a player bot that fights, jumps and casts skills; 6 invariants per match and a stall cap above each format's worst case |
-| `ProbeFair.java` | Football fairness: a mirrored 50/50 contest must not follow one player's aim, and a trapped ball must still be winnable |
-
-## Toolchain note
-
-`/tmp` is not preserved between sandbox restarts. Rebuild the toolchain into a
-persistent directory (`/home/user/.toolchain`) with `/home/user/build.sh`, which
-compiles the game and then everything in this folder. Compile the harness with
-`-bootclasspath <stubs>:<android.jar>` so the stub `Context` wins over the real
-abstract class, and put `reset()` before `giveWeapon()` in probes because
-`Fighter.reset()` sets the weapon back to fists.
-
-## How they were run
-
-`Game` and `Fighter` only need a `Context` for `SharedPreferences` and audio, so
-the harness links against a small set of hand-written `android.*` stubs. The
-stubs must be on the **bootclasspath** (not the classpath), otherwise
-`android.content.Context` resolves to the real abstract class from
-`android.jar` and `new Context()` fails to compile.
+From the repository root:
 
 ```bash
-# game classes
-javac -source 8 -target 8 \
-      -bootclasspath android-stubs:android-34.jar \
-      -classpath android-stubs \
-      -d out $(find app/src/main/java -name '*.java')
-
-# harness
-javac -source 8 -target 8 \
-      -bootclasspath android-stubs:android-34.jar \
-      -classpath out \
-      -d harness-out tools/verify/*.java
-
-java -cp android-stubs:out:harness-out Sweep
+tools/headless/bootstrap.sh   # once in a fresh environment
+tools/headless/build.sh       # compile stubs, API check, game, probes and test sources
+tools/headless/probe BugRegressions
+tools/headless/battery        # all 28 deterministic probes
 ```
 
-All keyboard/pointer input is simulated through `Game.pointerDown/Move/Up`, and
-randomness is pinned with `Game.debugSeed(long)` so a failure is reproducible.
-Round state is read through the `debug*` accessors in `Game`.
+The toolchain is stored under `$HOME/.toolchain` by default; set `DUELIST_TOOLCHAIN` to use another location. The build checks the application sources against the real API 29 `android.jar`, then compiles/runs headless probes against hand-written Android stubs. Robolectric test sources are typechecked but cannot run in this headless toolchain. Use the Android Gradle/CI path for `assembleDebug` and `testDebugUnitTest`.
+
+## Selected probes
+
+There are **35 Java probe sources** in this directory. The battery invokes 28 of them; individual probes can also be run through `tools/headless/probe <ClassName> [args...]`.
+
+| Probe | Coverage |
+|---|---|
+| `BugRegressions.java` | Focused gameplay, input, map, evasion, Activity keep-awake and audio/TTS regressions; currently 90 checks |
+| `JUnitSuite.java` | Headless execution of 146 JUnit-style assertions mirrored from the app test suite |
+| `Harness.java` | Broad deterministic gameplay checks (41 checks) |
+| `Sweep.java` / `Stall.java` / `Soak.java` | Seeded full-match sweeps and long-run termination/stall checks |
+| `Fuzz.java` | 57,600 frames of randomized input/state validation |
+| `InputAudit.java` | Stick cancellation, pause/resume, countdown, local two-thumb control, purchase and resize behavior |
+| `JumpFeel.java` | Human stick threshold, diagonal takeoff, short/full hops, landing buffer, coyote grace, pads and takeoff feedback |
+| `MapAudit.java` | Built-in arena geometry, platform reachability and camera/HUD framing |
+| `Timing.java` / `Clock.java` / `ClockTests.java` | Frame-rate independence, game clocks and match termination |
+| `ModeAudit.java` | Scoring, draws, Survival, boss progression, Football and rewards across modes |
+| `Draw.java` | Game-side draw allocations and menu hitbox checks |
+| `SoundFx` / `TextToSpeech` stubs | Deterministic callbacks for asynchronous SFX loads and TTS readiness tests |
+
+The complete inventory is in `tools/verify/`; see `tools/headless/battery` for the exact battery order and invocation list.
+
+## How the harness works
+
+The game code depends on Android `Context`, graphics and platform services. The headless build compiles with a small `android.*` stub layer so it can instantiate the engine without a device; stubs provide deterministic state for preferences/graphics and no-op or controllable behavior for platform services. A separate compile against `android.jar` catches API-level mistakes.
+
+Inputs are simulated through `Game.pointerDown`, `pointerMove`, `pointerUp` and `pointerCancel`. Deterministic probes pin randomness with `Game.debugSeed(long)` and read state through `debug*` methods or reflection. The `SoundPool` and TTS stubs expose controlled callbacks specifically for testing asynchronous readiness, without adding those test hooks to production Android code.
+
+The headless tests complement rather than replace real Android validation: run CI/Robolectric and test lifecycle, audio/TTS, touch feel, sustained frame timing and thermal behavior on physical devices before release.

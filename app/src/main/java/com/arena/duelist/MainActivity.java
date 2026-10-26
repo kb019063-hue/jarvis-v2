@@ -7,8 +7,8 @@ import android.os.Bundle;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.speech.tts.TextToSpeech;
+import android.util.Log;
 import android.view.View;
-import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
 
@@ -16,19 +16,19 @@ import java.util.Locale;
 
 public final class MainActivity extends Activity {
 
-    private static MainActivity instance;
+    private static volatile MainActivity instance;
 
     private FrameLayout root;
     private GameView view;
-    private static TextToSpeech tts;
-    private static boolean ttsReady;
+    private static volatile TextToSpeech tts;
+    private static volatile boolean ttsReady;
+    private static volatile int ttsGeneration;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         instance = this;
 
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         if (Build.VERSION.SDK_INT >= 21) {
             getWindow().setStatusBarColor(0xFF0B0F17);
             getWindow().setNavigationBarColor(0xFF0B0F17);
@@ -62,44 +62,94 @@ public final class MainActivity extends Activity {
     }
 
     private void initAudio() {
-        try {
-            SoundFx.init(this);
-        } catch (Throwable ignored) {
-        }
+        SoundFx.init(this);
     }
 
     private void initTts() {
-        try {
-            if (tts != null) {
-                try {
-                    tts.shutdown();
-                } catch (Throwable ignored) {
-                }
-                tts = null;
+        TextToSpeech previous = tts;
+        ttsReady = false;
+        tts = null;
+        if (previous != null) {
+            try {
+                previous.shutdown();
+            } catch (RuntimeException e) {
+                Log.w("StickDuelist", "Could not shut down previous TTS engine", e);
             }
-            ttsReady = false;
-            tts = new TextToSpeech(getApplicationContext(), new TextToSpeech.OnInitListener() {
-                @Override
-                public void onInit(int status) {
-                    if (status == TextToSpeech.SUCCESS && tts != null) {
-                        tts.setLanguage(Locale.US);
-                        tts.setSpeechRate(1.05f);
-                        ttsReady = true;
-                    }
+        }
+
+        final int generation = ++ttsGeneration;
+        final Object initLock = new Object();
+        final TextToSpeech[] engineRef = new TextToSpeech[1];
+        final int[] earlyStatus = {Integer.MIN_VALUE};
+        try {
+            TextToSpeech created = new TextToSpeech(getApplicationContext(),
+                    new TextToSpeech.OnInitListener() {
+                        @Override
+                        public void onInit(int status) {
+                            synchronized (initLock) {
+                                if (engineRef[0] == null) {
+                                    earlyStatus[0] = status;
+                                } else {
+                                    configureTts(generation, engineRef[0], status);
+                                }
+                            }
+                        }
+                    });
+            synchronized (initLock) {
+                engineRef[0] = created;
+                tts = created;
+                if (earlyStatus[0] != Integer.MIN_VALUE) {
+                    configureTts(generation, created, earlyStatus[0]);
                 }
-            });
-        } catch (Throwable t) {
+            }
+        } catch (RuntimeException e) {
             ttsReady = false;
+            Log.w("StickDuelist", "Could not initialize TTS", e);
+        }
+    }
+
+    private static void configureTts(int generation, TextToSpeech engine, int status) {
+        if (generation != ttsGeneration || engine != tts || instance == null) {
+            return;
+        }
+        if (status != TextToSpeech.SUCCESS) {
+            ttsReady = false;
+            Log.w("StickDuelist", "TTS initialization failed with status " + status);
+            return;
+        }
+        try {
+            int languageStatus = engine.setLanguage(Locale.US);
+            if (languageStatus < TextToSpeech.LANG_AVAILABLE) {
+                Log.w("StickDuelist", "US English voice unavailable; trying device locale");
+                languageStatus = engine.setLanguage(Locale.getDefault());
+            }
+            if (languageStatus < TextToSpeech.LANG_AVAILABLE) {
+                ttsReady = false;
+                Log.w("StickDuelist", "No supported TTS language is installed");
+                return;
+            }
+            if (engine.setSpeechRate(1.05f) != TextToSpeech.SUCCESS) {
+                Log.w("StickDuelist", "TTS engine rejected the preferred speech rate");
+            }
+            ttsReady = true;
+        } catch (RuntimeException e) {
+            ttsReady = false;
+            Log.w("StickDuelist", "Could not configure TTS", e);
         }
     }
 
     static void speak(String text) {
-        if (!ttsReady || tts == null) {
+        TextToSpeech engine = tts;
+        if (!ttsReady || engine == null) {
             return;
         }
         try {
-            tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "duelist");
-        } catch (Throwable ignored) {
+            int result = engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, "duelist");
+            if (result != TextToSpeech.SUCCESS) {
+                Log.w("StickDuelist", "TTS rejected an announcement (status " + result + ")");
+            }
+        } catch (RuntimeException e) {
+            Log.w("StickDuelist", "Could not speak announcement", e);
         }
     }
 
@@ -121,14 +171,44 @@ public final class MainActivity extends Activity {
                 // compatible duration-based API for Android 7.x.
                 vibrator.vibrate(ms);
             }
-        } catch (Throwable ignored) {
+        } catch (RuntimeException e) {
+            Log.w("StickDuelist", "Could not vibrate device", e);
         }
     }
 
-    static void keepBright(View v, boolean on) {
-        try {
-            v.setKeepScreenOn(on);
-        } catch (Throwable ignored) {
+    static void keepBright(final View v, final boolean on) {
+        if (v == null) {
+            return;
+        }
+        final MainActivity owner = instance;
+        Runnable update = new Runnable() {
+            @Override
+            public void run() {
+                if (owner != null && (instance != owner || owner.view != v)) {
+                    return;
+                }
+                try {
+                    v.setKeepScreenOn(on);
+                } catch (RuntimeException e) {
+                    Log.w("StickDuelist", "Could not update view keep-awake state", e);
+                }
+                if (owner != null) {
+                    try {
+                        if (on) {
+                            owner.getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                        } else {
+                            owner.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                        }
+                    } catch (RuntimeException e) {
+                        Log.w("StickDuelist", "Could not update window keep-awake state", e);
+                    }
+                }
+            }
+        };
+        if (owner != null) {
+            owner.runOnUiThread(update);
+        } else {
+            v.post(update);
         }
     }
 
@@ -149,11 +229,14 @@ public final class MainActivity extends Activity {
         super.onPause();
         if (view != null) {
             view.pauseLoop();
+            keepBright(view, false);
         }
-        if (tts != null) {
+        TextToSpeech engine = tts;
+        if (engine != null) {
             try {
-                tts.stop();
-            } catch (Throwable ignored) {
+                engine.stop();
+            } catch (RuntimeException e) {
+                Log.w("StickDuelist", "Could not stop TTS on pause", e);
             }
         }
     }
@@ -181,18 +264,19 @@ public final class MainActivity extends Activity {
     protected void onDestroy() {
         super.onDestroy();
         if (instance == this) {
-            if (tts != null) {
+            keepBright(view, false);
+            ttsGeneration++;
+            TextToSpeech engine = tts;
+            ttsReady = false;
+            tts = null;
+            if (engine != null) {
                 try {
-                    tts.shutdown();
-                } catch (Throwable ignored) {
+                    engine.shutdown();
+                } catch (RuntimeException e) {
+                    Log.w("StickDuelist", "Could not shut down TTS engine", e);
                 }
             }
-            tts = null;
-            ttsReady = false;
-            try {
-                SoundFx.release();
-            } catch (Throwable ignored) {
-            }
+            SoundFx.release();
             instance = null;
         }
     }

@@ -2094,6 +2094,82 @@ public class SmokeTest {
     }
 
     @Test
+    public void jumpSupportsShortHopsLandingBufferAndEdgeGrace() {
+        Maps.Arena arena = Maps.ALL[0];
+        float dt = 1f / 60f;
+        float floorY = arena.platforms.get(0).r.top - Fighter.FEET;
+
+        Fighter tap = new Fighter(0, "TAP", 600f, floorY, false);
+        tap.reset(600f, floorY);
+        tap.spawnT = 0f;
+        float tapStart = tap.y;
+        tap.setJumpInputHeld(true);
+        tap.input(0f, 0f, -1f, true, false, false);
+        tap.update(dt, arena, true, true);
+        tap.setJumpInputHeld(false);
+        float tapHeight = tapStart - tap.y;
+        for (int i = 0; i < 70 && !tap.onGround; i++) {
+            tap.input(0f, 1f, 0f, false, false, false);
+            tap.update(dt, arena, true, true);
+            tapHeight = Math.max(tapHeight, tapStart - tap.y);
+        }
+        assertTrue("quickly releasing up should make a controlled short hop: " + tapHeight,
+                tapHeight >= 35f && tapHeight < 90f);
+
+        Fighter held = new Fighter(0, "HELD", 600f, floorY, false);
+        held.reset(600f, floorY);
+        held.spawnT = 0f;
+        float heldStart = held.y;
+        for (int i = 0; i < 16; i++) {
+            held.setJumpInputHeld(true);
+            held.input(0f, 0f, -1f, i == 0, false, false);
+            held.update(dt, arena, true, true);
+        }
+        held.setJumpInputHeld(false);
+        float heldHeight = heldStart - held.y;
+        for (int i = 0; i < 70 && !held.onGround; i++) {
+            held.input(0f, 1f, 0f, false, false, false);
+            held.update(dt, arena, true, true);
+            heldHeight = Math.max(heldHeight, heldStart - held.y);
+        }
+        assertTrue("holding up should retain enough height for arena tiers: " + heldHeight,
+                heldHeight >= 155f);
+        assertTrue("tap and hold should have visibly different jump heights",
+                heldHeight - tapHeight >= 75f);
+
+        Fighter buffered = new Fighter(0, "BUFFER", 600f, floorY - 5f, false);
+        buffered.reset(600f, floorY - 5f);
+        buffered.spawnT = 0f;
+        buffered.onGround = false;
+        buffered.vy = 200f;
+        buffered.setJumpInputHeld(true);
+        buffered.input(0f, 0f, -1f, true, false, false);
+        buffered.update(dt, arena, true, true);
+        buffered.setJumpInputHeld(false);
+        boolean bufferedLaunch = false;
+        for (int i = 0; i < 5 && !bufferedLaunch; i++) {
+            buffered.input(0f, 1f, 0f, false, false, false);
+            buffered.update(dt, arena, true, true);
+            bufferedLaunch = buffered.jumpedThisFrame;
+        }
+        assertTrue("a jump pressed just before landing should launch on touchdown", bufferedLaunch);
+        assertTrue("the buffered tap should still be cut to a short hop", buffered.vy < -300f);
+
+        Maps.Platform upper = arena.platforms.get(1);
+        Fighter coyote = new Fighter(0, "COYOTE", upper.r.centerX(), upper.r.top - Fighter.FEET, false);
+        coyote.reset(upper.r.centerX(), upper.r.top - Fighter.FEET);
+        coyote.spawnT = 0f;
+        coyote.update(dt, arena, true, true); // seed the grounded grace timer
+        coyote.x = upper.r.right + Fighter.HALF_W + 4f;
+        coyote.onGround = false;
+        coyote.update(dt, arena, true, true); // leave the ledge, still inside grace
+        coyote.input(0f, 1f, 0f, true, false, false);
+        coyote.update(dt, arena, true, true);
+        assertTrue("a jump just after stepping off a ledge should use coyote time",
+                !coyote.onGround && coyote.vy < -500f);
+    }
+
+    @Test
     public void bossesAndCpuOpponentsUseDistinctArchetypes() throws Exception {
         boot();
         game.debugStartMatch(3, 8); // M_BOSS
@@ -2299,7 +2375,7 @@ public class SmokeTest {
         assertTrue("Giant Gear must scale weaponReach by 1.55x",
                 game.debugFighter(0).weaponReach() > normalReach * 1.45f);
 
-        // Super Jump boosts jump impulse well above the -685 base velocity
+        // Super Jump boosts launch speed well above the -728 px/s base jump
         game.debugSetBattleModifier(Game.MOD_SUPER_JUMP);
         Fighter jumper = game.debugFighter(0);
         jumper.onGround = true;
@@ -2338,7 +2414,7 @@ public class SmokeTest {
         assertTrue("fighter starts grounded on floor below ledge", f.onGround);
 
         f.jump();
-        assertTrue("jump velocity is calm and controlled", f.vy > -720f && f.vy < -640f);
+        assertTrue("jump velocity is calm and controlled", f.vy > -735f && f.vy < -640f);
 
         float prevY = f.y;
         boolean landedOnOverhead = false;
