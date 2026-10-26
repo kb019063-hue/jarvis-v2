@@ -653,6 +653,291 @@ public final class Weapons {
         g.reset();
     }
 
+    /**
+     * Draws the zero-text Primary Attack button icon centered at (x, y):
+     * - MELEE weapons: a bold clenched striking hand / fist silhouette.
+     * - RANGED & THROW weapons: a crisp circular target reticle with crossed horizontal & vertical sightlines.
+     */
+    public static void drawAttackGlyph(Painter g, int weapon, float x, float y,
+                                       float scale, boolean active) {
+        int idx = (weapon >= 0 && weapon < COUNT) ? weapon : FIST;
+        boolean melee = DEFS[idx].type == MELEE;
+        int wCol = DEFS[idx].color;
+        int fg = active ? 0xFFFFF6D6 : 0xFFF4F7FF;
+        g.c.save();
+        g.c.translate(x, y);
+        g.c.scale(scale, scale);
+        if (melee) {
+            // Bold striking hand / clenched fist (4 curled knuckles + palm + tucked thumb bar)
+            g.rrect(-10.5f, -3.5f, 21f, 14.5f, 5f, 0x55000000);
+            g.rrect(-9.5f, -2.5f, 19f, 12.5f, 4.5f, fg);
+            g.rrect(-6.5f, 8.5f, 13f, 4.2f, 2f, wCol);
+            for (int k = 0; k < 4; k++) {
+                float kx = -9.2f + k * 4.7f;
+                g.rrect(kx - 0.4f, -11.2f, 4.6f, 10.2f, 2.2f, 0x660B1020);
+                g.rrect(kx, -10.6f, 3.9f, 9.2f, 1.9f, fg);
+            }
+            // Tucked thumb locked across the front of the fist
+            g.rrect(-10.2f, -2.8f, 12.6f, 5.2f, 2.5f, 0x660B1020);
+            g.rrect(-9.6f, -2.2f, 11.4f, 4.1f, 2.0f, 0xFFFFFFFF);
+            // Kinetic knuckle impact crest above fist
+            int crestCol = active ? 0xFFFFD166 : Painter.withAlpha(wCol, 215);
+            g.stroke(-6.5f, -13.8f, 0f, -15.5f, 2.0f, crestCol);
+            g.stroke(0f, -15.5f, 6.5f, -13.8f, 2.0f, crestCol);
+        } else {
+            // Precision Target Reticle: outer circle + inner ring + horizontal & vertical crosshairs
+            g.line.setColor(0x55000000);
+            g.line.setStrokeWidth(4.0f);
+            g.c.drawCircle(0f, 0f, 11.2f, g.line);
+
+            g.line.setColor(fg);
+            g.line.setStrokeWidth(2.5f);
+            g.c.drawCircle(0f, 0f, 11.2f, g.line);
+
+            g.line.setColor(Painter.withAlpha(wCol, 225));
+            g.line.setStrokeWidth(1.6f);
+            g.c.drawCircle(0f, 0f, 5.2f, g.line);
+
+            // Horizontal & vertical crossed target bars through the circle
+            g.stroke(-15.5f, 0f, -2.8f, 0f, 2.3f, fg);
+            g.stroke(2.8f, 0f, 15.5f, 0f, 2.3f, fg);
+            g.stroke(0f, -15.5f, 0f, -2.8f, 2.3f, fg);
+            g.stroke(0f, 2.8f, 0f, 15.5f, 2.3f, fg);
+
+            // Glowing bullseye center
+            g.circle(0f, 0f, 2.2f, active ? 0xFFFFD166 : wCol);
+        }
+        g.c.restore();
+        g.reset();
+    }
+
+    /**
+     * Draws a bespoke zero-text Special Skill emblem centered at (x, y) representing
+     * what the equipped weapon's Special Move actually unleashes (plasma burst, storm bolt,
+     * cyclone discs, frost nova, flame crest, cluster blast, vortex rift, auto-turret, etc.).
+     */
+    public static void drawSkillGlyph(Painter g, int weapon, float x, float y,
+                                      float scale, boolean ready) {
+        int idx = (weapon >= 0 && weapon < COUNT) ? weapon : FIST;
+        int baseCol = DEFS[idx].color;
+        int c = ready ? baseCol : Painter.withAlpha(baseCol, 150);
+        int hi = ready ? 0xFFFFFFFF : 0x99DCE6FF;
+        int gold = ready ? 0xFFFFE38A : 0x77CBD5E1;
+
+        g.c.save();
+        g.c.translate(x, y);
+        g.c.scale(scale, scale);
+
+        switch (idx) {
+            case LASER_GUN:
+            case ENERGY_BLADE:
+            case TWINBLADE: {
+                // Plasma Surge: radiant plasma core + orbital ring + tri-beam energy rays
+                g.circle(0f, 0f, 9.5f, Painter.withAlpha(c, ready ? 85 : 40));
+                g.line.setColor(c);
+                g.line.setStrokeWidth(1.9f);
+                g.c.drawCircle(0f, 0f, 10.5f, g.line);
+                g.stroke(-2f, 0f, 14.5f, -7.5f, 2.3f, c);
+                g.stroke(-2f, 0f, 15.5f, 0f, 2.7f, hi);
+                g.stroke(-2f, 0f, 14.5f, 7.5f, 2.3f, c);
+                g.circle(-2f, 0f, 5.2f, c);
+                g.circle(-2f, 0f, 2.5f, hi);
+                break;
+            }
+            case TESLA_COIL:
+            case KATANA: {
+                // High-Voltage Lightning Bolt + Storm Fork
+                g.circle(0f, 0f, 9f, Painter.withAlpha(c, ready ? 70 : 30));
+                g.stroke(3f, -13.5f, -5.5f, -1.5f, 3.0f, c);
+                g.stroke(-5.5f, -1.5f, 2.5f, -1.5f, 3.0f, hi);
+                g.stroke(2.5f, -1.5f, -4.5f, 13.5f, 3.0f, c);
+                g.stroke(5.5f, -6f, 11.5f, -10.5f, 1.8f, gold);
+                g.stroke(5.5f, 4f, 11.5f, 8.5f, 1.8f, gold);
+                break;
+            }
+            case SNIPER: {
+                // High-Caliber Piercing Rail Streak + Recoil Vault Chevrons
+                g.stroke(-14.5f, 2f, 14.5f, -2f, 3.0f, c);
+                g.stroke(-12f, 1.6f, 13f, -1.8f, 1.4f, hi);
+                g.stroke(2f, -8.5f, 9.5f, -1.2f, 2.3f, gold);
+                g.stroke(9.5f, -1.2f, 3.5f, 7.2f, 2.3f, gold);
+                g.stroke(-7f, -7f, -1f, -0.2f, 2.0f, c);
+                g.stroke(-1f, -0.2f, -6f, 6.8f, 2.0f, c);
+                break;
+            }
+            case BOMB:
+            case ROCKET: {
+                // Explosive Cluster Starburst Detonation
+                for (int i = 0; i < 8; i++) {
+                    float a = i * 0.7853982f;
+                    float len = (i & 1) == 0 ? 13.8f : 9.6f;
+                    g.stroke(0f, 0f, (float) Math.cos(a) * len, (float) Math.sin(a) * len,
+                            (i & 1) == 0 ? 2.6f : 2.0f, (i & 1) == 0 ? c : gold);
+                }
+                g.circle(0f, 0f, 5.4f, c);
+                g.circle(0f, 0f, 2.6f, hi);
+                break;
+            }
+            case FLAMETHROWER: {
+                // Dragon Breath Flame Crest
+                g.oval(0f, 2.5f, 9.2f, 11.5f, c);
+                g.stroke(-5f, -3f, -1.5f, -13.5f, 3.4f, c);
+                g.stroke(5f, -3f, 2.0f, -12.5f, 3.2f, c);
+                g.stroke(0f, 4f, 0f, -14.5f, 4.0f, gold);
+                g.oval(0f, 4.5f, 4.8f, 6.5f, hi);
+                break;
+            }
+            case ICE_STAFF: {
+                // 6-Axis Crystalline Frost Nova
+                for (int i = 0; i < 3; i++) {
+                    float a = i * 1.0471976f;
+                    float dx = (float) Math.cos(a) * 13f;
+                    float dy = (float) Math.sin(a) * 13f;
+                    g.stroke(-dx, -dy, dx, dy, 2.3f, c);
+                }
+                g.circle(0f, 0f, 4.2f, hi);
+                g.circle(0f, 0f, 2.0f, c);
+                break;
+            }
+            case PORTAL_GUN:
+            case SCEPTER:
+            case BLINK_DAGGER:
+            case SCROLL: {
+                // Swirling Dimensional Rift / Phase Blink Vortex
+                g.oval(-3.5f, 0f, 6.5f, 11.5f, Painter.withAlpha(c, ready ? 90 : 40));
+                g.line.setColor(c);
+                g.line.setStrokeWidth(2.4f);
+                g.c.drawCircle(-2f, 0f, 8.8f, g.line);
+                g.line.setColor(gold);
+                g.line.setStrokeWidth(2.0f);
+                g.c.drawCircle(3f, 0f, 6.2f, g.line);
+                g.circle(0.5f, 0f, 3.0f, hi);
+                break;
+            }
+            case VORTEX_BLADE:
+            case DUAL_SABERS:
+            case BOOMERANG:
+            case SHURIKEN:
+            case FLAIL:
+            case LIGHT_WHEELS:
+            case YOYO:
+            case UMBRELLA: {
+                // 4-Blade Cyclone Whirlwind Spiral
+                g.line.setColor(Painter.withAlpha(c, ready ? 160 : 80));
+                g.line.setStrokeWidth(2.0f);
+                g.c.drawCircle(0f, 0f, 9.8f, g.line);
+                for (int i = 0; i < 4; i++) {
+                    float a0 = i * 1.5707963f + 0.35f;
+                    float a1 = a0 + 0.85f;
+                    g.stroke((float) Math.cos(a0) * 4.2f, (float) Math.sin(a0) * 4.2f,
+                            (float) Math.cos(a1) * 13.5f, (float) Math.sin(a1) * 13.5f,
+                            2.7f, (i & 1) == 0 ? c : hi);
+                }
+                g.circle(0f, 0f, 3.2f, gold);
+                break;
+            }
+            case HAMMER:
+            case GAUNTLETS:
+            case PICKAXE:
+            case BATTLE_GUITAR:
+            case BELL: {
+                // Quake Slam / Sonic Shockwave Rings
+                g.stroke(0f, -13.5f, 0f, 2.5f, 3.2f, hi);
+                g.stroke(-5.5f, -2.5f, 0f, 3.5f, 2.8f, hi);
+                g.stroke(5.5f, -2.5f, 0f, 3.5f, 2.8f, hi);
+                g.stroke(-13.5f, 7.5f, 13.5f, 7.5f, 2.8f, c);
+                g.stroke(-9.5f, 11.8f, 9.5f, 11.8f, 2.2f, gold);
+                break;
+            }
+            case BOW:
+            case CROSSBOW:
+            case PISTOL:
+            case KUNAI:
+            case CARDS: {
+                // Multi-Projectile Spread Fan Volley
+                float[] angs = { -0.46f, 0f, 0.46f };
+                for (int i = 0; i < 3; i++) {
+                    float a = angs[i];
+                    float ca = (float) Math.cos(a);
+                    float sa = (float) Math.sin(a);
+                    float x0 = -10f + Math.abs(i - 1) * 1.5f;
+                    float x1 = 12.5f;
+                    float tx = x1 * ca;
+                    float ty = x1 * sa;
+                    g.stroke(x0 * ca, x0 * sa, tx, ty, i == 1 ? 2.6f : 2.1f, i == 1 ? hi : c);
+                    g.circle(tx, ty, 2.1f, gold);
+                }
+                break;
+            }
+            case WAND:
+            case GRIMOIRE:
+            case METEOR_STAFF:
+            case TITAN_GAUNTLET: {
+                // Astral Starfall / Cosmic Nova Star
+                g.stroke(-13.5f, 0f, 13.5f, 0f, 2.6f, c);
+                g.stroke(0f, -13.5f, 0f, 13.5f, 2.6f, c);
+                g.stroke(-8.5f, -8.5f, 8.5f, 8.5f, 2.0f, gold);
+                g.stroke(-8.5f, 8.5f, 8.5f, -8.5f, 2.0f, gold);
+                g.circle(0f, 0f, 4.4f, c);
+                g.circle(0f, 0f, 2.2f, hi);
+                break;
+            }
+            case POTION: {
+                // Alchemist Elixir Flask + 3 Splash Droplets
+                g.circle(0f, 4.2f, 7.5f, c);
+                g.rrect(-3f, -7.5f, 6f, 5.5f, 1.5f, hi);
+                g.circle(-8.5f, -8.5f, 2.3f, gold);
+                g.circle(0f, -12f, 2.5f, hi);
+                g.circle(8.5f, -8.5f, 2.3f, c);
+                break;
+            }
+            case WRENCH: {
+                // Deployable Auto-Turret Sentry
+                g.stroke(-8f, 11f, -2f, 2f, 2.5f, c);
+                g.stroke(8f, 11f, 2f, 2f, 2.5f, c);
+                g.rrect(-8f, -5.5f, 13f, 8.5f, 2.5f, c);
+                g.stroke(5f, -2f, 14f, -2f, 3.0f, hi);
+                g.circle(14.5f, -2f, 2.3f, gold);
+                break;
+            }
+            case CHAIN_HOOK:
+            case WHIP: {
+                // Harpoon Yank / Crackling Snare Lash
+                g.stroke(-13.5f, 7f, -3f, -3f, 2.5f, c);
+                g.stroke(-3f, -3f, 4f, 3f, 2.5f, c);
+                g.stroke(4f, 3f, 13f, -7f, 2.8f, hi);
+                g.stroke(7f, -7.5f, 13f, -7f, 2.4f, gold);
+                g.stroke(12.5f, -1f, 13f, -7f, 2.4f, gold);
+                break;
+            }
+            case SCYTHE: {
+                // Crescent Soul-Reap Arc
+                g.line.setColor(c);
+                g.line.setStrokeWidth(3.4f);
+                g.c.drawCircle(1.5f, 0f, 10.5f, g.line);
+                g.circle(5.5f, 1.5f, 8.2f, 0xCC0D1322);
+                g.circle(-2f, -1f, 3.2f, hi);
+                break;
+            }
+            default: {
+                // Blazing Kinetic Dash / Lunge Chevrons (Sword, Spear, Trident, Fists, Boots, Tonfa, etc.)
+                g.stroke(-13.5f, 0f, 9.5f, 0f, 2.6f, c);
+                g.stroke(-5.5f, -8f, 2.5f, 0f, 2.6f, c);
+                g.stroke(2.5f, 0f, -5.5f, 8f, 2.6f, c);
+                g.stroke(2.5f, -9.5f, 12.5f, 0f, 3.0f, hi);
+                g.stroke(12.5f, 0f, 2.5f, 9.5f, 3.0f, hi);
+                if (idx == TRIDENT) {
+                    g.circle(13.5f, -5.5f, 1.9f, gold);
+                    g.circle(13.5f, 5.5f, 1.9f, gold);
+                }
+                break;
+            }
+        }
+
+        g.c.restore();
+        g.reset();
+    }
+
     private Weapons() {
     }
 }

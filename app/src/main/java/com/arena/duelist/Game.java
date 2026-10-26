@@ -456,7 +456,12 @@ public final class Game {
     private final Stick stickB = new Stick();
     private final Stick stickC = new Stick();
     private final Stick stickD = new Stick();
+    private final ActionBtn atkBtnA = new ActionBtn();
+    private final ActionBtn skillBtnA = new ActionBtn();
+    private final ActionBtn atkBtnB = new ActionBtn();
+    private final ActionBtn skillBtnB = new ActionBtn();
     private final RectF pauseRect = new RectF();
+    private float tmpAimX, tmpAimY;
     // Draw scratch. Every one of these used to be allocated inside a per-frame
     // draw method; see Draw.java in tools/verify for the before/after count.
     private final RectF drawRect = new RectF();
@@ -547,6 +552,10 @@ public final class Game {
             stickB.setBase(viewW - 80f, viewH - 80f, r);
             stickC.setBase(80f, 146f, r);
             stickD.setBase(viewW - 80f, 146f, r);
+            atkBtnA.set(0f, 0f, 0f, false);
+            skillBtnA.set(0f, 0f, 0f, false);
+            atkBtnB.set(0f, 0f, 0f, false);
+            skillBtnB.set(0f, 0f, 0f, false);
             pauseRect.set(viewW * 0.5f + 76f, 82f, viewW * 0.5f + 116f, 122f);
         } else {
             float stickY = viewH - 92f;
@@ -556,6 +565,30 @@ public final class Game {
             stickB.setBase(rightX, stickY, 74f);
             stickC.setBase(leftX, 152f, 60f);
             stickD.setBase(rightX, 152f, 60f);
+            boolean twoHumans = isLocal() || (mode == M_PARTY && partyHumans == 2);
+            if (isFootball()) {
+                atkBtnA.set(0f, 0f, 0f, false);
+                skillBtnA.set(0f, 0f, 0f, false);
+                atkBtnB.set(0f, 0f, 0f, false);
+                skillBtnB.set(0f, 0f, 0f, false);
+            } else if (!twoHumans) {
+                // Dedicated right-hand arcade cluster for 1P combat: large Primary Attack + Special Skill
+                atkBtnA.set(viewW - 84f, viewH - 84f, 43f, true);
+                skillBtnA.set(viewW - 180f, viewH - 60f, 33f, true);
+                atkBtnB.set(0f, 0f, 0f, false);
+                skillBtnB.set(0f, 0f, 0f, false);
+            } else if (viewW >= 760f) {
+                // Compact symmetrical side clusters beside each stick in 2P Local widescreen play
+                atkBtnA.set(234f, viewH - 58f, 28f, true);
+                skillBtnA.set(220f, viewH - 124f, 22f, true);
+                atkBtnB.set(viewW - 234f, viewH - 58f, 28f, true);
+                skillBtnB.set(viewW - 220f, viewH - 124f, 22f, true);
+            } else {
+                atkBtnA.set(0f, 0f, 0f, false);
+                skillBtnA.set(0f, 0f, 0f, false);
+                atkBtnB.set(0f, 0f, 0f, false);
+                skillBtnB.set(0f, 0f, 0f, false);
+            }
             pauseRect.set(viewW - 60f, 88f, viewW - 20f, 128f);
         }
     }
@@ -591,23 +624,35 @@ public final class Game {
                 if (activeFighterCount >= 3 && !fighters[2].cpu && stickC.grab(id, x, y)) return;
                 if (activeFighterCount >= 4 && !fighters[3].cpu && stickD.grab(id, x, y)) return;
             } else if (isLocal() || (mode == M_PARTY && partyHumans == 2)) {
-                // One stick per player: hold to move/aim/attack, release for
-                // the equipped weapon's skill. No separate button clusters.
                 if (stickA.grab(id, x, y)) {
                     return;
                 }
                 if (stickB.grab(id, x, y)) {
                     return;
                 }
-            } else if (x < viewW * 0.50f) {
-                if (profile.fixedStick) {
-                    if (stickA.grabFixed(id, x, y)) {
-                        return;
-                    }
-                } else {
-                    // The single-player stick floats to the thumb on the left half.
-                    if (stickA.grabAnywhere(id, x, y)) {
-                        return;
+                if (atkBtnA.grab(id, x, y) || skillBtnA.grab(id, x, y)) {
+                    stickA.actionBtnUsedThisHold = true;
+                    return;
+                }
+                if (atkBtnB.grab(id, x, y) || skillBtnB.grab(id, x, y)) {
+                    stickB.actionBtnUsedThisHold = true;
+                    return;
+                }
+            } else {
+                if (atkBtnA.grab(id, x, y) || skillBtnA.grab(id, x, y)) {
+                    stickA.actionBtnUsedThisHold = true;
+                    return;
+                }
+                if (x < viewW * 0.50f) {
+                    if (profile.fixedStick) {
+                        if (stickA.grabFixed(id, x, y)) {
+                            return;
+                        }
+                    } else {
+                        // The single-player stick floats to the thumb on the left half.
+                        if (stickA.grabAnywhere(id, x, y)) {
+                            return;
+                        }
                     }
                 }
             }
@@ -671,6 +716,10 @@ public final class Game {
         stickB.move(id, x, y);
         stickC.move(id, x, y);
         stickD.move(id, x, y);
+        atkBtnA.move(id, x, y);
+        skillBtnA.move(id, x, y);
+        atkBtnB.move(id, x, y);
+        skillBtnB.move(id, x, y);
     }
 
     public synchronized void pointerUp(int id, float sx, float sy) {
@@ -686,17 +735,42 @@ public final class Game {
             }
             return;
         }
+        if (skillBtnA.pointer == id) {
+            skillBtnA.move(id, x, y);
+            if (screen == S_PLAY && !paused && phase == PH_FIGHT && !skillBtnA.firedThisHold) {
+                fireDedicatedSkillBtn(fighters[0], stickA, atkBtnA, skillBtnA);
+            }
+            skillBtnA.release();
+            return;
+        }
+        if (skillBtnB.pointer == id) {
+            skillBtnB.move(id, x, y);
+            if (screen == S_PLAY && !paused && phase == PH_FIGHT && !skillBtnB.firedThisHold
+                    && activeFighterCount >= 2 && !fighters[1].cpu) {
+                fireDedicatedSkillBtn(fighters[1], stickB, atkBtnB, skillBtnB);
+            }
+            skillBtnB.release();
+            return;
+        }
+        if (atkBtnA.pointer == id) {
+            atkBtnA.release();
+            return;
+        }
+        if (atkBtnB.pointer == id) {
+            atkBtnB.release();
+            return;
+        }
         if (stickA.pointer == id) {
             // ACTION_UP can carry a newer position than the last MOVE event.
             // Sample it before interpreting the release direction.
             stickA.move(id, x, y);
-            if (screen == S_PLAY && !paused && phase == PH_FIGHT) {
+            if (screen == S_PLAY && !paused && phase == PH_FIGHT && !stickA.actionBtnUsedThisHold) {
                 stickA.skillFiredThisHold = triggerHumanAbility(fighters[0], stickA);
             }
         }
         if ((isLocal() || (mode == M_PARTY && partyHumans >= 2)) && stickB.pointer == id) {
             stickB.move(id, x, y);
-            if (screen == S_PLAY && !paused && phase == PH_FIGHT) {
+            if (screen == S_PLAY && !paused && phase == PH_FIGHT && !stickB.actionBtnUsedThisHold) {
                 stickB.skillFiredThisHold = triggerHumanAbility(fighters[1], stickB);
             }
         }
@@ -727,6 +801,10 @@ public final class Game {
         stickB.release();
         stickC.release();
         stickD.release();
+        atkBtnA.release();
+        skillBtnA.release();
+        atkBtnB.release();
+        skillBtnB.release();
         for (int i = 0; i < activeFighterCount; i++) {
             fighters[i].queuedSkillT = 0f;
         }
@@ -2132,24 +2210,16 @@ public final class Game {
 
     private void readControls(float dt) {
         Fighter a = fighters[0];
-        if (stickA.active()) {
-            applyStick(a, stickA, dt);
-        } else {
-            stickA.tickIdle(dt);
-            a.input(0, a.facing, 0, false, false, false);
-        }
+        readHumanFighterControls(a, stickA, atkBtnA, skillBtnA, dt);
 
         for (int i = 1; i < activeFighterCount; i++) {
             Fighter fi = fighters[i];
             if (fi.dead) continue;
             if (!fi.cpu) {
                 Stick st = i == 1 ? stickB : (i == 2 ? stickC : stickD);
-                if (st.active()) {
-                    applyStick(fi, st, dt);
-                } else {
-                    st.tickIdle(dt);
-                    fi.input(0, fi.facing, 0, false, false, false);
-                }
+                ActionBtn ab = i == 1 ? atkBtnB : null;
+                ActionBtn sb = i == 1 ? skillBtnB : null;
+                readHumanFighterControls(fi, st, ab, sb, dt);
             } else {
                 Fighter target = nearestEnemy(fi);
                 Cpu brain = i == 1 ? cpu : (i == 2 ? cpu2 : cpu3);
@@ -2184,8 +2254,133 @@ public final class Game {
         }
     }
 
-    /** Supreme-Duelist-style one-stick input with quick double-move evasion, live blade-whip & downward parry. */
+    /**
+     * Unified human control reader combining the movement/evasion stick with the
+     * dedicated Attack (Hand / Target) and Special Skill buttons so players can
+     * stand completely still to snipe, drag-aim 360 degrees, kite backwards while
+     * firing forward, or use classic one-stick inputs with zero conflict.
+     */
+    private void readHumanFighterControls(Fighter f, Stick s, ActionBtn atkB, ActionBtn sklB, float dt) {
+        if (atkB != null) atkB.tick(dt);
+        if (sklB != null) sklB.tick(dt);
+
+        boolean atkHeld = atkB != null && atkB.active();
+        boolean sklHeld = sklB != null && sklB.active();
+
+        // Stationary hold on Special Skill button (>= 0.14s without dragging) fires right in place
+        // (and if held while recharging, fires the instant abilityT reaches 0!).
+        if (sklHeld && !sklB.dragged && !sklB.firedThisHold && sklB.holdAge >= 0.14f) {
+            if (f.abilityT <= 0f) {
+                if (fireDedicatedSkillBtn(f, s, atkB, sklB)) {
+                    sklB.firedThisHold = true;
+                }
+            }
+        }
+
+        if (s.active()) {
+            if (atkHeld || sklHeld) {
+                s.actionBtnUsedThisHold = true;
+            }
+            applyStick(f, s, atkB, sklB, dt);
+        } else {
+            s.tickIdle(dt);
+            if (atkHeld) {
+                resolveButtonAim(f, null, atkB, false);
+                f.input(0f, tmpAimX, tmpAimY, false, true, false);
+            } else if (sklHeld && sklB.dragged) {
+                // Live 360-degree weapon preview while dragging the Special Skill button!
+                resolveButtonAim(f, null, sklB, true);
+                f.input(0f, tmpAimX, tmpAimY, false, false, false);
+            } else {
+                f.input(0f, f.facing, 0f, false, false, false);
+            }
+        }
+    }
+
+    /** Computes smart target-lock or dragged-button aim into (tmpAimX, tmpAimY) without allocating. */
+    private void resolveButtonAim(Fighter f, Stick s, ActionBtn btn, boolean forSkill) {
+        if (btn != null && btn.dragged) {
+            float bl = (float) Math.sqrt(btn.dx * btn.dx + btn.dy * btn.dy);
+            if (bl >= 0.20f) {
+                tmpAimX = btn.dx / bl;
+                tmpAimY = btn.dy / bl;
+                return;
+            }
+        }
+        if (s != null && s.active()) {
+            float sl = (float) Math.sqrt(s.dx * s.dx + s.dy * s.dy);
+            if (sl >= 0.20f) {
+                // If kiting away from an enemy with a ranged/thrown weapon while pressing Attack,
+                // keep the weapon trained on the enemy unless the player explicitly dragged atkBtn!
+                boolean ranged = Weapons.DEFS[f.weapon].type != Weapons.MELEE;
+                Fighter foe = nearestEnemy(f);
+                boolean retreating = !forSkill && ranged && foe != null && !foe.dead
+                        && ((foe.x - f.x) * s.dx < -15f);
+                if (!retreating) {
+                    tmpAimX = s.dx / sl;
+                    tmpAimY = s.dy / sl;
+                    return;
+                }
+            }
+        }
+        Fighter foe = nearestEnemy(f);
+        if (foe != null && !foe.dead) {
+            float dx = foe.x - f.x;
+            float dy = (foe.y - 6f) - (f.y - 6f);
+            boolean ranged = Weapons.DEFS[f.weapon].type != Weapons.MELEE;
+            if (ranged || forSkill || (Math.abs(dx) <= f.weaponReach() + 95f && Math.abs(dy) < 80f)) {
+                float len = (float) Math.sqrt(dx * dx + dy * dy);
+                if (len > 1f) {
+                    tmpAimX = dx / len;
+                    tmpAimY = ranged ? Math.max(-0.82f, Math.min(0.82f, dy / len))
+                            : (forSkill ? dy / len : 0f);
+                    float n = (float) Math.sqrt(tmpAimX * tmpAimX + tmpAimY * tmpAimY);
+                    if (n > 0.01f) {
+                        tmpAimX /= n;
+                        tmpAimY /= n;
+                    }
+                    return;
+                }
+            }
+        }
+        tmpAimX = f.facing;
+        tmpAimY = 0f;
+    }
+
+    /** Fires or buffers the equipped weapon's Special Skill from the dedicated Special Skill button. */
+    private boolean fireDedicatedSkillBtn(Fighter f, Stick s, ActionBtn atkB, ActionBtn sklB) {
+        if (f.dead || f.down || isFootball()) {
+            return false;
+        }
+        if (sklB != null && sklB.dragged) {
+            resolveButtonAim(f, s, sklB, true);
+        } else if (atkB != null && atkB.active() && atkB.dragged) {
+            resolveButtonAim(f, s, atkB, true);
+        } else {
+            resolveButtonAim(f, s, null, true);
+        }
+        s.actionBtnUsedThisHold = true;
+        if (useAbility(f, tmpAimX, tmpAimY)) {
+            f.queuedSkillT = 0f;
+            if (sklB != null) sklB.pressFlashT = 0.22f;
+            return true;
+        }
+        if (f.spawnT <= 0f && f.hurtT <= 0f
+                && (f.mantleT > 0f || (f.abilityT > 0f && f.abilityT <= 0.25f))) {
+            f.queuedSkillDx = tmpAimX;
+            f.queuedSkillDy = tmpAimY;
+            f.queuedSkillT = 0.25f;
+            return true;
+        }
+        return false;
+    }
+
     private void applyStick(Fighter f, Stick s, float dt) {
+        applyStick(f, s, null, null, dt);
+    }
+
+    /** Supreme-Duelist-style one-stick input with quick double-move evasion, live blade-whip & downward parry. */
+    private void applyStick(Fighter f, Stick s, ActionBtn atkB, ActionBtn sklB, float dt) {
         float jx = s.dx;
         float jy = s.dy;
         float mag = (float) Math.sqrt(jx * jx + jy * jy);
@@ -2320,7 +2515,18 @@ public final class Game {
         } else {
             s.intentAge += dt;
         }
-        boolean attack = mag > 0.32f && !shield && s.downSlashT <= 0f;
+        boolean attack = (mag > 0.32f && !shield && s.downSlashT <= 0f)
+                || (atkB != null && atkB.active());
+        if (atkB != null && atkB.active()) {
+            shield = false;
+            resolveButtonAim(f, s, atkB, false);
+            ax = tmpAimX;
+            ay = tmpAimY;
+        } else if (sklB != null && sklB.active() && sklB.dragged) {
+            resolveButtonAim(f, s, sklB, true);
+            ax = tmpAimX;
+            ay = tmpAimY;
+        }
         f.input(mx, ax, ay, jump, attack, shield);
     }
 
@@ -6844,12 +7050,135 @@ public final class Game {
         if (mode == M_PARTY && partyHumans >= 4 && activeFighterCount >= 4) {
             drawStick(g, stickD, PARTY_COLOR_4, fighters[3]);
         }
+        if (atkBtnA.enabled) {
+            drawActionCluster(g, atkBtnA, skillBtnA, fighters[0], 0xFF4D9BFF);
+        }
+        if (atkBtnB.enabled && activeFighterCount >= 2 && !fighters[1].cpu) {
+            drawActionCluster(g, atkBtnB, skillBtnB, fighters[1], 0xFFFF6B8A);
+        }
 
         // pause
         g.rrect(pauseRect.left, pauseRect.top, pauseRect.width(), pauseRect.height(), 10,
                 0x66000000);
         g.rect(pauseRect.left + 14, pauseRect.top + 11, 5, 22, 0xCCFFFFFF);
         g.rect(pauseRect.left + 25, pauseRect.top + 11, 5, 22, 0xCCFFFFFF);
+    }
+
+    /**
+     * Renders the icon-only Attack (Hand / Target Reticle) and Special Skill
+     * (Weapon-Specific Skill Emblem + 360-degree Charge Arc) buttons with zero allocations.
+     */
+    private void drawActionCluster(Painter g, ActionBtn atk, ActionBtn skl, Fighter f, int tint) {
+        int wep = f.weapon;
+        int wCol = Weapons.color(wep);
+
+        // ---- 1. Special Skill Button (weapon-specific skill emblem + gold charge ring) ----
+        if (skl.enabled) {
+            float sx = skl.baseX;
+            float sy = skl.baseY;
+            float sr = skl.radius;
+            float charge = 1f - Math.max(0f, Math.min(1f, f.abilityT / abilityCooldown(wep)));
+            boolean ready = f.abilityT <= 0f && !f.dead;
+            boolean sPressed = skl.active();
+
+            if (ready) {
+                float pulse = 1f + 0.08f * (float) Math.sin(time * 7.5f);
+                g.circle(sx, sy, (sr + 7f) * pulse, 0x26FFD166);
+            }
+            g.circle(sx, sy, sr + 3f, 0x44000000);
+            int coreBg = sPressed ? 0xDD1E293B : (ready ? 0xBB162036 : 0x880B1020);
+            g.circle(sx, sy, sr, coreBg);
+            g.circle(sx, sy, sr - 4f, Painter.withAlpha(wCol, ready ? (sPressed ? 82 : 52) : 22));
+
+            // 360-degree Special Skill charge ring
+            g.line.setColor(0x28FFFFFF);
+            g.line.setStrokeWidth(3.2f);
+            g.c.drawCircle(sx, sy, sr + 2.5f, g.line);
+
+            g.line.setColor(ready ? 0xFFFFD166 : Painter.withAlpha(wCol, 195));
+            g.line.setStrokeWidth(ready ? 4.2f : 3.4f);
+            float sRing = sr + 2.5f;
+            drawRect.set(sx - sRing, sy - sRing, sx + sRing, sy + sRing);
+            g.c.drawArc(drawRect, -90f, 360f * charge, false, g.line);
+
+            // Live 360-degree golden aim arrow when dragging Special Skill button
+            float sMag = (float) Math.sqrt(skl.dx * skl.dx + skl.dy * skl.dy);
+            if (sPressed && skl.dragged && sMag > 0.15f) {
+                float ux = skl.dx / sMag;
+                float uy = skl.dy / sMag;
+                float a1x = sx + ux * (sr + 9f);
+                float a1y = sy + uy * (sr + 9f);
+                float a2x = sx + ux * (sr + 21f);
+                float a2y = sy + uy * (sr + 21f);
+                int vCol = ready ? 0xFFFFD166 : wCol;
+                g.stroke(sx, sy, a2x, a2y, 2.5f, Painter.withAlpha(vCol, 185));
+                g.stroke(a2x, a2y, a1x - uy * 6f, a1y + ux * 6f, 2.5f, vCol);
+                g.stroke(a2x, a2y, a1x + uy * 6f, a1y - ux * 6f, 2.5f, vCol);
+            }
+
+            float ksx = sx + skl.dx * sr * 0.26f;
+            float ksy = sy + skl.dy * sr * 0.26f;
+            Weapons.drawSkillGlyph(g, wep, ksx, ksy, sr / 22.5f, ready);
+        }
+
+        // ---- 2. Primary Attack Button (Hand for Melee / Target Crosshair for Ranged & Thrown) ----
+        if (atk.enabled) {
+            float ax = atk.baseX;
+            float ay = atk.baseY;
+            float ar = atk.radius;
+            boolean aPressed = atk.active();
+            int maxAmmo = Weapons.DEFS[wep].ammo;
+
+            g.circle(ax, ay, ar + 3.5f, 0x44000000);
+            int atkBg = aPressed ? 0xDD1E293B : 0x990D1526;
+            g.circle(ax, ay, ar, atkBg);
+            g.circle(ax, ay, ar - 4.5f, Painter.withAlpha(aPressed ? wCol : tint, aPressed ? 78 : 34));
+
+            // Rim ring: shows live magazine ammo / reload progress for guns & thrown weapons,
+            // or attack cadence readiness for melee weapons!
+            g.line.setColor(0x28FFFFFF);
+            g.line.setStrokeWidth(3.0f);
+            g.c.drawCircle(ax, ay, ar + 2.2f, g.line);
+
+            float rimFrac;
+            int rimCol;
+            if (maxAmmo > 0) {
+                if (f.outOfAmmo()) {
+                    float rt = Math.max(0.1f, Weapons.reloadTime(wep));
+                    rimFrac = 1f - Math.max(0f, Math.min(1f, f.reloadT / rt));
+                    rimCol = 0xFF7DE8FF;
+                } else {
+                    rimFrac = Math.max(0f, Math.min(1f, f.ammo / (float) maxAmmo));
+                    rimCol = aPressed ? 0xFFFFE38A : wCol;
+                }
+            } else {
+                float cdMax = Math.max(0.18f, Weapons.DEFS[wep].cooldown);
+                rimFrac = 1f - Math.max(0f, Math.min(1f, f.cooldown / cdMax));
+                rimCol = aPressed ? 0xFFFFE38A : Painter.withAlpha(wCol, 215);
+            }
+            g.line.setColor(rimCol);
+            g.line.setStrokeWidth(aPressed ? 4.0f : 3.2f);
+            float aRing = ar + 2.2f;
+            drawRect.set(ax - aRing, ay - aRing, ax + aRing, ay + aRing);
+            g.c.drawArc(drawRect, -90f, 360f * rimFrac, false, g.line);
+
+            // Live 360-degree sightline vector when dragging the Attack button to sniper-aim
+            float aMag = (float) Math.sqrt(atk.dx * atk.dx + atk.dy * atk.dy);
+            if (aPressed && atk.dragged && aMag > 0.15f) {
+                float ux = atk.dx / aMag;
+                float uy = atk.dy / aMag;
+                float s1x = ax + ux * (ar + 8f);
+                float s1y = ay + uy * (ar + 8f);
+                float s2x = ax + ux * (ar + 22f);
+                float s2y = ay + uy * (ar + 22f);
+                g.stroke(s1x, s1y, s2x, s2y, 2.4f, wCol);
+                g.circle(s2x, s2y, 2.8f, 0xFFFFFFFF);
+            }
+
+            float kax = ax + atk.dx * ar * 0.28f;
+            float kay = ay + atk.dy * ar * 0.28f;
+            Weapons.drawAttackGlyph(g, wep, kax, kay, ar / 24.5f, aPressed);
+        }
     }
 
     private void drawStick(Painter g, Stick s, int color, Fighter f) {
@@ -9483,7 +9812,7 @@ public final class Game {
                 + "  \u00b7  Best streak " + profile.bestStreak
                 + "  \u00b7  Best wave " + profile.bestWave
                 + "  \u00b7  Boss clears " + profile.bossClears, x, viewH - 30, 0x88FFFFFF);
-        g.text("Stick Duelist v0.3.26 \u00b7 built in Arena Agent Mode", x, viewH - 13, 0x66FFFFFF);
+        g.text("Stick Duelist v0.3.27 \u00b7 built in Arena Agent Mode", x, viewH - 13, 0x66FFFFFF);
         c.restore();
     }
 
@@ -9506,11 +9835,11 @@ public final class Game {
         c.scale(scale, scale);
         header(g, "HOW TO PLAY");
         String[] lines = {
-                "1P — hold the left stick; 2P — each player uses their own stick",
-                "Hold a direction to move, aim your weapon and basic-attack",
+                "1P — left stick moves/jumps/shields + right Hand/Target & Skill buttons",
+                "Stand still & tap/drag the Hand or Target button to snipe without moving!",
+                "Tap or drag the Weapon Skill button (or release a gold stick) for Special Moves",
                 "DOUBLE-MOVE the stick quickly left or right to EVADE / AIR-DASH!",
                 "Push up to jump · push down to shield (or crouch when shields are off)",
-                "RELEASE a held stick while its ring is gold to use your weapon skill",
                 "Every weapon has a different skill; its ring refills after each use",
                 "Weapons drop from the sky — stand on one and push DOWN to swap",
                 "Break an opponent's poise and they go DOWN, then recover on their own",
@@ -9741,6 +10070,26 @@ public final class Game {
         return stickA.baseY;
     }
 
+    float debugAtkBtnX(int idx) {
+        return idx == 0 ? atkBtnA.baseX : atkBtnB.baseX;
+    }
+
+    float debugAtkBtnY(int idx) {
+        return idx == 0 ? atkBtnA.baseY : atkBtnB.baseY;
+    }
+
+    float debugSkillBtnX(int idx) {
+        return idx == 0 ? skillBtnA.baseX : skillBtnB.baseX;
+    }
+
+    float debugSkillBtnY(int idx) {
+        return idx == 0 ? skillBtnA.baseY : skillBtnB.baseY;
+    }
+
+    boolean debugActionBtnsEnabled(int idx) {
+        return idx == 0 ? atkBtnA.enabled : atkBtnB.enabled;
+    }
+
     /** Drops every held pointer and every queued gameplay action. */
     private void releaseControls() {
         drawerDragPointer = -1;
@@ -9750,6 +10099,10 @@ public final class Game {
         stickB.release();
         stickC.release();
         stickD.release();
+        atkBtnA.release();
+        skillBtnA.release();
+        atkBtnB.release();
+        skillBtnB.release();
         for (int i = 0; i < activeFighterCount; i++) {
             Fighter f = fighters[i];
             f.moveX = 0f;
@@ -10122,6 +10475,7 @@ public final class Game {
         // Quick double-move evasion state (held double-nudge & lift double-flick)
         float holdAge;
         boolean skillFiredThisHold;
+        boolean actionBtnUsedThisHold;
         int peakHorizDir;
         int tapDir;
         float tapGapT;
@@ -10230,6 +10584,7 @@ public final class Game {
                 jumpReady = true;
                 holdAge = 0f;
                 skillFiredThisHold = false;
+                actionBtnUsedThisHold = false;
                 peakHorizDir = 0;
                 nudgePhase = 0;
                 nudgeTimer = 0f;
@@ -10265,8 +10620,95 @@ public final class Game {
             intentDy = 0f;
             intentAge = 1f;
             jumpReady = true;
+            holdAge = 0f;
+            skillFiredThisHold = false;
+            actionBtnUsedThisHold = false;
             baseX = homeX;
             baseY = homeY;
+        }
+    }
+
+    private static final class ActionBtn {
+        int pointer = -1;
+        float baseX, baseY, radius;
+        float dx, dy;
+        float holdAge;
+        float pressFlashT;
+        boolean enabled;
+        boolean dragged;
+        boolean firedThisHold;
+
+        void set(float x, float y, float r, boolean on) {
+            baseX = x;
+            baseY = y;
+            radius = r;
+            enabled = on;
+            if (!on) {
+                release();
+            }
+        }
+
+        boolean grab(int id, float px, float py) {
+            if (!enabled || pointer != -1) {
+                return false;
+            }
+            float ddx = px - baseX;
+            float ddy = py - baseY;
+            float grabR = radius + 9f;
+            if (ddx * ddx + ddy * ddy <= grabR * grabR) {
+                pointer = id;
+                dx = 0f;
+                dy = 0f;
+                holdAge = 0f;
+                pressFlashT = 0.16f;
+                dragged = false;
+                firedThisHold = false;
+                return true;
+            }
+            return false;
+        }
+
+        void move(int id, float px, float py) {
+            if (pointer != id) {
+                return;
+            }
+            float ddx = px - baseX;
+            float ddy = py - baseY;
+            float len = (float) Math.sqrt(ddx * ddx + ddy * ddy);
+            if (len < 0.001f) {
+                dx = 0f;
+                dy = 0f;
+                return;
+            }
+            float max = Math.max(24f, radius * 1.15f);
+            float clamped = Math.min(len, max);
+            dx = (ddx / len) * (clamped / max);
+            dy = (ddy / len) * (clamped / max);
+            if (clamped / max >= 0.24f) {
+                dragged = true;
+            }
+        }
+
+        void tick(float dt) {
+            if (pointer != -1) {
+                holdAge += dt;
+            }
+            if (pressFlashT > 0f) {
+                pressFlashT = Math.max(0f, pressFlashT - dt);
+            }
+        }
+
+        boolean active() {
+            return enabled && pointer != -1;
+        }
+
+        void release() {
+            pointer = -1;
+            dx = 0f;
+            dy = 0f;
+            holdAge = 0f;
+            dragged = false;
+            firedThisHold = false;
         }
     }
 }

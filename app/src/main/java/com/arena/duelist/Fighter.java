@@ -608,6 +608,9 @@ public final class Fighter {
                     : (weapon == Weapons.FIST || weapon == Weapons.GAUNTLETS
                             || weapon == Weapons.BLINK_DAGGER ? 62f
                     : (weapon == Weapons.HAMMER ? 28f : 46f)))));
+            if (Math.abs(moveX) < 0.08f) {
+                lunge *= 0.35f;
+            }
             vx += dirX * lunge;
         }
     }
@@ -1116,7 +1119,8 @@ public final class Fighter {
         if (Math.abs(moveX) > 0.25f && Math.abs(vx) > 20f) {
             facing = moveX > 0 ? 1 : -1;
         }
-        if (attacking && Weapons.DEFS[weapon].type != Weapons.MELEE) {
+        if (attacking && (Weapons.DEFS[weapon].type != Weapons.MELEE || Math.abs(moveX) <= 0.25f)
+                && Math.abs(aimX) > 0.10f) {
             facing = aimX >= 0 ? 1 : -1;
         }
 

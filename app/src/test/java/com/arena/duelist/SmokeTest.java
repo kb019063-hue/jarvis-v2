@@ -4371,4 +4371,232 @@ public class SmokeTest {
                 game.profile.coins < coinsBeforeReplay + 150);
     }
 
+    @Test
+    public void dedicatedAttackAndSpecialSkillButtonsSeamlessCombatAndCustomIcons() {
+        boot();
+        game.debugStartMatch(0, 0);
+        game.debugStartFight();
+        assertTrue("1P combat enables dedicated Attack & Skill buttons", game.debugActionBtnsEnabled(0));
+        assertFalse("1P combat keeps P2 action cluster disabled", game.debugActionBtnsEnabled(1));
+
+        Fighter p1 = game.debugFighter(0);
+        Fighter p2 = game.debugFighter(1);
+        p2.cpu = false; // keep target deterministic for precision ballistics assertions
+        float floorY = Maps.ALL[0].platforms.get(0).r.top - Fighter.FEET;
+        float k = SCREEN_H / 540f;
+        float atkSx = game.debugAtkBtnX(0) * k;
+        float atkSy = game.debugAtkBtnY(0) * k;
+        float sklSx = game.debugSkillBtnX(0) * k;
+        float sklSy = game.debugSkillBtnY(0) * k;
+
+        // 1. Standing-Still Sniper Shot: zero horizontal foot drift at 580px range without touching stick!
+        p1.reset(260f, floorY);
+        p2.reset(840f, floorY);
+        p1.spawnT = p2.spawnT = 0f;
+        p1.facing = -1; // facing away initially — smart sightline lock turns & snipes!
+        p1.giveWeapon(Weapons.SNIPER);
+        p1.cooldown = 0f;
+        step(1);
+        float startX = p1.x;
+        game.pointerDown(2, atkSx, atkSy);
+        for (int f = 0; f < 36; f++) {
+            step(1);
+        }
+        game.pointerUp(2, atkSx, atkSy);
+        assertEquals("Sniper stays 100% motionless horizontally when firing with Target button",
+                startX, p1.x, 0.01f);
+        assertEquals("Sniper smart-turns toward distant enemy", 1, p1.facing);
+        assertTrue("Standing-still Sniper shot strikes distant enemy (hp=" + p2.health + ")",
+                p2.health < 100f);
+
+        // 2. 360-degree Drag-Aim on Target Button + Plasma Gun HUD Screenshot:
+        while (game.debugShotCount() > 0) step(1);
+        p1.reset(640f, floorY);
+        p2.reset(990f, 660f - Fighter.FEET);
+        p1.spawnT = p2.spawnT = 0f;
+        p2.health = 100f;
+        p1.giveWeapon(Weapons.LASER_GUN);
+        p1.abilityT = 0f;
+        p1.cooldown = 0f;
+        p1.backGear = 4; // Cyber Jetpack
+        p2.backGear = 2; // Archangel Wings
+        game.pointerDown(2, atkSx, atkSy);
+        game.pointerMove(2, atkSx + 36f * k, atkSy - 16f * k);
+        step(3);
+        shot("sniper-target-skill-hud");
+        assertEquals("360 drag-aim on Target button keeps feet completely planted", 640f, p1.x, 0.01f);
+        assertTrue("360 drag-aim angles weapon diagonally up-right",
+                p1.aimX > 0.65f && p1.aimY < -0.25f);
+        assertTrue("Plasma Gun fires bolt along dragged sightline without moving",
+                game.debugShotCount() >= 1 || p2.health < 100f);
+        for (int f = 0; f < 24; f++) {
+            step(1);
+        }
+        assertTrue("Dragged diagonal Plasma shot strikes enemy on upper ledge (hp=" + p2.health + ")",
+                p2.health < 100f);
+        game.pointerUp(2, atkSx + 36f * k, atkSy - 16f * k);
+
+        // 3. Backpedal Kiting: pull left stick AWAY from chasing foe while holding Target button ->
+        // walks backward while shooting forward, and lifting stick does NOT dump Special Skill!
+        while (game.debugShotCount() > 0) step(1);
+        p1.reset(520f, floorY);
+        p2.reset(700f, floorY);
+        p1.spawnT = p2.spawnT = 0f;
+        p2.health = 100f;
+        p1.giveWeapon(Weapons.PISTOL);
+        p1.cooldown = 0f;
+        p1.abilityT = 0f;
+        game.pointerDown(1, 150f * k, 430f * k);
+        game.pointerMove(1, 75f * k, 430f * k); // retreat LEFT
+        game.pointerDown(2, atkSx, atkSy);       // fire Target button
+        for (int f = 0; f < 16; f++) {
+            step(1);
+        }
+        assertTrue("Backpedal kiting moves fighter away from enemy (x=" + p1.x + ")", p1.x < 495f);
+        assertEquals("Backpedal kiting keeps gun aimed forward at chasing enemy", 1, p1.facing);
+        assertTrue("Backpedal kiting lands shots on chasing enemy", p2.health < 100f);
+        game.pointerUp(1, 75f * k, 430f * k);
+        step(1);
+        assertEquals("Lifting movement stick during two-thumb combat never wastes Special Skill",
+                0f, p1.abilityT, 0.001f);
+        game.pointerUp(2, atkSx, atkSy);
+
+        // 4. Dedicated Special Skill Button: Quick Tap, 360 Drag-Aim, & Stationary Hold Auto-Fire!
+        while (game.debugShotCount() > 0) step(1);
+        p1.reset(320f, floorY);
+        p2.reset(740f, floorY);
+        p1.spawnT = p2.spawnT = 0f;
+        p1.giveWeapon(Weapons.LASER_GUN);
+        p1.abilityT = 0f;
+        // 4a. Quick tap while standing completely still:
+        game.pointerDown(3, sklSx, sklSy);
+        step(1);
+        game.pointerUp(3, sklSx, sklSy);
+        step(1);
+        assertEquals("Quick-tapping Special Skill button applies zero walking input", 0f, p1.moveX, 0.001f);
+        assertTrue("Quick-tapping Plasma Skill button keeps fighter in place aside from beam recoil",
+                Math.abs(p1.x - 320f) < 8f);
+        assertTrue("Quick-tapping Plasma Skill button unleashes Plasma Tri-Beam",
+                p1.abilityT > 1.0f && game.debugShotCount() >= 3);
+
+        // 4b. 360-degree Drag-Aim on Special Skill button:
+        while (game.debugShotCount() > 0) step(1);
+        p1.reset(640f, floorY);
+        p1.spawnT = 0f;
+        p1.giveWeapon(Weapons.LASER_GUN);
+        p1.abilityT = 0f;
+        game.pointerDown(3, sklSx, sklSy);
+        game.pointerMove(3, sklSx - 38f * k, sklSy - 26f * k); // drag up-left
+        step(2);
+        game.pointerUp(3, sklSx - 38f * k, sklSy - 26f * k);
+        step(1);
+        assertTrue("360 drag-release on Skill button fires Plasma burst up-left",
+                game.debugShotCount() >= 3 && game.debugShot(0).vx < -200f && game.debugShot(0).vy < -100f);
+
+        // 4c. Stationary hold auto-fires the moment cooldown finishes:
+        while (game.debugShotCount() > 0) step(1);
+        p1.abilityT = 0.06f;
+        game.pointerDown(3, sklSx, sklSy);
+        for (int f = 0; f < 14; f++) {
+            step(1);
+        }
+        assertTrue("Holding Special Skill button auto-fires as soon as cooldown completes",
+                p1.abilityT > 1.0f);
+        game.pointerUp(3, sklSx, sklSy);
+
+        // 5. Melee Hand Button + Custom Zero-Text Vector Icon Verification across all 50 Weapons:
+        p1.reset(460f, floorY);
+        p2.reset(512f, floorY);
+        p1.spawnT = p2.spawnT = 0f;
+        p2.health = 100f;
+        p1.giveWeapon(Weapons.ENERGY_BLADE);
+        p1.cooldown = 0f;
+        p1.abilityT = 0f;
+        game.pointerDown(2, atkSx, atkSy);
+        step(4);
+        shot("melee-hand-skill-hud");
+        for (int f = 0; f < 8; f++) {
+            step(1);
+        }
+        game.pointerUp(2, atkSx, atkSy);
+        assertTrue("Melee Hand button slashes adjacent rival cleanly", p2.health < 100f);
+
+        final int[] textCalls = { 0 };
+        final int[] circleCalls = { 0 };
+        final int[] rrectCalls = { 0 };
+        final int[] hvLines = { 0 };
+        android.graphics.Canvas auditCanvas = new android.graphics.Canvas() {
+            @Override
+            public void drawText(String text, float x, float y, android.graphics.Paint paint) {
+                textCalls[0]++;
+            }
+
+            @Override
+            public void drawCircle(float cx, float cy, float radius, android.graphics.Paint paint) {
+                circleCalls[0]++;
+            }
+
+            @Override
+            public void drawRoundRect(float left, float top, float right, float bottom,
+                                      float rx, float ry, android.graphics.Paint paint) {
+                rrectCalls[0]++;
+            }
+
+            @Override
+            public void drawLine(float startX, float startY, float stopX, float stopY,
+                                 android.graphics.Paint paint) {
+                if (Math.abs(startY - stopY) < 0.01f || Math.abs(startX - stopX) < 0.01f) {
+                    hvLines[0]++;
+                }
+            }
+        };
+        Painter auditPainter = new Painter(auditCanvas);
+
+        // Ranged weapon Attack glyph = Target (circle + crossed horizontal & vertical lines, 0 text)
+        circleCalls[0] = rrectCalls[0] = hvLines[0] = textCalls[0] = 0;
+        Weapons.drawAttackGlyph(auditPainter, Weapons.SNIPER, 100f, 100f, 1.5f, false);
+        assertEquals("Ranged Attack glyph draws zero text", 0, textCalls[0]);
+        assertTrue("Ranged Attack glyph draws target circles & crossed H/V sightlines",
+                circleCalls[0] >= 2 && hvLines[0] >= 2 && rrectCalls[0] == 0);
+
+        // Melee weapon Attack glyph = Clenched Hand/Fist (knuckle fingers + palm + thumb, 0 text)
+        circleCalls[0] = rrectCalls[0] = hvLines[0] = textCalls[0] = 0;
+        Weapons.drawAttackGlyph(auditPainter, Weapons.SWORD, 100f, 100f, 1.5f, false);
+        assertEquals("Melee Attack glyph draws zero text", 0, textCalls[0]);
+        assertTrue("Melee Attack glyph draws 4-finger clenched hand geometry",
+                rrectCalls[0] >= 6);
+
+        // Every one of the 50 weapons renders bespoke Attack & Special Skill vector icons with 0 text!
+        textCalls[0] = 0;
+        for (int w = 0; w < Weapons.COUNT; w++) {
+            Weapons.drawAttackGlyph(auditPainter, w, 100f, 100f, 1.4f, false);
+            Weapons.drawAttackGlyph(auditPainter, w, 100f, 100f, 1.4f, true);
+            Weapons.drawSkillGlyph(auditPainter, w, 100f, 100f, 1.4f, false);
+            Weapons.drawSkillGlyph(auditPainter, w, 100f, 100f, 1.4f, true);
+        }
+        assertEquals("Zero text labels drawn across all 50 Attack & Special Skill icons", 0, textCalls[0]);
+
+        // 6. 2P Local Widescreen Mode: independent P1 & P2 Attack + Skill clusters!
+        game.debugStartMatch(1, 0);
+        game.debugStartFight();
+        assertTrue("2P Local enables both P1 and P2 action clusters on widescreen",
+                game.debugActionBtnsEnabled(0) && game.debugActionBtnsEnabled(1));
+        Fighter lp1 = game.debugFighter(0);
+        Fighter lp2 = game.debugFighter(1);
+        lp1.spawnT = lp2.spawnT = 0f;
+        lp1.giveWeapon(Weapons.LASER_GUN);
+        lp2.giveWeapon(Weapons.SNIPER);
+        lp1.abilityT = lp2.abilityT = 0f;
+        float p1SklX = game.debugSkillBtnX(0) * k, p1SklY = game.debugSkillBtnY(0) * k;
+        float p2SklX = game.debugSkillBtnX(1) * k, p2SklY = game.debugSkillBtnY(1) * k;
+        game.pointerDown(1, p1SklX, p1SklY);
+        game.pointerDown(2, p2SklX, p2SklY);
+        step(1);
+        game.pointerUp(1, p1SklX, p1SklY);
+        game.pointerUp(2, p2SklX, p2SklY);
+        step(1);
+        assertTrue("Both P1 and P2 fire independent Special Skill buttons simultaneously in 2P Local",
+                lp1.abilityT > 0.5f && lp2.abilityT > 0.5f);
+    }
+
 }
