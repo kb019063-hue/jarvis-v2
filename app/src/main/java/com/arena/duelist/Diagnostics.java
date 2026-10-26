@@ -181,22 +181,17 @@ public final class Diagnostics implements FrameHealth.ReportSink {
         if (src == null || !src.exists() || uri == null || ctx == null) {
             return false;
         }
-        InputStream in = null;
         OutputStream out = null;
         try {
             out = ctx.getContentResolver().openOutputStream(uri, "w");
             if (out == null) {
                 return false;
             }
-            in = new FileInputStream(src);
-            byte[] buf = new byte[8192];
-            int n;
-            while ((n = in.read(buf)) > 0) {
-                out.write(buf, 0, n);
+            boolean ok = copyInto(src, out);
+            if (ok) {
+                Log.i(TAG, "Diagnostics report exported via SAF");
             }
-            out.flush();
-            Log.i(TAG, "Diagnostics report exported");
-            return true;
+            return ok;
         } catch (IOException e) {
             Log.w(TAG, "Could not export diagnostics report", e);
             return false;
@@ -204,8 +199,55 @@ public final class Diagnostics implements FrameHealth.ReportSink {
             Log.w(TAG, "Could not export diagnostics report", e);
             return false;
         } finally {
-            closeQuietly(in);
             closeQuietly(out);
+        }
+    }
+
+    /**
+     * Plain file-to-file copy. Used by Robolectric tests (which cannot resolve a
+     * file:// Uri through ContentResolver) and available as a no-SAF fallback.
+     */
+    public boolean copyToFile(File dest) {
+        File src;
+        synchronized (this) {
+            src = currentFile;
+        }
+        if (src == null || !src.exists() || dest == null) {
+            return false;
+        }
+        OutputStream out = null;
+        try {
+            File parent = dest.getParentFile();
+            if (parent != null) {
+                parent.mkdirs();
+            }
+            out = new FileOutputStream(dest, false);
+            boolean ok = copyInto(src, out);
+            if (ok) {
+                Log.i(TAG, "Diagnostics report exported to file");
+            }
+            return ok;
+        } catch (IOException e) {
+            Log.w(TAG, "Could not export diagnostics report to file", e);
+            return false;
+        } finally {
+            closeQuietly(out);
+        }
+    }
+
+    private static boolean copyInto(File src, OutputStream out) throws IOException {
+        InputStream in = null;
+        try {
+            in = new FileInputStream(src);
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = in.read(buf)) > 0) {
+                out.write(buf, 0, n);
+            }
+            out.flush();
+            return true;
+        } finally {
+            closeQuietly(in);
         }
     }
 

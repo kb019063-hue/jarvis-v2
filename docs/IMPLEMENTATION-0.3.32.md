@@ -25,7 +25,7 @@ Added `android.content.Intent`, `android.net.Uri`, `android.content.ContentResol
 ### Tests / probes
 
 - New `tools/verify/DiagnosticsAudit.java` — 18 checks: file creation, meta header, session, parsed percentiles, direct `FrameHealth → ReportSink` path, events, stop event, suffix stripping, and SAF copy byte-for-byte equality. Added to `tools/headless/battery` (battery **36 → 37**).
-- `SmokeTest.java` gained `diagnosticsRecorderWritesAndExportsJsonl()` — covers JSONL content, export, and the Settings → DIAGNOSTICS → modal open/close UI path. `JUnitSuite` **146 → 147** checks.
+- `SmokeTest.java` gained `diagnosticsRecorderWritesAndExportsJsonl()` — covers JSONL content, `Diagnostics.copyToFile()` export, and the Settings → DIAGNOSTICS → modal open/close UI path. `JUnitSuite` **146 → 147** checks. A Robolectric test cannot resolve a `file://` Uri through `ContentResolver`, so the production SAF path is proven headlessly by `DiagnosticsAudit` while Robolectric exercises the shared file-copy helper.
 - `Game.Host` methods are `default`, so ~30 existing probe/test hosts compile unchanged.
 
 ### Docs

@@ -8,7 +8,6 @@ import static org.junit.Assert.assertTrue;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
-import android.net.Uri;
 
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -4880,7 +4879,7 @@ public class SmokeTest {
         assertTrue("Stop event recorded", text.contains("\"name\":\"recording_stopped\""));
 
         File exported = new File(dir, "export.jsonl");
-        assertTrue("Report exports", d.copyTo(Uri.fromFile(exported)));
+        assertTrue("Report exports", d.copyToFile(exported));
         assertEquals("Exported bytes match", text, readAll(exported));
 
         // The settings screen exposes the recorder modal.
