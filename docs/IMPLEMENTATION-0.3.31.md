@@ -1,3 +1,8 @@
+> **Historical note (v0.3.32):** This file describes an earlier release snapshot. Current
+> behaviour, counts and validation live in `README.md`, `docs/HEADLESS.md`,
+> `docs/BUG-HUNT-CURRENT.md`, `docs/DEVICE-VALIDATION.md` and
+> `docs/IMPLEMENTATION-0.3.32.md`. Do not use the numbers below as current totals.
+
 # Implementation Notes — `v0.3.31` (`versionCode 35`)
 
 This round closes the remaining problems from [`BUG-HUNT-CURRENT.md`](BUG-HUNT-CURRENT.md): allocation-free UI text, Config B's 1P-only scope, once-per-round Burst Escape, four-pointer fuzz coverage, bounded persisted ordinals, Crown Rush K.O. attribution, historical-doc banners and on-device frame telemetry.

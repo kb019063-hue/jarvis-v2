@@ -17,10 +17,10 @@ calls the phone executes.
 
 ```
 $ tools/headless/build.sh
-STUBS=32
+STUBS=36
 ANDROID_API_CHECK=29
-GAME=45
-HARNESS=90
+GAME=52
+HARNESS=91
 TESTCHECK=7
 
 $ tools/headless/battery
@@ -37,7 +37,7 @@ all probes green
 tools/headless/bootstrap.sh   # once per sandbox; fetches a JRE, javac and android.jar
 tools/headless/build.sh       # ~6 s
 tools/headless/probe Harness  # run one probe
-tools/headless/battery        # all 36 probes, ~75 s
+tools/headless/battery        # all 37 probes, ~75 s
 ```
 
 `bootstrap.sh` needs no arguments and no credentials. It downloads from three
@@ -112,10 +112,10 @@ defect got past the previous one.
 
 | Stage | Output | What it proves |
 |---|---|---|
-| **STUBS** | `STUBS=32` | The `android.*` stand-ins compile. They are compiled with `-bootclasspath android.jar`, so their signatures are checked against the real API 29 rather than against themselves. |
+| **STUBS** | `STUBS=36` | The `android.*` stand-ins compile. They are compiled with `-bootclasspath android.jar`, so their signatures are checked against the real API 29 rather than against themselves. |
 | **ANDROID_API_CHECK** | `ANDROID_API_CHECK=29` | The game compiles against **`android.jar` alone** — no stubs on the path. Every platform symbol it uses exists in API 29, the same check the SDK build does. This catches "it compiles against my stubs but not on a phone". |
-| **GAME** | `GAME=45` | The game compiles against the stubs. This is the build the probes run: same sources, silent platform. |
-| **HARNESS** | `HARNESS=90` | All 43 probes in `tools/verify` compile against the game. |
+| **GAME** | `GAME=52` | The game compiles against the stubs. This is the build the probes run: same sources, silent platform. |
+| **HARNESS** | `HARNESS=91` | All 45 probes in `tools/verify` compile against the game. |
 | **TESTCHECK** | `TESTCHECK=7` | The Robolectric sources in `app/src/test` still **compile** against the engine, using the JUnit/Robolectric annotations in `tools/headless/fakes`. |
 
 Stages 1, 3, 4 and 5 run every time; stage 2 is the one that fails if someone
@@ -123,7 +123,7 @@ uses a newer API by accident.
 
 ### The stub library
 
-`tools/headless/stubs/` — 32 small files. Their job is to be *real where the game
+`tools/headless/stubs/` — 36 small files. Their job is to be *real where the game
 reads state* and *silent where it talks to the device*:
 
 - **Real state:** `Canvas` (forwards to a sink), `Paint` (colour, alpha, stroke,
@@ -135,7 +135,8 @@ reads state* and *silent where it talks to the device*:
   incremented in every constructor. `tools/verify/Draw` uses them to prove the
   draw path allocates nothing per frame.
 - **Silent:** `Vibrator`, `SoundPool`, `TextToSpeech`, `Log`, `SurfaceView`,
-  `Activity`, `FrameLayout`, `MotionEvent`, `View`.
+  `Activity`, `FrameLayout`, `MotionEvent`, `View`, plus the diagnostics
+  transport stubs `Intent`, `Uri`, `ContentResolver` and `Toast`.
 
 If a stub is missing a member, stage 3 fails with the exact signature — add it
 to the stub, not to the game. Never weaken the game to fit the stubs; the stubs
@@ -163,7 +164,7 @@ Probes print `checks=N failures=M` (or `matches=`, `frames=`, `stalls=`) and
 
 ### What the probes cover
 
-43 probes; `battery` runs 36 of them in regression-first order.
+45 probes; `battery` runs 37 of them in regression-first order.
 
 | Probe | Subject |
 |---|---|
@@ -179,6 +180,7 @@ Probes print `checks=N failures=M` (or `matches=`, `frames=`, `stalls=`) and
 | `ControlConfigAudit` | Config B is active only in 1P combat; football/local/party fall back to Config A |
 | `BurstRegressions` | once-per-round Burst Escape survives respawns and is re-armed at round/match boundaries |
 | `FrameHealthAudit` | on-device frame telemetry percentiles, dropped frames and report fields |
+| `DiagnosticsAudit` | JSONL soak recorder: meta header, parsed reports, events and SAF export |
 | `MultiTouchAudit` | four simultaneous pointers in 4P Party with random cancels/resizes |
 | `Fuzz` | four-pointer random input/state validation over 57,600 frames |
 | `TestMirror` | the invariants the Robolectric suite asserts, mirrored headlessly |
@@ -194,11 +196,12 @@ Expected numbers on a healthy tree — if you see these, the engine is the same 
 this documentation was written against:
 
 ```
-Harness 41/0    BugRegressions 90/0    JUnitSuite 146/0    PickerFlow 88/0
-LayoutAudit 120/0    InputAudit 26/0    ModeAudit 59/0    GameplayRegressions 8/0
+Harness 41/0    BugRegressions 90/0    JUnitSuite 147/0    PickerFlow 88/0
+LayoutAudit 120/0    InputAudit 26/0    ModeAudit 59/0    GameplayRegressions 11/0
 Draw 2/0 (0.00 objects/frame)    TestMirror 23/0    WeaponHandling 13/0
 ShieldTests 4/0    ClockTests 7/0    CpuClimb 145/0    CpuHazardAudit 1/0
-Countdown 186/0  Timing 10/0  Persist 34/0  Risky 139/0
+DiagnosticsAudit 18/0    FrameHealthAudit 8/0    MultiTouchAudit 5/0
+Countdown 186/0  Timing 10/0  Persist 36/0  Risky 139/0
 Zoom 0/5734     MapAudit 0    MenuGraph 0    ProbeFair SYMMETRIC
 Sweep matches=1080 stalls=0    ModeSweep checks=45 failures=0    Stall 0/1080
 Clock football local ENDED after 124s

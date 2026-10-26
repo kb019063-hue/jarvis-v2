@@ -18,8 +18,8 @@ moves/jumps/shields/evades; football and every local multiplayer mode always use
 weapon unlocks (plus a developer
 4-digit unlock code `7777` in `SETTINGS` -> `ENTER CODE` to unlock all 50
 weapons for testing), the arena and mode structure, the menu. Current release is
-**0.3.31**, `versionCode 35` (bump `versionCode` and `versionName` on every round of changes).
-14 source files in `app/src/main/java/com/arena/duelist`.
+**0.3.32**, `versionCode 36` (bump `versionCode` and `versionName` on every round of changes).
+17 source files in `app/src/main/java/com/arena/duelist`.
 
 Shipped so far: 50 weapons (crowned by Tesla Cannon & Vortex Blade, `Balance`
 fair-TTK spread `4.7s .. 8.8s = 1.9x`) + Per-Weapon Mastery Ranks (`Bronze`/`Silver`/`Gold` +
@@ -92,7 +92,7 @@ backed by a command whose output you can show.
 ```bash
 tools/headless/bootstrap.sh    # once per sandbox, seconds when caches are warm
 tools/headless/build.sh        # ~6 s; five stages, see docs/HEADLESS.md
-tools/headless/battery         # ~24 s; 25 probes
+tools/headless/battery         # ~75 s; 37 probes
 tools/headless/probe PickerFlow
 tools/headless/probe Shots /tmp/shots 1600 720 && python3 tools/verify/render_menu.py /tmp/shots
 ```
@@ -134,13 +134,13 @@ commit to get it tested; `gh workflow run` is not permitted.
 | `app/src/main/java/com/arena/duelist/Game.java` | the whole game loop, all screens, input, camera (~3,400 lines). The centre of gravity. |
 | `Fighter.java` | movement, attacks, poses, hit reactions |
 | `Ragdoll.java` | 11-joint Verlet body, knockdowns, recovery |
-| `Weapons.java` | the 18 weapon definitions (`DEFS`, costs, damage, reach, cooldown) |
+| `Weapons.java` | 50 weapon definitions (`DEFS`, costs, damage, reach, cooldown) |
 | `Maps.java` | arenas as platform lists + palette |
 | `Profile.java` | coins, unlocks, settings, records (SharedPreferences) |
 | `Painter.java` | the drawing helper; every draw call goes through it |
-| `Cpu.java` | 4-tier tactical bot (Easy, Normal, Hard, Insane) |
+| `Cpu.java` | 5-tier tactical bot (EASY..IMPOSSIBLE) |
 | `Football.java` | ball physics and goals |
-| `tools/verify/*.java` | 32 headless probes |
+| `tools/verify/*.java` | 45 headless probe sources (37 in the battery) |
 | `tools/headless/` | bootstrap, build script, stub library, JUnit fakes, `probe`, `battery` |
 | `docs/IMPLEMENTATION-0.3.N.md` | one note per round: what changed and the evidence |
 | `docs/HEADLESS.md` | how to build and test without Android |

@@ -51,11 +51,42 @@ public final class GameView extends SurfaceView implements SurfaceHolder.Callbac
             public void sfx(int id) {
                 MainActivity.playSfx(id);
             }
+
+            @Override
+            public void startDiagnostics(String session) {
+                MainActivity.startDiagnostics(session);
+            }
+
+            @Override
+            public void stopDiagnostics() {
+                MainActivity.stopDiagnostics();
+            }
+
+            @Override
+            public boolean diagnosticsRecording() {
+                return MainActivity.diagnosticsRecording();
+            }
+
+            @Override
+            public String diagnosticsPath() {
+                return MainActivity.diagnosticsPath();
+            }
+
+            @Override
+            public void exportDiagnostics() {
+                MainActivity.exportDiagnostics();
+            }
+
+            @Override
+            public void markDiagnostics(String event) {
+                MainActivity.markDiagnostics(event);
+            }
         });
     }
 
     @Override
     public void surfaceCreated(SurfaceHolder holder) {
+        Diagnostics.get().mark("surface_created");
         if (!foreground || running || !holder.getSurface().isValid()) {
             return;
         }
@@ -72,11 +103,13 @@ public final class GameView extends SurfaceView implements SurfaceHolder.Callbac
 
     @Override
     public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) {
+        Diagnostics.get().mark("surface_changed_" + width + "x" + height);
         game.resize(width, height);
     }
 
     @Override
     public void surfaceDestroyed(SurfaceHolder holder) {
+        Diagnostics.get().mark("surface_destroyed");
         stopLoop();
     }
 
@@ -105,6 +138,7 @@ public final class GameView extends SurfaceView implements SurfaceHolder.Callbac
     };
 
     public void pauseLoop() {
+        Diagnostics.get().mark("app_pause");
         foreground = false;
         game.suspend();
         stopLoop();
@@ -134,6 +168,7 @@ public final class GameView extends SurfaceView implements SurfaceHolder.Callbac
                 break;
             }
             case MotionEvent.ACTION_CANCEL: {
+                Diagnostics.get().mark("action_cancel");
                 game.pointerCancel();
                 break;
             }
@@ -207,7 +242,7 @@ public final class GameView extends SurfaceView implements SurfaceHolder.Callbac
                 long spentNs = System.nanoTime() - now;
                 long targetNs = targetFrameIntervalNs(game.wantsHighFrameRate());
                 frameHealth.onFrame(spentNs, targetNs);
-                frameHealth.maybeReport(getContext());
+                frameHealth.maybeReport(getContext(), Diagnostics.get());
                 long sleepNs = targetNs - spentNs;
                 if (sleepNs > 0L) {
                     try {
@@ -232,6 +267,7 @@ public final class GameView extends SurfaceView implements SurfaceHolder.Callbac
 
     public void resumeLoop() {
         foreground = true;
+        Diagnostics.get().mark("app_resume");
         reacquire();
     }
 

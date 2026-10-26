@@ -2,6 +2,8 @@ package com.arena.duelist;
 
 import android.app.Activity;
 import android.content.Context;
+import android.content.Intent;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.VibrationEffect;
@@ -11,7 +13,9 @@ import android.util.Log;
 import android.view.View;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
+import android.widget.Toast;
 
+import java.io.File;
 import java.util.Locale;
 
 public final class MainActivity extends Activity {
@@ -23,11 +27,13 @@ public final class MainActivity extends Activity {
     private static volatile TextToSpeech tts;
     private static volatile boolean ttsReady;
     private static volatile int ttsGeneration;
+    private static final int REQ_EXPORT_DIAGNOSTICS = 1001;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         instance = this;
+        Diagnostics.get().attach(getApplicationContext());
 
         if (Build.VERSION.SDK_INT >= 21) {
             getWindow().setStatusBarColor(0xFF0B0F17);
@@ -104,6 +110,7 @@ public final class MainActivity extends Activity {
             }
         } catch (RuntimeException e) {
             ttsReady = false;
+            Diagnostics.get().mark("tts_create_failed");
             Log.w("StickDuelist", "Could not initialize TTS", e);
         }
     }
@@ -114,6 +121,7 @@ public final class MainActivity extends Activity {
         }
         if (status != TextToSpeech.SUCCESS) {
             ttsReady = false;
+            Diagnostics.get().mark("tts_init_failed");
             Log.w("StickDuelist", "TTS initialization failed with status " + status);
             return;
         }
@@ -125,6 +133,7 @@ public final class MainActivity extends Activity {
             }
             if (languageStatus < TextToSpeech.LANG_AVAILABLE) {
                 ttsReady = false;
+                Diagnostics.get().mark("tts_language_unavailable");
                 Log.w("StickDuelist", "No supported TTS language is installed");
                 return;
             }
@@ -134,6 +143,7 @@ public final class MainActivity extends Activity {
             ttsReady = true;
         } catch (RuntimeException e) {
             ttsReady = false;
+            Diagnostics.get().mark("tts_configure_failed");
             Log.w("StickDuelist", "Could not configure TTS", e);
         }
     }
@@ -146,12 +156,126 @@ public final class MainActivity extends Activity {
         try {
             int result = engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, "duelist");
             if (result != TextToSpeech.SUCCESS) {
+                Diagnostics.get().mark("tts_speak_rejected");
                 Log.w("StickDuelist", "TTS rejected an announcement (status " + result + ")");
             }
         } catch (RuntimeException e) {
+            Diagnostics.get().mark("tts_speak_failed");
             Log.w("StickDuelist", "Could not speak announcement", e);
         }
     }
+
+    // ------------------------------------------------------------------ diagnostics
+
+    static void startDiagnostics(final String session) {
+        final MainActivity a = instance;
+        if (a == null) {
+            return;
+        }
+        a.runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                Diagnostics.get().start(a.getApplicationContext(), session);
+                Diagnostics.get().mark("recording_ui_started");
+                toast("Diagnostics recording started");
+            }
+        });
+    }
+
+    static void stopDiagnostics() {
+        final MainActivity a = instance;
+        if (a == null) {
+            Diagnostics.get().stop();
+            return;
+        }
+        a.runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                Diagnostics.get().stop();
+                toast("Diagnostics recording stopped");
+            }
+        });
+    }
+
+    static boolean diagnosticsRecording() {
+        return Diagnostics.get().isRecording();
+    }
+
+    static String diagnosticsPath() {
+        return Diagnostics.get().shortPath();
+    }
+
+    static void markDiagnostics(String event) {
+        Diagnostics.get().mark(event);
+    }
+
+    static void exportDiagnostics() {
+        final MainActivity a = instance;
+        if (a == null) {
+            return;
+        }
+        a.runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                // Flush and close first so the SAF copy sees every line.
+                Diagnostics.get().stop();
+                a.launchDiagnosticsExport();
+            }
+        });
+    }
+
+    private void launchDiagnosticsExport() {
+        File report = Diagnostics.get().currentFile();
+        if (report == null || !report.exists()) {
+            toast("No diagnostics report yet - tap RECORD first");
+            return;
+        }
+        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("application/json");
+        intent.putExtra(Intent.EXTRA_TITLE, report.getName());
+        try {
+            startActivityForResult(intent, REQ_EXPORT_DIAGNOSTICS);
+            toast("Choose Downloads (or Drive) to save the report");
+        } catch (RuntimeException e) {
+            Log.w("StickDuelist", "No file picker could save the diagnostics report", e);
+            toast("No file picker - use the Android/data path instead");
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != REQ_EXPORT_DIAGNOSTICS || resultCode != -1 || data == null) {
+            return;
+        }
+        Uri uri = data.getData();
+        if (uri == null) {
+            return;
+        }
+        boolean ok = Diagnostics.get().copyTo(uri);
+        toast(ok ? "Report saved: " + Diagnostics.get().currentFileName()
+                : "Could not save report");
+    }
+
+    private static void toast(final String message) {
+        final MainActivity a = instance;
+        if (a == null) {
+            return;
+        }
+        a.runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    Toast.makeText(a, message, Toast.LENGTH_SHORT).show();
+                } catch (RuntimeException ignored) {
+                    // A missing UI service must never break game flow.
+                }
+            }
+        });
+    }
+
+    // ------------------------------------------------------------------ /diagnostics
 
     static void buzz(View v, int ms) {
         if (v == null || ms <= 0) {
@@ -226,6 +350,7 @@ public final class MainActivity extends Activity {
 
     @Override
     protected void onPause() {
+        Diagnostics.get().mark("activity_pause");
         super.onPause();
         if (view != null) {
             view.pauseLoop();
@@ -244,6 +369,7 @@ public final class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        Diagnostics.get().mark("activity_resume");
         hideSystemBars();
         if (view != null) {
             view.resumeLoop();
@@ -253,6 +379,7 @@ public final class MainActivity extends Activity {
     @Override
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
+        Diagnostics.get().mark(hasFocus ? "window_focus_gained" : "window_focus_lost");
         if (hasFocus) {
             hideSystemBars();
         } else if (view != null) {
@@ -262,6 +389,7 @@ public final class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        Diagnostics.get().close();
         super.onDestroy();
         if (instance == this) {
             keepBright(view, false);

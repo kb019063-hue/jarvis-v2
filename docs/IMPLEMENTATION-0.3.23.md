@@ -1,7 +1,7 @@
-> **Historical note (v0.3.31):** This file describes an earlier release snapshot. Current
+> **Historical note (v0.3.32):** This file describes an earlier release snapshot. Current
 > behaviour, counts and validation live in `README.md`, `docs/HEADLESS.md`,
 > `docs/BUG-HUNT-CURRENT.md`, `docs/DEVICE-VALIDATION.md` and
-> `docs/IMPLEMENTATION-0.3.31.md`. Do not use the numbers below as current totals.
+> `docs/IMPLEMENTATION-0.3.32.md`. Do not use the numbers below as current totals.
 
 # Implementation Notes — v0.3.23 (Phase 14: Special Skill Engine Overhaul, Skill Pylons, 48 Weapons & 28 Arenas)
 

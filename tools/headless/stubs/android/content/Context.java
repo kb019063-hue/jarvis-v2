@@ -36,6 +36,30 @@ public class Context {
         return dir;
     }
 
+    /** App-specific external files dir; overridable so probes get a fresh temp dir. */
+    public java.io.File getExternalFilesDir(String type) {
+        String override = System.getProperty("duelist.external.dir");
+        java.io.File dir = override != null
+                ? new java.io.File(override)
+                : new java.io.File(System.getProperty("java.io.tmpdir"), "duelist-external");
+        dir.mkdirs();
+        return dir;
+    }
+
+    public java.io.File getFilesDir() {
+        java.io.File dir = new java.io.File(System.getProperty("java.io.tmpdir"), "duelist-files");
+        dir.mkdirs();
+        return dir;
+    }
+
+    public String getPackageName() {
+        return "com.arena.duelist";
+    }
+
+    public ContentResolver getContentResolver() {
+        return new ContentResolver();
+    }
+
     public Object getSystemService(String name) {
         return null;
     }

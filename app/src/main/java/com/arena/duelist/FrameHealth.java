@@ -22,6 +22,11 @@ import java.util.Arrays;
  */
 public final class FrameHealth {
 
+    /** Optional sink for the 5-second snapshot (e.g. the on-device recorder). */
+    public interface ReportSink {
+        void onReport(String snapshot);
+    }
+
     private static final String TAG = "StickDuelist/FrameHealth";
     private static final int SAMPLE_CAP = 4096;
     private static final long REPORT_INTERVAL_NS = 5_000_000_000L;
@@ -56,12 +61,25 @@ public final class FrameHealth {
 
     /** Cheap on the hot path: only builds a report when the window elapsed. */
     public void maybeReport(Context ctx) {
+        maybeReport(ctx, null);
+    }
+
+    /** Same as maybeReport, but also hands the snapshot to an optional file sink. */
+    public void maybeReport(Context ctx, ReportSink sink) {
         long now = System.nanoTime();
         if (now - lastReportNs < REPORT_INTERVAL_NS || count == 0) {
             return;
         }
         lastReportNs = now;
-        Log.i(TAG, snapshot(ctx));
+        String report = snapshot(ctx);
+        Log.i(TAG, report);
+        if (sink != null) {
+            try {
+                sink.onReport(report);
+            } catch (RuntimeException ignored) {
+                // A broken sink must never take down the render loop.
+            }
+        }
         count = 0;
         next = 0;
         droppedFrames = 0L;

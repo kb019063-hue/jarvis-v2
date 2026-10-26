@@ -2,7 +2,7 @@
 
 **Reviewed:** 2026-10-26
 
-**Source version:** `0.3.31` (`versionCode 35`)
+**Source version:** `0.3.32` (`versionCode 36`)
 
 **Validation:** headless build and battery recorded below; no physical-device test was possible.
 
@@ -50,23 +50,24 @@ The following confirmed issues and recommendations were addressed in the current
 16. **Config B is 1P-combat-only.** Football, local duel, 2P objective modes and 2–4-human Party always use Config A joystick controls. Settings, lobby, how-to text and `ControlConfigAudit` state and verify the scope.
 17. **Once-per-round Burst Escape and safer persistence.** `Fighter.reset()` preserves `burstReady`; only match/round/wave boundaries re-arm it. Persisted `difficulty`, `hairStyle` and `p2HairStyle` are clamped on load, and `Persist` now proves corrupt ordinals cannot index out of range.
 18. **Device telemetry and multi-touch coverage.** `FrameHealth` logs on-device p50/p95/p99 frame time, dropped frames, GC deltas, battery and thermal state. `Fuzz` now drives four pointer IDs with random cancels/resizes; `MultiTouchAudit` pins a 4-human Party soak. The physical-device protocol is in [`DEVICE-VALIDATION.md`](DEVICE-VALIDATION.md).
+19. **Exportable in-app soak recorder.** `Diagnostics` is a `FrameHealth.ReportSink` that writes JSON Lines to app-specific storage and copies the finished report through `ACTION_CREATE_DOCUMENT`. Settings → DIAGNOSTICS exposes RECORD / SAVE REPORT / MARK LAG. `DiagnosticsAudit` and a new `SmokeTest` prove the format, events and export; reports are committed to `docs/device-reports/` on `main` for the agent to retrieve.
 
 ## Verification performed
 
 On 2026-10-26:
 
-- `tools/headless/build.sh` — passed with `STUBS=32 ANDROID_API_CHECK=29 GAME=45 HARNESS=90 TESTCHECK=7`. This compiles the Android stubs, checks game sources against API 29 `android.jar`, builds the game and probes, and typechecks Robolectric source tests.
+- `tools/headless/build.sh` — passed with `STUBS=36 ANDROID_API_CHECK=29 GAME=52 HARNESS=91 TESTCHECK=7`. This compiles the Android stubs, checks game sources against API 29 `android.jar`, builds the game and probes, and typechecks Robolectric source tests.
 - `tools/headless/probe BugRegressions` — **90 checks, 0 failures**.
 - `tools/headless/probe JumpFeel` — **14 checks, 0 failures**; measured a human tap-hop at `62 px / 0.52 s` and held jump at `171 px / 0.88 s`.
-- `tools/headless/battery` — all **36 probes green**. Key results: JUnitSuite 146/0; BugRegressions 90/0; ModeAudit 59/0; LayoutAudit 120/0; InputAudit 26/0; GameplayRegressions 11/0; ControlConfigAudit 73/0; BurstRegressions 8/0; FrameHealthAudit 8/0; MultiTouchAudit 5/0; AllocAudit 3/0 (16 B/frame title/duel/4P); Fuzz 57,600 frames/0 failures; Sweep 1,080 matches/0 stalls; Draw 2/0; Soak 6/0; Balance 4.7–8.8 s = 1.9×.
-- The test suite contains **146 authored Robolectric test methods across three source suites**; the headless build typechecks these sources and the harness executes their assertions against stubs, but the Robolectric runtime itself was not run.
+- `tools/headless/battery` — all **37 probes green**. Key results: JUnitSuite 147/0; BugRegressions 90/0; ModeAudit 59/0; LayoutAudit 120/0; InputAudit 26/0; GameplayRegressions 11/0; ControlConfigAudit 73/0; BurstRegressions 8/0; FrameHealthAudit 8/0; DiagnosticsAudit 18/0; MultiTouchAudit 5/0; AllocAudit 3/0 (16 B/frame title/duel/4P); Fuzz 57,600 frames/0 failures; Sweep 1,080 matches/0 stalls; Draw 2/0; Soak 6/0; Balance 4.7–8.8 s = 1.9×.
+- The test suite contains **147 authored Robolectric test methods across three source suites**; the headless build typechecks these sources and the harness executes their assertions against stubs, but the Robolectric runtime itself was not run.
 
 The Android Gradle build, Robolectric runtime, APK installation, OEM audio/TTS, real multi-touch and sustained device frame pacing were not exercised here. Headless success is useful regression evidence, not proof of device compatibility or a bug-free release.
 
 ## Remaining limitations
 
 - No side-by-side validation against a named current reference-game version.
-- No physical-device usability/performance validation yet, especially for multi-touch, thermal throttling, audio latency and lifecycle interruptions. Runtime frame telemetry is implemented and the soak protocol/acceptance gates are in [`DEVICE-VALIDATION.md`](DEVICE-VALIDATION.md); the two-OEM 30-minute run is still a manual release gate.
+- No physical-device usability/performance validation yet, especially for multi-touch, thermal throttling, audio latency and lifecycle interruptions. Runtime frame telemetry, the in-app JSONL recorder, `ACTION_CREATE_DOCUMENT` export and the soak protocol/acceptance gates are in [`DEVICE-VALIDATION.md`](DEVICE-VALIDATION.md); the two-OEM 30-minute run is still a manual release gate. Reports are meant to be committed to `docs/device-reports/` on `main` for analysis.
 - No online multiplayer or cross-device play.
 - The curated roster is smaller than community-reported reference totals; those totals vary by game version and source.
 - Weapon balance and CPU difficulty still need player testing in addition to deterministic probes.
