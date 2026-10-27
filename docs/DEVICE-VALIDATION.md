@@ -1,6 +1,6 @@
 # On-device performance and fidelity validation
 
-**Status:** release-gate protocol. The headless battery cannot run on ART, rasterise with the GPU, drive real multi-touch, or exercise OEM TTS/SoundPool implementations. Since `v0.3.32` the APK also contains an **in-app diagnostics recorder** that writes an exportable JSON Lines report, so a human can run the soak without ADB and upload the result to `main`. This document is the procedure; it is intentionally a checklist with numbers, not a claim that the soak has already happened.
+**Status:** release-gate protocol. The headless battery cannot run on ART, rasterise with the GPU, drive real multi-touch, or exercise OEM TTS/SoundPool implementations. Since `v0.3.32` the APK also contains an **in-app diagnostics recorder** that writes an exportable JSON Lines report, so a human can run the soak without ADB and upload the result to `main`. The first real report has since been captured and analysed — see [`device-reports/ANE-LX1-20261026-analysis.md`](device-reports/ANE-LX1-20261026-analysis.md). This document is the procedure for the **confirmation soak**, not a claim that the 0.3.33 improvements are validated on hardware yet.
 
 ## Runtime instrumentation
 
@@ -45,7 +45,7 @@ This is the path for a single tester who wants to send the agent a report.
 
 3. **Tap RECORD.** The app creates `stick-duelist-soak-<UTC timestamp>.jsonl` and starts logging. The header records `versionName`, `versionCode`, `buildTag=diag1`, manufacturer, model, Android release, API level, display refresh rate, and a session descriptor (mode, party rule, human count, arena, modifier, control config, sound/voice flags).
 
-4. **Run the worst-case scene.** Select `PARTY` with four human sticks, `4P FFA`, maximum combat effects, and a hazard-heavy arena (saws + lasers + jump pads). Keep the screen in landscape, disable battery saver, and play for about **30 minutes**. Use **MARK LAG** whenever something stutters; that inserts a timestamped `user_mark` event.
+4. **Run the worst-case scene.** Select `PARTY` with four human sticks, `4P FFA`, maximum combat effects, and a hazard-heavy arena (saws + lasers + jump pads). Keep the screen in landscape, disable battery saver, and play for as long as is practical. **Short runs are fine** — a 5–15 minute recording still gives frame percentiles, GC, battery/thermal and event correlation; 30 minutes is only a worst-case thermal-soak target. Use **MARK LAG** whenever something stutters; that inserts a timestamped `user_mark` event.
 
 5. **Tap SAVE REPORT.** This flushes and closes the file, then launches Android's `ACTION_CREATE_DOCUMENT` picker. Choose **Downloads** (or Drive/Files) and confirm. The app copies the `.jsonl` there. No ADB command is needed.
 
@@ -67,15 +67,44 @@ This is the path for a single tester who wants to send the agent a report.
 Example report (one object per line):
 
 ```json
-{"type":"meta","schema":1,"buildTag":"diag1","startedAt":"2026-10-26T20:31:00Z","package":"com.arena.duelist.debug","versionName":"0.3.32","versionCode":36,"manufacturer":"samsung","model":"SM-A505F","display":"PPR1.180610.011","release":"9","api":28,"refreshHz":60.0,"session":"PARTY ARENA | PARTY · 4P FFA | humans=4 | fighters=4 | arena=Saw Mill | mod=Standard Rules | cfg=A | sound=true | voice=true","file":"stick-duelist-soak-20261026-203100.jsonl"}
+{"type":"meta","schema":1,"buildTag":"diag1","startedAt":"2026-10-26T20:31:00Z","package":"com.arena.duelist.debug","versionName":"0.3.33","versionCode":37,"manufacturer":"samsung","model":"SM-A505F","display":"PPR1.180610.011","release":"9","api":28,"refreshHz":60.0,"session":"PARTY ARENA | PARTY · 4P FFA | humans=4 | fighters=4 | arena=Saw Mill | mod=Standard Rules | cfg=A | sound=true | voice=true","file":"stick-duelist-soak-20261026-203100.jsonl"}
 {"type":"event","t":0,"name":"recording_started"}
 {"type":"report","t":5000,"frames":300,"p50":8.2,"p95":17.9,"p99":31.4,"dropped":12,"gcCountDelta":2,"gcTimeDelta":6,"battery":78,"thermal":0,"api":28}
 {"type":"event","t":12034,"name":"action_cancel"}
 {"type":"event","t":152000,"name":"user_mark"}
+{"type":"event","t":161240,"name":"quality_auto_66"}
+{"type":"event","t":161880,"name":"skill_buffered"}
+{"type":"event","t":162190,"name":"skill_buffered_fire"}
 {"type":"event","t":1800000,"name":"recording_stopped"}
 ```
 
 A 30-minute soak produces roughly 360 report rows plus events — well under 100 KB.
+
+
+### New in 0.3.33 — events that answer "did the fix work?"
+
+| Event | Meaning |
+|---|---|
+| `quality_auto_<pct>` | AUTO changed its internal render scale (`quality_auto_88` = 0.88). One per tier change. |
+| `quality_<MODE>` | The player cycled GRAPHICS in Settings (`quality_AUTO`, `quality_HIGH`, `quality_BALANCED`, `quality_PERFORMANCE`). |
+| `skill_fire` | A human special skill cast immediately and succeeded. |
+| `skill_buffered` | A human skill press could not cast yet and was queued for up to 0.45 s. |
+| `skill_buffered_fire` | A queued press was delivered as soon as the fighter could act. |
+| `skill_denied_cooldown` | A press was refused because more than 0.45 s of cooldown remained. |
+
+A high `skill_buffered` count with matching `skill_buffered_fire` confirms the input fix. A `quality_auto_*` event followed by lower p50/p95 confirms the render-scale fix.
+
+## Confirmation soak for 0.3.33
+
+The first report (HUAWEI ANE-LX1, Android 9, 2280x1080) measured **23.2 fps / 100 % dropped frames / p50 39.5 ms** on `v0.3.32`. `v0.3.33` adds adaptive render scaling and fixes skill input buffering. To confirm:
+
+1. Install the APK built from the `v0.3.33` (`versionCode 37`) build.
+2. Open **Settings → GRAPHICS** and leave it on **AUTO** (the default). Optionally also try **PERFORMANCE** for a fixed 0.66 scale.
+3. Start **RECORD**, play the same 1P Quick Fight on Rooftop Dusk for 5–15 minutes, and use **MARK LAG** on any stutter.
+4. Tap skill buttons while being shot at — the report should contain `skill_buffered` / `skill_buffered_fire` pairs rather than lost presses.
+5. **SAVE REPORT**, commit the `.jsonl` under `docs/device-reports/` on `main`, and tell the agent the path.
+
+Success criteria for this confirmation run: p50 closer to 16.7 ms, p95 meaningfully below the old 61 ms, a lower dropped-frame percentage, and at least one `quality_auto_*` event. Battery must be recorded with the device **unplugged** — the first run was charging (75 % → 79 %), so its battery trend was unusable.
 
 ## Device matrix
 

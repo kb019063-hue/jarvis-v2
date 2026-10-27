@@ -1,9 +1,11 @@
 package com.arena.duelist;
 
 import android.content.Context;
+import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Path;
+import android.graphics.Rect;
 import android.graphics.RectF;
 
 import java.util.ArrayList;
@@ -89,6 +91,15 @@ public final class Game {
     private static final float EVADE_SECOND_NUDGE_TIMEOUT = 0.42f;
     private static final float EVADE_FLICK_MAX_HOLD = 0.30f;
     private static final float EVADE_FLICK_GAP = 0.42f;
+    /**
+     * Human skill presses are remembered this long when the fighter cannot act
+     * yet (hitstun, mantle, respawn, or the last sliver of cooldown). Before
+     * 0.3.33 a tap made while a projectile was in flight was simply discarded,
+     * which read as "the skill button sometimes does nothing".
+     */
+    private static final float SKILL_INPUT_BUFFER = 0.45f;
+    /** Render scales AUTO walks through when measured frame cost exceeds budget. */
+    private static final float[] AUTO_SCALES = { 1f, 0.88f, 0.76f, 0.66f };
     private static final int PARTY_COLOR_3 = 0xFF38BDF8;
     private static final int PARTY_COLOR_4 = 0xFFFF5C8A;
 
@@ -184,6 +195,8 @@ public final class Game {
     static final int A_MODIFIER_NEXT = 269;
     static final int A_CTRL_CFG_A = 270;
     static final int A_CTRL_CFG_B = 271;
+    /** Cycles AUTO -> HIGH -> BALANCED -> PERFORMANCE in Settings. */
+    static final int A_QUALITY = 272;
     private static final int A_COLOR_BASE = 300;
     private static final int A_HAIR_BASE = 400;
     static final int A_BACK_GEAR_BASE = 420;
@@ -396,6 +409,9 @@ public final class Game {
     /** Reusable UI labels: two buffers so a caller can build a label while a helper draws another. */
     private final TextBuf uiText = new TextBuf(256);
     private final TextBuf uiText2 = new TextBuf(256);
+    /** Dedicated buffer for skill-button state labels (never aliases HUD text). */
+    private final TextBuf skillLabel = new TextBuf(32);
+    private final TextBuf qualityLabel = new TextBuf(32);
     private final Random rnd = new Random();
     private final ArrayList<Projectile> shots = new ArrayList<Projectile>();
     private final ArrayList<Pickup> pickups = new ArrayList<Pickup>();
@@ -513,6 +529,21 @@ public final class Game {
     private float scale = 1f;
     private float viewW = 960f;
     private float viewH = 540f;
+    // Adaptive render scale: the whole scene is rasterised into a smaller
+    // bitmap and blitted up to the surface. Virtual coordinates, hitboxes and
+    // pointer maths all keep using the full-resolution `scale`, so this is a
+    // pure fill-rate optimisation with no gameplay effect.
+    private float autoScale = 1f;
+    private int autoTier;
+    private float frameEmaMs = -1f;
+    private int qualityFrames;
+    private int qualityCooldown;
+    private Bitmap offscreenBitmap;
+    private Canvas offscreenCanvas;
+    private final Paint blitPaint = new Paint();
+    private final Rect srcRect = new Rect();
+    private final RectF dstRect = new RectF();
+    private int offW, offH;
     private float camX, camY;
     private static final float ZOOM = 1.45f;
     /** Camera zoom, eased between ZOOM and ZOOM_MIN as the fighters separate. */
@@ -632,6 +663,8 @@ public final class Game {
         scale = h / 540f;
         viewH = 540f;
         viewW = w / scale;
+        // Surface geometry changed: the cached low-res target is the wrong size.
+        releaseOffscreen();
         layoutControls();
         cameraReady = false;
         updateCamera(0f);
@@ -664,6 +697,11 @@ public final class Game {
                 atkBtnB.set(0f, 0f, 0f, false);
                 skillBtnB.set(0f, 0f, 0f, false);
             }
+            // A skill button is smaller than the attack button, so normal thumb
+            // jitter used to cross its drag threshold and steal the aim (or
+            // suppress the hold-to-fire path). Require a deliberate pull.
+            skillBtnA.dragFraction = 0.42f;
+            skillBtnB.dragFraction = 0.42f;
             pauseRect.set(viewW - 60f, 88f, viewW - 20f, 128f);
         }
     }
@@ -1391,6 +1429,22 @@ public final class Game {
                 layoutControls();
                 announce("Configuration B, 1P Buttons");
                 break;
+            case A_QUALITY: {
+                profile.quality = (profile.quality + 1) % Profile.QUALITY_COUNT;
+                profile.save();
+                releaseOffscreen();
+                // A manual mode fixes the target immediately; AUTO restarts at
+                // full scale and re-measures rather than inheriting a stale tier.
+                autoTier = 0;
+                autoScale = 1f;
+                frameEmaMs = -1f;
+                qualityFrames = 0;
+                qualityCooldown = 0;
+                fx.setBudget(384);
+                host.markDiagnostics("quality_" + Profile.QUALITY_NAMES[profile.quality]);
+                announce("Graphics " + Profile.QUALITY_NAMES[profile.quality]);
+                break;
+            }
             case A_DEV_CODE_TOGGLE:
                 diagOpen = false;
                 devCodeOpen = !devCodeOpen;
@@ -2352,9 +2406,12 @@ public final class Game {
                 f.queuedSkillT = Math.max(0f, f.queuedSkillT - dt);
                 if (f.dead || f.down) {
                     f.queuedSkillT = 0f;
-                } else if (f.abilityT <= 0f && f.hurtT <= 0f && f.mantleT <= 0f) {
-                    useAbility(f, f.queuedSkillDx, f.queuedSkillDy);
+                } else if (f.abilityT <= 0f && f.hurtT <= 0f
+                        && f.mantleT <= 0f && f.spawnT <= 0f
+                        && useAbility(f, f.queuedSkillDx, f.queuedSkillDy)) {
+                    // Buffered input delivered as soon as the fighter could act.
                     f.queuedSkillT = 0f;
+                    host.markDiagnostics("skill_buffered_fire");
                 }
             }
             boolean padLaunched = updateJumpPads(f, wasGround);
@@ -2585,7 +2642,20 @@ public final class Game {
     private void readHumanFighterControls(Fighter f, Stick s, ActionBtn atkB, ActionBtn sklB, float dt) {
         f.setJumpInputHeld(false);
         if (atkB != null) atkB.tick(dt);
-        if (sklB != null) sklB.tick(dt);
+        if (sklB != null) {
+            sklB.tick(dt);
+            // Cooldown just finished: give the button a visible "ready" pop.
+            if (sklB.lastAbilityT > 0f && f.abilityT <= 0f) {
+                sklB.readyFlashT = 0.45f;
+            }
+            sklB.lastAbilityT = f.abilityT;
+            // While the button is still held, keep the buffered press alive so
+            // a long combo stun cannot make it expire before the fighter can
+            // act. Releasing still leaves the normal 0.45 s grace window.
+            if (sklB.active() && f.queuedSkillT > 0f && !f.dead && !f.down) {
+                f.queuedSkillT = SKILL_INPUT_BUFFER;
+            }
+        }
 
         boolean buttonsOnly = atkB != null && atkB.enabled;
         boolean atkHeld = atkB != null && atkB.active();
@@ -2701,16 +2771,47 @@ public final class Game {
         if (useAbility(f, tmpAimX, tmpAimY)) {
             f.queuedSkillT = 0f;
             if (sklB != null) sklB.pressFlashT = 0.22f;
+            host.markDiagnostics("skill_fire");
             return true;
         }
-        if (f.spawnT <= 0f && f.hurtT <= 0f
-                && (f.mantleT > 0f || (f.abilityT > 0f && f.abilityT <= 0.25f))) {
-            f.queuedSkillDx = tmpAimX;
-            f.queuedSkillDy = tmpAimY;
-            f.queuedSkillT = 0.25f;
+        // The press was real but the fighter could not cast yet. Remember it
+        // instead of throwing it away: this is the fix for a skill that
+        // "sometimes does not activate" while the CPU is shooting at you.
+        if (f.abilityT > SKILL_INPUT_BUFFER) {
+            if (sklB != null && sklB.deniedT <= 0f) {
+                sklB.deniedT = 0.55f;
+                host.markDiagnostics("skill_denied_cooldown");
+            }
+            return false;
+        }
+        boolean fresh = f.queuedSkillT <= 0f;
+        if (queueSkill(f, tmpAimX, tmpAimY)) {
+            if (sklB != null) sklB.pressFlashT = 0.22f;
+            if (fresh) {
+                host.markDiagnostics("skill_buffered");
+            }
             return true;
         }
         return false;
+    }
+
+    /**
+     * Stores a human skill press until the fighter is able to cast. Shared by
+     * Config A's stick release and Config B's dedicated button. The direction
+     * is normalised here so a later retry never fails the aim-length check.
+     */
+    private boolean queueSkill(Fighter f, float dx, float dy) {
+        if (f.dead || f.down) {
+            return false;
+        }
+        float len = (float) Math.sqrt(dx * dx + dy * dy);
+        if (len < 0.35f) {
+            return false;
+        }
+        f.queuedSkillDx = dx / len;
+        f.queuedSkillDy = dy / len;
+        f.queuedSkillT = SKILL_INPUT_BUFFER;
+        return true;
     }
 
     private void applyStick(Fighter f, Stick s, float dt) {
@@ -2914,13 +3015,17 @@ public final class Game {
         }
         if (useAbility(f, rx, ry)) {
             f.queuedSkillT = 0f;
+            host.markDiagnostics("skill_fire");
             return true;
         }
-        if (!f.dead && !f.down && f.spawnT <= 0f && f.hurtT <= 0f
-                && (f.mantleT > 0f || (f.abilityT > 0f && f.abilityT <= 0.20f))) {
-            f.queuedSkillDx = rx / mag;
-            f.queuedSkillDy = ry / mag;
-            f.queuedSkillT = 0.22f;
+        if (f.abilityT > SKILL_INPUT_BUFFER) {
+            return false;
+        }
+        boolean fresh = f.queuedSkillT <= 0f;
+        if (queueSkill(f, rx / mag, ry / mag)) {
+            if (fresh) {
+                host.markDiagnostics("skill_buffered");
+            }
             return true;
         }
         return false;
@@ -6748,7 +6853,116 @@ public final class Game {
     /** One painter for the life of the game: it owns three Paints. */
     private Painter painter;
 
+    /**
+     * Frame-cost feedback from GameView. AUTO uses a slow EMA and only moves one
+     * tier per ~1.5 s, with a cooldown after each change so it cannot oscillate
+     * between two scales forever. Headless probes never call this, so they keep
+     * rendering at full scale and their display lists stay byte-for-byte stable.
+     */
+    synchronized void noteFrameTime(long spentNs) {
+        if (profile.quality != Profile.QUALITY_AUTO) {
+            return;
+        }
+        float ms = spentNs / 1_000_000f;
+        frameEmaMs = frameEmaMs < 0f ? ms : frameEmaMs + (ms - frameEmaMs) * 0.06f;
+        if (++qualityFrames < 90) {
+            return;
+        }
+        qualityFrames = 0;
+        if (qualityCooldown > 0) {
+            qualityCooldown--;
+            return;
+        }
+        if (frameEmaMs > 20.5f && autoTier < AUTO_SCALES.length - 1) {
+            autoTier++;
+            qualityCooldown = 2;
+            applyAutoTier();
+        } else if (frameEmaMs < 12.0f && autoTier > 0) {
+            autoTier--;
+            qualityCooldown = 3;
+            applyAutoTier();
+        }
+    }
+
+    private void applyAutoTier() {
+        autoScale = AUTO_SCALES[autoTier];
+        fx.setBudget(autoScale < 0.9f ? 192 : 384);
+        host.markDiagnostics("quality_auto_" + Math.round(autoScale * 100f));
+    }
+
+    /** Fixed scale for the three manual modes, adaptive scale for AUTO. */
+    private float effectiveRenderScale() {
+        int q = profile.quality;
+        if (q == Profile.QUALITY_AUTO) {
+            return autoScale;
+        }
+        return Profile.QUALITY_SCALES[Math.max(0, Math.min(Profile.QUALITY_COUNT - 1, q))];
+    }
+
+    /** Low-detail drawing kicks in once we are rasterising below ~90% scale. */
+    private boolean lowDetail() {
+        return effectiveRenderScale() < 0.9f;
+    }
+
+    private void releaseOffscreen() {
+        if (offscreenBitmap != null) {
+            offscreenBitmap.recycle();
+            offscreenBitmap = null;
+        }
+        offscreenCanvas = null;
+        offW = 0;
+        offH = 0;
+    }
+
+    /** Allocates (once per size change) the reduced-resolution render target. */
+    private boolean ensureOffscreen(float rs) {
+        int bw = Math.max(2, Math.round(w * rs));
+        int bh = Math.max(2, Math.round(h * rs));
+        if (offscreenBitmap == null || offW != bw || offH != bh) {
+            releaseOffscreen();
+            try {
+                offscreenBitmap = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888);
+                offscreenCanvas = new Canvas(offscreenBitmap);
+                offW = bw;
+                offH = bh;
+            } catch (Throwable ignored) {
+                // Out of memory or an unusable bitmap: fall back to full-res.
+                releaseOffscreen();
+                return false;
+            }
+        }
+        blitPaint.setFilterBitmap(true);
+        srcRect.set(0, 0, bw, bh);
+        dstRect.set(0f, 0f, w, h);
+        return true;
+    }
+
+    /**
+     * Draws at the surface's native resolution when quality allows it, or into
+     * a smaller bitmap that is then scaled up. Everything downstream still
+     * works in the same 540-unit-tall virtual space: the extra `rs` is applied
+     * to the offscreen canvas only, so pointer hit-testing is untouched.
+     */
     public synchronized void draw(Canvas canvas) {
+        float rs = effectiveRenderScale();
+        if (rs >= 0.999f || !ensureOffscreen(rs)) {
+            renderScene(canvas);
+            return;
+        }
+        Canvas oc = offscreenCanvas;
+        int mark = oc.save();
+        try {
+            oc.scale(rs, rs);
+            renderScene(oc);
+        } finally {
+            // A stray draw exception must not leave a dangling matrix on the
+            // persistent offscreen canvas for every later frame.
+            oc.restoreToCount(mark);
+        }
+        canvas.drawBitmap(offscreenBitmap, srcRect, dstRect, blitPaint);
+    }
+
+    private void renderScene(Canvas canvas) {
         if (painter == null) {
             painter = new Painter(canvas);
         } else {
@@ -6875,43 +7089,50 @@ public final class Game {
         // stopped at x = 1,490, so on a 2,400-wide arena the right third of the
         // map had bare sky behind it. They now repeat to the arena's own width.
         float span = arena.bounds.width() + 240f;
+        // Low-detail mode draws each element twice as wide but half as often,
+        // and drops the innermost highlights. Coverage stays the same; the
+        // number of rasterised primitives roughly halves.
+        float k = lowDetail() ? 2f : 1f;
         if (arenaIndex == 1) {
-            int count = Math.round(span / 92f);
+            int count = Math.max(2, Math.round(span / (92f * k)));
+            int windows = lowDetail() ? 2 : 4;
             for (int i = 0; i < count; i++) {
-                float x = i * 92f - 60f;
+                float x = i * 92f * k - 60f;
                 float hgt = 130f + ((i * 73) % 210);
-                g.rect(x, baseY - hgt - 40, 66, hgt, Painter.withAlpha(deco, 150));
-                for (int win = 0; win < 4; win++) {
-                    g.rect(x + 12, baseY - hgt - 20 + win * 34, 8, 10, 0x33FFE38A);
-                    g.rect(x + 34, baseY - hgt - 20 + win * 34, 8, 10, 0x22FFE38A);
+                g.rect(x, baseY - hgt - 40, 66 * k, hgt, Painter.withAlpha(deco, 150));
+                for (int win = 0; win < windows; win++) {
+                    g.rect(x + 12, baseY - hgt - 20 + win * 34 * k, 8, 10, 0x33FFE38A);
+                    if (!lowDetail()) {
+                        g.rect(x + 34, baseY - hgt - 20 + win * 34, 8, 10, 0x22FFE38A);
+                    }
                 }
             }
         } else if (arenaIndex == 5) {
-            int count = Math.round(span / 105f);
+            int count = Math.max(2, Math.round(span / (105f * k)));
             for (int i = 0; i < count; i++) {
-                float x = i * 105f - 40f + (i % 3) * 14;
-                g.rect(x, baseY - 360, 15, 360, 0xFF2E5A32);
+                float x = i * 105f * k - 40f + (i % 3) * 14;
+                g.rect(x, baseY - 360, 15 * k, 360, 0xFF2E5A32);
                 g.rect(x + 3, baseY - 360, 5, 360, 0xFF4E8A46);
                 g.circle(x + 7, baseY - 366, 40, 0xFF2E5A32);
                 g.circle(x + 4, baseY - 372, 26, 0xFF3E7440);
             }
         } else if (arenaIndex == 6) {
-            int count = Math.max(40, Math.round(span / 40f));
+            int count = Math.max(lowDetail() ? 20 : 40, Math.round(span / (40f * k)));
             for (int i = 0; i < count; i++) {
                 float x = (i * 137f) % span;
                 float y = 80 + ((i * 91) % 420);
                 g.circle(x, y, 2.2f, 0x88FFFFFF);
             }
         } else {
-            int count = Math.round(span / 230f);
+            int count = Math.max(2, Math.round(span / (230f * k)));
             for (int i = 0; i < count; i++) {
-                float x = i * 230f - 120f;
+                float x = i * 230f * k - 120f;
                 float hgt = 190 + ((i * 53) % 140);
                 Path hill = drawPath;
                 hill.reset();
                 hill.moveTo(x, baseY);
-                hill.lineTo(x + 150, baseY - hgt);
-                hill.lineTo(x + 320, baseY);
+                hill.lineTo(x + 150 * k, baseY - hgt);
+                hill.lineTo(x + 320 * k, baseY);
                 hill.close();
                 g.path(hill, Painter.withAlpha(deco, 55));
             }
@@ -6937,11 +7158,12 @@ public final class Game {
                         Painter.withAlpha(0xFF5CE1FF, (int) (18 + 20 * pulse)));
                 g.rect(hr.left, hr.top, hr.width(), hr.height(), 0xFF1E5A88);
                 g.rect(hr.left, hr.top, hr.width(), 12f, 0xFF3D8FC4);
-                for (int k = 0; k < 16; k++) {
-                    float wx = hr.left + (k / 16f) * hr.width() + 18;
+                int waterSteps = lowDetail() ? 8 : 16;
+                for (int k = 0; k < waterSteps; k++) {
+                    float wx = hr.left + (k / (float) waterSteps) * hr.width() + 18;
                     float wy = hr.top + 14 + (float) Math.sin(time * 2.2f + k) * 5f;
                     g.stroke(wx, wy, wx + 46, wy, 3, 0x77BFEBFF);
-                    if ((k & 1) == 0) {
+                    if (!lowDetail() && (k & 1) == 0) {
                         float rise = (time * 26f + k * 19f) % 34f;
                         int ba = Math.max(0, (int) ((1f - rise / 34f) * 120f));
                         g.circle(wx + 14f, hr.top + 8f - rise * 0.55f, 2.6f,
@@ -6953,11 +7175,12 @@ public final class Game {
                         Painter.withAlpha(0xFFFF6A28, (int) (24 + 28 * pulse)));
                 g.rect(hr.left, hr.top, hr.width(), hr.height(), 0xFF6E1E0A);
                 g.rect(hr.left, hr.top, hr.width(), 10f, 0xFFFF7A3C);
-                for (int k = 0; k < 18; k++) {
-                    float wx = hr.left + (k / 18f) * hr.width() + 22;
+                int lavaSteps = lowDetail() ? 9 : 18;
+                for (int k = 0; k < lavaSteps; k++) {
+                    float wx = hr.left + (k / (float) lavaSteps) * hr.width() + 22;
                     float wy = hr.top + 12 + (float) Math.sin(time * 1.7f + k * 1.3f) * 6f;
                     g.circle(wx, wy, 7, 0x99FFA347);
-                    if (k % 3 == 0) {
+                    if (!lowDetail() && k % 3 == 0) {
                         float rise = (time * 42f + k * 23f) % 46f;
                         int ea = Math.max(0, (int) ((1f - rise / 46f) * 185f));
                         g.circle(wx + (float) Math.sin(time * 3f + k) * 5f,
@@ -6966,9 +7189,10 @@ public final class Game {
                 }
             } else {
                 g.rect(hr.left, hr.top, hr.width(), hr.height(), 0x44140A20);
-                int glintIdx = ((int) (time * 7f)) % 20;
-                for (int k = 0; k < 20; k++) {
-                    float wx = hr.left + 16 + k * (hr.width() / 20f);
+                int spikeCount = lowDetail() ? 10 : 20;
+                int glintIdx = ((int) (time * 7f)) % spikeCount;
+                for (int k = 0; k < spikeCount; k++) {
+                    float wx = hr.left + 16 + k * (hr.width() / (float) spikeCount);
                     Path spike = drawPath;
                     spike.reset();
                     spike.moveTo(wx - 9, hr.top + 26);
@@ -7551,6 +7775,33 @@ public final class Game {
             float sRing = sr + 2.5f;
             drawRect.set(sx - sRing, sy - sRing, sx + sRing, sy + sRing);
             g.c.drawArc(drawRect, -90f, 360f * charge, false, g.line);
+
+            // A press must always produce a visible answer. QUEUED means the
+            // input was remembered across hitstun; COOLDOWN explains a refusal
+            // instead of leaving the player tapping a dead button.
+            if (f.queuedSkillT > 0f) {
+                float qp = 0.5f + 0.5f * (float) Math.sin(time * 22f);
+                g.line.setColor(Painter.withAlpha(0xFF7DE8FF, (int) (120 + 110 * qp)));
+                g.line.setStrokeWidth(3.4f);
+                g.c.drawCircle(sx, sy, sr + 8f + 3f * qp, g.line);
+                g.size(9f);
+                skillLabel.clear().append("QUEUED");
+                g.textCenter(skillLabel, sx, sy + sr + 20f, 0xFFA9F0FF);
+            } else if (skl.deniedT > 0f) {
+                int da = (int) (90 + 165 * Math.min(1f, skl.deniedT / 0.55f));
+                g.line.setColor(Painter.withAlpha(0xFFFF6B8A, da));
+                g.line.setStrokeWidth(4f);
+                g.c.drawCircle(sx, sy, sr + 7f, g.line);
+                g.size(9.5f);
+                skillLabel.clear().append("COOLDOWN ")
+                        .appendTenths((int) (Math.max(0f, f.abilityT) * 10f)).append('s');
+                g.textCenter(skillLabel, sx, sy + sr + 20f, 0xFFFF9AAE);
+            } else if (skl.readyFlashT > 0f) {
+                float rp = 1f - skl.readyFlashT / 0.45f;
+                g.line.setColor(Painter.withAlpha(0xFFFFD166, (int) (220 * (1f - rp))));
+                g.line.setStrokeWidth(3f);
+                g.c.drawCircle(sx, sy, sr + 4f + 26f * rp, g.line);
+            }
 
             // Live 360-degree golden aim arrow when dragging Special Skill button
             float sMag = (float) Math.sqrt(skl.dx * skl.dx + skl.dy * skl.dy);
@@ -10218,6 +10469,9 @@ public final class Game {
     private static final int[] DIFF_COLORS = {
             0xFF5EE89A, 0xFF7D8BFF, 0xFFFFB04A, 0xFFFF6B8A, 0xFFFF2E63
     };
+    private static final int[] QUALITY_COLORS = {
+            0xFF38BDF8, 0xFF4ADE80, 0xFFFBBF24, 0xFFFF6B8A
+    };
 
     private void drawStyle(Painter g) {
         Canvas c = g.c;
@@ -10363,9 +10617,12 @@ public final class Game {
                 A_RESET, 0xFFFF6B8A);
 
         boolean cfgA = profile.controlConfig == Profile.CTRL_CONFIG_A;
+        // Hoisted so the graphics-quality control below can use the free band
+        // under the right-hand panel at every wide window size.
+        float rx = x + wRow + 18f;
+        float rw = wideCfg ? Math.min(500f, viewW - rx - 30f) : 0f;
+        float devY = y + 232f + 14f;
         if (wideCfg) {
-            float rx = x + wRow + 18f;
-            float rw = Math.min(500f, viewW - rx - 30f);
             g.rrect(rx, y, rw, 232f, 14f, 0x33000000);
             g.size(14.0f);
             g.text("CONTROL CONFIGURATION", rx + 14f, y + 26f, 0xFFE2E8F0);
@@ -10410,7 +10667,6 @@ public final class Game {
             addBtn(rx + 10f, cardBY, rw - 20f, cardH, A_CTRL_CFG_B);
 
             // Developer Unlock Code row right below Control Configuration
-            float devY = y + 232f + 14f;
             boolean allOwned = profile.ownedCount() == Weapons.COUNT;
             g.rrect(rx, devY, rw, 58f, 12f, 0x33000000);
             g.size(13.0f);
@@ -10445,7 +10701,7 @@ public final class Game {
                 .append("  \u00b7  Best wave ").append(profile.bestWave)
                 .append("  \u00b7  Boss clears ").append(profile.bossClears);
         g.text(uiText, x, viewH - 30, 0x88FFFFFF);
-        g.text("Stick Duelist v0.3.32 \u00b7 built in Arena Agent Mode", x, viewH - 13, 0x66FFFFFF);
+        g.text("Stick Duelist v0.3.33 \u00b7 built in Arena Agent Mode", x, viewH - 13, 0x66FFFFFF);
 
         // Bottom-right entry point for the on-device soak recorder. Placed to
         // the right of the footer text so LayoutAudit still sees clean hitboxes.
@@ -10453,6 +10709,36 @@ public final class Game {
         float diagX = Math.max(8f, viewW - diagW - 24f);
         btn(g, diagX, viewH - 52f, diagW, 28f,
                 "DIAGNOSTICS", A_DIAG_OPEN, 0xFF334155);
+
+        // Graphics quality (0.3.33). Rather than hard-code one position, try a
+        // few free slots so the control survives every landscape/square window
+        // the activity can be handed without overlapping another hitbox.
+        int qi = Math.max(0, Math.min(Profile.QUALITY_COUNT - 1, profile.quality));
+        float qx = 0f, qy = 0f, qw = 0f, qh = 0f;
+        boolean qFound = false;
+        for (int s = 0; s < 4 && !qFound; s++) {
+            if (s == 0) {
+                if (!wideCfg) continue;
+                qx = rx + rw - 162f; qy = devY + 70f; qw = 150f; qh = 34f;
+            } else if (s == 1) {
+                qx = diffX + diffW + 8f; qy = diffY; qw = 140f; qh = 40f;
+            } else if (s == 2) {
+                qx = resetX + resetW + 8f; qy = resetY; qw = 140f; qh = 40f;
+            } else {
+                // Last resort: the thin band between the last toggle and the
+                // CPU-difficulty label. Kept clear of the footer copy.
+                qx = x; qy = y2 - 4f; qw = 150f; qh = 28f;
+            }
+            if (qw < 100f || qx + qw > viewW - 8f || qy + qh > viewH - 8f) continue;
+            if (!slotFree(qx, qy, qw, qh)) continue;
+            qFound = true;
+        }
+        if (qFound) {
+            g.rrect(qx - 6f, qy - 6f, qw + 12f, qh + 12f, 9f, 0x33000000);
+            // The label explains itself so every slot needs no separate caption.
+            qualityLabel.clear().append("GRAPHICS: ").append(Profile.QUALITY_NAMES[qi]);
+            btn(g, qx, qy, qw, qh, qualityLabel, A_QUALITY, QUALITY_COLORS[qi]);
+        }
 
         if (devCodeOpen) {
             drawDevCodeModal(g);
@@ -10714,6 +11000,18 @@ public final class Game {
         c.restore();
     }
 
+    /** True when a candidate rect does not collide with a hitbox already drawn. */
+    private boolean slotFree(float x, float y, float w, float h) {
+        float r = x + w, b = y + h;
+        for (int i = 0; i < uiBtnCount; i++) {
+            RectF o = uiBtns.get(i).r;
+            if (x < o.right - 1f && o.left < r - 1f && y < o.bottom - 1f && o.top < b - 1f) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     private void addBtn(float x, float y, float w, float h, int action) {
         Btn b;
         if (uiBtnCount < uiBtns.size()) {
@@ -10850,6 +11148,11 @@ public final class Game {
 
     boolean debugActionBtnsEnabled(int idx) {
         return idx == 0 ? atkBtnA.enabled : atkBtnB.enabled;
+    }
+
+    /** Test hook: the internal render scale currently in effect (1 = native). */
+    float debugRenderScale() {
+        return effectiveRenderScale();
     }
 
     boolean debugConfigBActive() {
@@ -11479,6 +11782,13 @@ public final class Game {
         boolean enabled;
         boolean dragged;
         boolean firedThisHold;
+        /** Fraction of the button travel that counts as an intentional aim drag. */
+        float dragFraction = 0.24f;
+        /** Short red pulse when the skill was refused because of cooldown. */
+        float deniedT;
+        /** Short gold pulse when the cooldown finished. */
+        float readyFlashT;
+        float lastAbilityT;
 
         void set(float x, float y, float r, boolean on) {
             baseX = x;
@@ -11526,7 +11836,7 @@ public final class Game {
             float clamped = Math.min(len, max);
             dx = (ddx / len) * (clamped / max);
             dy = (ddy / len) * (clamped / max);
-            if (clamped / max >= 0.24f) {
+            if (clamped / max >= dragFraction) {
                 dragged = true;
             }
         }
@@ -11537,6 +11847,12 @@ public final class Game {
             }
             if (pressFlashT > 0f) {
                 pressFlashT = Math.max(0f, pressFlashT - dt);
+            }
+            if (deniedT > 0f) {
+                deniedT = Math.max(0f, deniedT - dt);
+            }
+            if (readyFlashT > 0f) {
+                readyFlashT = Math.max(0f, readyFlashT - dt);
             }
         }
 
@@ -11551,6 +11867,8 @@ public final class Game {
             holdAge = 0f;
             dragged = false;
             firedThisHold = false;
+            // deniedT / readyFlashT intentionally survive: the flash is drawn
+            // after the finger has already left the button.
         }
     }
 }

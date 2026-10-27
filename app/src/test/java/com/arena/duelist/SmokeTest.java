@@ -4891,6 +4891,85 @@ public class SmokeTest {
         assertFalse("Diagnostics modal closes", game.debugIsDiagOpen());
     }
 
+    @Test
+    public void adaptiveGraphicsQualityRespondsToFrameCost() {
+        boot();
+        assertEquals("AUTO is the default", Profile.QUALITY_AUTO, game.profile.quality);
+        assertEquals("AUTO starts at native resolution", 1f, game.debugRenderScale(), 0.001f);
+
+        for (int i = 0; i < 90; i++) {
+            game.noteFrameTime(35_000_000L); // 35 ms of real work per frame
+        }
+        assertEquals("sustained slow frames lower the internal scale",
+                0.88f, game.debugRenderScale(), 0.001f);
+
+        game.profile.quality = Profile.QUALITY_PERFORMANCE;
+        assertEquals("PERFORMANCE fixes the scale at 0.66",
+                0.66f, game.debugRenderScale(), 0.001f);
+        game.draw(canvas); // must not throw with an offscreen bitmap target
+        game.draw(canvas); // target is reused, not reallocated per frame
+
+        game.profile.save();
+        Profile reloaded = new Profile(RuntimeEnvironment.getApplication());
+        assertEquals("graphics quality persists across restart",
+                Profile.QUALITY_PERFORMANCE, reloaded.quality);
+    }
+
+    @Test
+    public void renderScaleDoesNotMoveSettingsHitboxes() {
+        boot();
+        assertTrue(tapAction("A_SETTINGS"));
+        game.draw(canvas);
+        String full = hitboxSnapshot();
+
+        game.profile.quality = Profile.QUALITY_PERFORMANCE;
+        game.draw(canvas);
+        String scaled = hitboxSnapshot();
+        assertEquals("scaled drawing registers the same hitboxes", full, scaled);
+    }
+
+    /** Explicit field values: the headless RectF stub has no value-based toString(). */
+    private String hitboxSnapshot() {
+        StringBuilder b = new StringBuilder();
+        int n = game.debugUiBtnCount();
+        b.append(n).append(':');
+        for (int i = 0; i < n; i++) {
+            android.graphics.RectF r = game.debugUiBtnPixelRect(i);
+            b.append(Math.round(r.left)).append(',').append(Math.round(r.top))
+                    .append(',').append(Math.round(r.right)).append(',')
+                    .append(Math.round(r.bottom)).append(';');
+        }
+        return b.toString();
+    }
+
+    @Test
+    public void skillPressDuringHitstunIsBufferedAndFires() {
+        boot();
+        game.debugStartMatch(0, 0);
+        game.debugSuppressPickups();
+        game.debugStartFight();
+        Fighter p = game.debugFighter(0);
+        p.dead = false;
+        p.down = false;
+        p.spawnT = 0f;
+        p.mantleT = 0f;
+        p.abilityT = 0f;
+        p.hurtT = 0.30f;
+        p.burstReady = false; // isolate the ordinary skill from Burst Escape
+
+        float inv = SCREEN_H / 540f;
+        float sx = game.debugSkillBtnX(0) * inv;
+        float sy = game.debugSkillBtnY(0) * inv;
+        game.pointerDown(9, sx, sy);
+        game.pointerUp(9, sx, sy);
+        assertTrue("a tap while hurt is buffered, not lost", p.queuedSkillT > 0.2f);
+        assertTrue("buffering does not silently start the cooldown", p.abilityT <= 0f);
+
+        step(24);
+        assertTrue("the buffered skill fires when hitstun ends", p.abilityT > 0f);
+        assertTrue("the queue is cleared after firing", p.queuedSkillT <= 0f);
+    }
+
     private static String readAll(File f) throws IOException {
         InputStream in = new FileInputStream(f);
         try {

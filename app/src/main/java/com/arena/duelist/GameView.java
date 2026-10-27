@@ -242,6 +242,9 @@ public final class GameView extends SurfaceView implements SurfaceHolder.Callbac
                 long spentNs = System.nanoTime() - now;
                 long targetNs = targetFrameIntervalNs(game.wantsHighFrameRate());
                 frameHealth.onFrame(spentNs, targetNs);
+                // AUTO quality uses real work time (not the sleep/schedule
+                // budget) to decide whether to lower the internal resolution.
+                game.noteFrameTime(spentNs);
                 frameHealth.maybeReport(getContext(), Diagnostics.get());
                 long sleepNs = targetNs - spentNs;
                 if (sleepNs > 0L) {

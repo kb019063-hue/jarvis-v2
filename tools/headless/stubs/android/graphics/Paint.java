@@ -49,6 +49,9 @@ public class Paint {
 
     public void setAntiAlias(boolean on) { antiAlias = on; }
     public boolean isAntiAlias() { return antiAlias; }
+    public void setFilterBitmap(boolean on) { }
+    public boolean isFilterBitmap() { return false; }
+    public void setDither(boolean on) { }
     public void setColor(int c) {
         color = c;
         alpha = (c >>> 24) & 0xFF;

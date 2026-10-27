@@ -30,10 +30,26 @@ public final class Profile {
     /** Ordinal bounds for persisted enum-like preferences. */
     public static final int DIFFICULTY_COUNT = 5;
     public static final int HAIR_STYLE_COUNT = Fighter.HAIR_COUNT;
+    /**
+     * Graphics quality. AUTO measures real frame cost and walks the render
+     * scale down until the frame budget is met; the other three are fixed so
+     * a player can trade sharpness for smoothness (or vice versa) by choice.
+     */
+    public static final int QUALITY_AUTO = 0;
+    public static final int QUALITY_HIGH = 1;
+    public static final int QUALITY_BALANCED = 2;
+    public static final int QUALITY_PERFORMANCE = 3;
+    public static final int QUALITY_COUNT = 4;
+    public static final String[] QUALITY_NAMES = {
+            "AUTO", "HIGH", "BALANCED", "PERFORMANCE"
+    };
+    /** Fixed internal render scale for the non-AUTO modes. */
+    public static final float[] QUALITY_SCALES = { 1f, 1f, 0.82f, 0.66f };
     public static final String DEV_UNLOCK_CODE = "7777";
 
     public boolean fixedStick = false;
     public int controlConfig = CTRL_CONFIG_B;
+    public int quality = QUALITY_AUTO;
     public boolean sound = true;
     public boolean voice = true;
     public int difficulty = 1; // 0 easy, 1 normal, 2 hard, 3 insane, 4 impossible
@@ -98,6 +114,7 @@ public final class Profile {
         energyShield = sp.getBoolean("shield", true);
         fixedStick = sp.getBoolean("fixedstick", false);
         controlConfig = Math.max(0, Math.min(1, sp.getInt("ctrl_cfg", CTRL_CONFIG_B)));
+        quality = Math.max(0, Math.min(QUALITY_COUNT - 1, sp.getInt("quality", QUALITY_AUTO)));
         sound = sp.getBoolean("sound", true);
         voice = sp.getBoolean("voice", true);
         difficulty = Math.max(0, Math.min(DIFFICULTY_COUNT - 1, sp.getInt("difficulty", 1)));
@@ -347,6 +364,7 @@ public final class Profile {
         e.putBoolean("shield", energyShield);
         e.putBoolean("fixedstick", fixedStick);
         e.putInt("ctrl_cfg", controlConfig);
+        e.putInt("quality", quality);
         e.putBoolean("sound", sound);
         e.putBoolean("voice", voice);
         e.putInt("difficulty", difficulty);

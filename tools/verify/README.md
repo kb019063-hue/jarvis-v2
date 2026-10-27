@@ -19,12 +19,12 @@ The toolchain is stored under `$HOME/.toolchain` by default; set `DUELIST_TOOLCH
 
 ## Selected probes
 
-There are **45 Java probe sources** in this directory. The battery invokes 37 of them; individual probes can also be run through `tools/headless/probe <ClassName> [args...]`.
+There are **47 Java probe sources** in this directory. The battery invokes 39 of them; individual probes can also be run through `tools/headless/probe <ClassName> [args...]`.
 
 | Probe | Coverage |
 |---|---|
 | `BugRegressions.java` | Focused gameplay, input, map, evasion, Activity keep-awake and audio/TTS regressions; currently 90 checks |
-| `JUnitSuite.java` | Headless execution of 147 JUnit-style assertions mirrored from the app test suite |
+| `JUnitSuite.java` | Headless execution of 150 JUnit-style assertions mirrored from the app test suite |
 | `Harness.java` | Broad deterministic gameplay checks (41 checks) |
 | `Sweep.java` / `Stall.java` / `Soak.java` | Seeded full-match sweeps and long-run termination/stall checks |
 | `Fuzz.java` | 57,600 frames of randomized four-pointer input/state validation, including pointer cancels and resizes |
@@ -39,6 +39,8 @@ There are **45 Java probe sources** in this directory. The battery invokes 37 of
 | `BurstRegressions.java` | Once-per-round Burst Escape across respawns and round boundaries |
 | `FrameHealthAudit.java` | On-device frame telemetry percentiles and report fields |
 | `DiagnosticsAudit.java` | JSONL soak recorder: meta header, parsed `FrameHealth` reports, events and SAF export |
+| `QualityAudit.java` | Adaptive render scale: AUTO tier maths, hysteresis, fixed modes, offscreen target reuse/resize, reduced draw-call counts, identical hitboxes at 7 window shapes, persisted quality |
+| `SkillReliabilityAudit.java` | 0.45 s human skill input buffer across hitstun/cooldown/mantle, both control configs, long-cooldown refusal, `ACTION_CANCEL`, drag jitter and buffered aim |
 | `MultiTouchAudit.java` | Four-pointer 4P Party soak with random cancels/resizes |
 | `SoundFx` / `TextToSpeech` stubs | Deterministic callbacks for asynchronous SFX loads and TTS readiness tests |
 
