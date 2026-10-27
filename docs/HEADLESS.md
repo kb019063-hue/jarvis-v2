@@ -20,7 +20,7 @@ $ tools/headless/build.sh
 STUBS=36
 ANDROID_API_CHECK=29
 GAME=52
-HARNESS=91
+HARNESS=96
 TESTCHECK=7
 
 $ tools/headless/battery
@@ -37,7 +37,7 @@ all probes green
 tools/headless/bootstrap.sh   # once per sandbox; fetches a JRE, javac and android.jar
 tools/headless/build.sh       # ~6 s
 tools/headless/probe Harness  # run one probe
-tools/headless/battery        # all 37 probes, ~75 s
+tools/headless/battery        # all 39 probes, ~75 s
 ```
 
 `bootstrap.sh` needs no arguments and no credentials. It downloads from three
@@ -115,7 +115,7 @@ defect got past the previous one.
 | **STUBS** | `STUBS=36` | The `android.*` stand-ins compile. They are compiled with `-bootclasspath android.jar`, so their signatures are checked against the real API 29 rather than against themselves. |
 | **ANDROID_API_CHECK** | `ANDROID_API_CHECK=29` | The game compiles against **`android.jar` alone** — no stubs on the path. Every platform symbol it uses exists in API 29, the same check the SDK build does. This catches "it compiles against my stubs but not on a phone". |
 | **GAME** | `GAME=52` | The game compiles against the stubs. This is the build the probes run: same sources, silent platform. |
-| **HARNESS** | `HARNESS=91` | All 45 probes in `tools/verify` compile against the game. |
+| **HARNESS** | `HARNESS=96` | All 47 probes in `tools/verify` compile against the game. |
 | **TESTCHECK** | `TESTCHECK=7` | The Robolectric sources in `app/src/test` still **compile** against the engine, using the JUnit/Robolectric annotations in `tools/headless/fakes`. |
 
 Stages 1, 3, 4 and 5 run every time; stage 2 is the one that fails if someone
@@ -164,7 +164,7 @@ Probes print `checks=N failures=M` (or `matches=`, `frames=`, `stalls=`) and
 
 ### What the probes cover
 
-45 probes; `battery` runs 37 of them in regression-first order.
+47 probes; `battery` runs 39 of them in regression-first order.
 
 | Probe | Subject |
 |---|---|
@@ -196,7 +196,7 @@ Expected numbers on a healthy tree — if you see these, the engine is the same 
 this documentation was written against:
 
 ```
-Harness 41/0    BugRegressions 90/0    JUnitSuite 147/0    PickerFlow 88/0
+Harness 41/0    BugRegressions 90/0    JUnitSuite 150/0    PickerFlow 88/0
 LayoutAudit 120/0    InputAudit 26/0    ModeAudit 59/0    GameplayRegressions 11/0
 Draw 2/0 (0.00 objects/frame)    TestMirror 23/0    WeaponHandling 13/0
 ShieldTests 4/0    ClockTests 7/0    CpuClimb 145/0    CpuHazardAudit 1/0

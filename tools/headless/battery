@@ -37,6 +37,8 @@ run ControlConfigAudit
 run BurstRegressions
 run FrameHealthAudit
 run DiagnosticsAudit
+run QualityAudit
+run SkillReliabilityAudit
 run MultiTouchAudit
 run TestMirror
 run WeaponHandling

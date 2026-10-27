@@ -18,7 +18,7 @@ moves/jumps/shields/evades; football and every local multiplayer mode always use
 weapon unlocks (plus a developer
 4-digit unlock code `7777` in `SETTINGS` -> `ENTER CODE` to unlock all 50
 weapons for testing), the arena and mode structure, the menu. Current release is
-**0.3.32**, `versionCode 36` (bump `versionCode` and `versionName` on every round of changes).
+**0.3.33**, `versionCode 37` (bump `versionCode` and `versionName` on every round of changes).
 17 source files in `app/src/main/java/com/arena/duelist`.
 
 Shipped so far: 50 weapons (crowned by Tesla Cannon & Vortex Blade, `Balance`
@@ -92,7 +92,7 @@ backed by a command whose output you can show.
 ```bash
 tools/headless/bootstrap.sh    # once per sandbox, seconds when caches are warm
 tools/headless/build.sh        # ~6 s; five stages, see docs/HEADLESS.md
-tools/headless/battery         # ~75 s; 37 probes
+tools/headless/battery         # ~75 s; 39 probes
 tools/headless/probe PickerFlow
 tools/headless/probe Shots /tmp/shots 1600 720 && python3 tools/verify/render_menu.py /tmp/shots
 ```

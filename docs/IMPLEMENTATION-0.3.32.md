@@ -1,3 +1,8 @@
+> **Historical note (v0.3.33):** This file describes the 0.3.32 release snapshot. Current
+> behaviour, counts and validation live in `README.md`, `docs/HEADLESS.md`,
+> `docs/BUG-HUNT-CURRENT.md`, `docs/DEVICE-VALIDATION.md` and
+> `docs/IMPLEMENTATION-0.3.33.md`. Do not use the numbers below as current totals.
+
 # Implementation Notes — `v0.3.32` (`versionCode 36`)
 
 **Date:** 2026-10-26 · **Branch:** `arena/6a3e92ed-jarvis-v2` · **Theme:** make the physical-device soak doable without ADB, and make the report easy to hand back to the agent via `main`.

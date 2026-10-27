@@ -170,6 +170,10 @@ public class Canvas {
     public void drawBitmap(Bitmap bitmap, float left, float top, Paint paint) {
     }
 
+    /** Scaled blit used by the adaptive render-scale path; headless has no pixels. */
+    public void drawBitmap(Bitmap bitmap, Rect src, RectF dst, Paint paint) {
+    }
+
     public void drawColor(int color) {
     }
 }

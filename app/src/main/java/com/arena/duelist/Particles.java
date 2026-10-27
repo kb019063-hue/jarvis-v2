@@ -27,6 +27,28 @@ public final class Particles {
     private final Random rnd = new Random();
     /** Round-robin eviction cursor; update() already swap-removes expired entries. */
     private int evictCursor;
+    /**
+     * Live particle cap. The adaptive render scale lowers this on slower
+     * devices: each particle is one AA circle/line at the target resolution,
+     * so halving the cap directly halves that part of the raster cost.
+     */
+    private int budget = MAX_PARTICLES;
+
+    public void setBudget(int n) {
+        budget = Math.max(48, Math.min(MAX_PARTICLES, n));
+        if (list.size() > budget) {
+            for (int i = list.size() - 1; i >= budget; i--) {
+                P p = list.remove(i);
+                p.label = null;
+                if (pool.size() < MAX_POOL) pool.add(p);
+            }
+        }
+        if (evictCursor >= budget) evictCursor = 0;
+    }
+
+    public int budget() {
+        return budget;
+    }
 
     public void clear() {
         for (int i = list.size() - 1; i >= 0; i--) {
@@ -39,13 +61,13 @@ public final class Particles {
     }
 
     private P make(int kind, float x, float y, int color, float size, float life) {
-        if (list.size() >= MAX_PARTICLES) {
+        if (list.size() >= budget) {
             // ArrayList.remove(0) shifts every live particle. A 120-piece
             // confetti burst at the cap cost ~46k reference copies; remove the
             // tail instead and swap the chosen victim into that slot. Expired
             // particles are already swap-removed, so list order is not FIFO.
             int victim = evictCursor;
-            evictCursor = (evictCursor + 1) % MAX_PARTICLES;
+            evictCursor = (evictCursor + 1) % budget;
             int last = list.size() - 1;
             P oldest = list.get(victim);
             if (victim != last) {

@@ -48,6 +48,10 @@ The report contains only telemetry: app version, device model/Android version, r
 
 See [`../DEVICE-VALIDATION.md`](../DEVICE-VALIDATION.md) for the full soak protocol and acceptance gates.
 
+## Events added in 0.3.33
+
+`quality_auto_<pct>` / `quality_<MODE>` record render-scale decisions; `skill_fire`, `skill_buffered`, `skill_buffered_fire` and `skill_denied_cooldown` record special-skill input handling. These exist to make the performance and input fixes measurable on a real phone — see [`../DEVICE-VALIDATION.md`](../DEVICE-VALIDATION.md).
+
 ## Analyses
 
 Each uploaded `.jsonl` can be accompanied by a Markdown analysis named `<device>-<date>-analysis.md`. The first one is [`ANE-LX1-20261026-analysis.md`](ANE-LX1-20261026-analysis.md), covering a 13.8-minute 1P run on a HUAWEI ANE-LX1 (Android 9). It found ~23 fps and 100% dropped frames with no GC/audio/lifecycle failures, and recommends render-scale and static-layer caching work.
