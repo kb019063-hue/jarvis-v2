@@ -15,15 +15,18 @@ public class SurfaceView extends View {
     }
 
     /** A holder with no backing surface: lockCanvas always returns null. */
-    private static final class Holder implements SurfaceHolder {
+    private final class Holder implements SurfaceHolder {
         private final Surface surface = new Surface();
+        private int width = -1, height = -1;
 
         public Surface getSurface() { return surface; }
 
         public android.graphics.Canvas lockCanvas() { return null; }
         public void unlockCanvasAndPost(android.graphics.Canvas canvas) { }
         public void addCallback(Callback callback) { }
-        public int getSurfaceWidth() { return 0; }
-        public int getSurfaceHeight() { return 0; }
+        public void setFixedSize(int w, int h) { width = w; height = h; }
+        public void setSizeFromLayout() { width = height = -1; }
+        public int getSurfaceWidth() { return width < 0 ? getWidth() : width; }
+        public int getSurfaceHeight() { return height < 0 ? getHeight() : height; }
     }
 }

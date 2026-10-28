@@ -73,8 +73,13 @@ public final class CombatFeelAudit {
         void add(float n) { add(Float.floatToIntBits(n)); }
     }
     static Trace simulate(boolean realism, boolean read, boolean reduce) {
+        return simulate(realism, read, reduce, Profile.QUALITY_AUTO, false);
+    }
+    static Trace simulate(boolean realism, boolean read, boolean reduce, int quality, boolean surface) {
         Host host = new Host();
         Game g = boot(host);
+        g.profile.quality = quality;
+        call(g, "syncParticleBudget", NONE);
         g.feel.realism = realism;
         g.feel.readAttacks = read;
         g.feel.reduceEffects = reduce;
@@ -88,7 +93,10 @@ public final class CombatFeelAudit {
         // A real Config B attack hold. The player and CPU can still use their
         // existing attack timings, collisions, shield logic and AI normally.
         g.pointerDown(41, 1488f, 608f);
-        Canvas canvas = new Canvas();
+        float rs = ((Number) call(g, "surfaceRenderScale", NONE)).floatValue();
+        Canvas canvas = surface ? new Canvas(android.graphics.Bitmap.createBitmap(
+                Math.round(1600 * rs), Math.round(720 * rs), android.graphics.Bitmap.Config.ARGB_8888))
+                : new Canvas();
         Trace t = new Trace();
         boolean wasAttacking = false;
         for (int frame = 0; frame < 900; frame++) {
@@ -96,7 +104,10 @@ public final class CombatFeelAudit {
             if (frame == 241) g.pointerMove(42, 320f, 580f);
             if (frame == 360) g.pointerUp(42, 320f, 580f);
             g.tick(1f / 60f);
-            if (frame % 2 == 0) g.draw(canvas);
+            if (frame % 2 == 0) {
+                if (surface) call(g, "drawToSurface", new Class<?>[]{Canvas.class}, canvas);
+                else g.draw(canvas);
+            }
             if (a.attacking && !wasAttacking) t.attacks++;
             wasAttacking = a.attacking;
             for (Fighter f : new Fighter[]{a,b}) {
@@ -396,6 +407,11 @@ public final class CombatFeelAudit {
                 on.hash == off.hash, Long.toHexString(on.hash) + " / " + Long.toHexString(off.hash));
         check("invariance trace actually includes attacks and damage",
                 on.attacks > 2 && on.damage > 0f, "attacks=" + on.attacks + " damage=" + on.damage);
+        Trace highSurface = simulate(true, true, false, Profile.QUALITY_HIGH, true);
+        Trace leanSurface = simulate(true, true, false, Profile.QUALITY_PERFORMANCE, true);
+        check("HIGH and PERFORMANCE Surface paths preserve the same live fight trace",
+                highSurface.hash == leanSurface.hash && highSurface.damage > 0f,
+                Long.toHexString(highSurface.hash) + " / " + Long.toHexString(leanSurface.hash));
 
         System.out.println("checks=" + checks + " failures=" + failures);
         if (failures > 0) System.exit(1);

@@ -21,13 +21,13 @@ Fields:
 |---|---|
 | `frames` | Rendered frames in the five-second window. |
 | `p50` / `p95` / `p99` | Frame-time percentiles from the ring buffer. |
-| `dropped` | Frames whose measured duration exceeded the active 60 Hz / idle 30 Hz target. |
+| `dropped` | Loop work intervals exceeding the active 60 Hz / idle 30 Hz target. This is not a display-presented-frame counter. |
 | `gcCountDelta` / `gcTimeDelta` | ART GC count/time deltas from `Debug.getRuntimeStat`; `-1` means unavailable on that runtime. |
 | `battery` | `BatteryManager.BATTERY_PROPERTY_CAPACITY`; `-1` means unavailable. |
 | `thermal` | `PowerManager.getCurrentThermalStatus()` on API 29+; `-2` means pre-29, `-1` unavailable. |
 | `api` | `Build.VERSION.SDK_INT`. |
 
-`FrameHealth.onFrame()` only writes into a preallocated `long[]`; `Diagnostics` writes at most once per five seconds plus rare events. `tools/verify/FrameHealthAudit` proves the percentiles, dropped-frame count and report path headlessly; `tools/verify/DiagnosticsAudit` proves the JSONL file, event markers and SAF export.
+`FrameHealth.onFrame()` only writes into a preallocated `long[]`; `Diagnostics` writes at most once per five seconds plus rare events. The measured interval excludes the loop's explicit sleep but **includes Surface lock/post waits**, so it cannot distinguish CPU drawing, compositor waits, or presentation timing. `tools/verify/FrameHealthAudit` checks the percentile and over-budget calculations headlessly; `tools/verify/DiagnosticsAudit` checks the JSONL file, events and export.
 
 ## Fast path: in-app recorder (no ADB, works on Android 9)
 
@@ -85,28 +85,20 @@ A 30-minute soak produces roughly 360 report rows plus events — well under 100
 
 | Event | Meaning |
 |---|---|
-| `quality_auto_<pct>` | AUTO changed its internal render scale (`quality_auto_88` = 0.88). One per tier change. |
+| `quality_auto_<pct>` | AUTO changed its requested render tier (`quality_auto_82` = 0.82). The 360-pixel-height readability floor can make the effective scale higher on small screens. |
 | `quality_<MODE>` | The player cycled GRAPHICS in Settings (`quality_AUTO`, `quality_HIGH`, `quality_BALANCED`, `quality_PERFORMANCE`). |
 | `skill_fire` | A human special skill cast immediately and succeeded. |
 | `skill_buffered` | A human skill press could not cast yet and was queued for up to 0.45 s. |
 | `skill_buffered_fire` | A queued press was delivered as soon as the fighter could act. |
 | `skill_denied_cooldown` | A press was refused because more than 0.45 s of cooldown remained. |
 
-A high `skill_buffered` count with matching `skill_buffered_fire` confirms the input fix. A `quality_auto_*` event followed by lower p50/p95 confirms the render-scale fix.
+A high `skill_buffered` count with matching `skill_buffered_fire` provides evidence of buffered delivery. A `quality_auto_*` event followed by lower loop p50/p95 suggests improvement but does not by itself establish display frame rate or causation.
 
-## Confirmation soak for 0.3.33 / current v0.4.0
+## Optional confirmation of current v0.4.1
 
-A short 5–15 minute run is useful; **there is no minimum recording length**. Build 166 isolates v0.3.33, while a current v0.4.0 APK also measures the new combat-feel effects. When comparing them, note the version and settings, and do not assume their frame costs are identical.
+The player reported lag after four matches on v0.4.0; no recording was made, so its frame rate and exact bottleneck are unknown. v0.4.1 changes the adaptive and Surface rendering paths, but its effect on the HUAWEI ANE-LX1 is **not yet verified**. A simple subjective playtest is useful on its own; recording is entirely optional and **has no minimum length**. Even one match can provide information.
 
-The first report (HUAWEI ANE-LX1, Android 9, 2280x1080) measured **23.2 fps / 100 % dropped frames / p50 39.5 ms** on `v0.3.32`. `v0.3.33` adds adaptive render scaling and fixes skill input buffering. To confirm:
-
-1. Install the APK built from the `v0.3.33` (`versionCode 37`) build.
-2. Open **Settings → GRAPHICS** and leave it on **AUTO** (the default). Optionally also try **PERFORMANCE** for a fixed 0.66 scale.
-3. Start **RECORD**, play the same 1P Quick Fight on Rooftop Dusk for 5–15 minutes, and use **MARK LAG** on any stutter.
-4. Tap skill buttons while being shot at — the report should contain `skill_buffered` / `skill_buffered_fire` pairs rather than lost presses.
-5. **SAVE REPORT**, commit the `.jsonl` under `docs/device-reports/` on `main`, and tell the agent the path.
-
-Success criteria for this confirmation run: p50 closer to 16.7 ms, p95 meaningfully below the old 61 ms, a lower dropped-frame percentage, and at least one `quality_auto_*` event. Battery must be recorded with the device **unplugged** — the first run was charging (75 % → 79 %), so its battery trend was unusable.
+If the player wants to capture a report: install the current APK, leave **Settings → GRAPHICS** on **AUTO**, tap **RECORD**, play for as long as comfortable, and **SAVE REPORT** to share the `.jsonl` manually. A single `quality_auto_*` event and lower loop p50/p95 can be useful clues, but the reported frame counts and over-budget field do not substitute for a display-present trace. Compare only like-for-like scenes and settings. For a meaningful battery trend, play unplugged; the first v0.3.32 report was charging.
 
 ## Device matrix
 

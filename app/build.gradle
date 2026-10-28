@@ -10,8 +10,8 @@ android {
         applicationId 'com.arena.duelist'
         minSdk 24
         targetSdk 34
-        versionCode 38
-        versionName '0.4.0'
+        versionCode 39
+        versionName '0.4.1'
     }
 
     buildTypes {

@@ -16,10 +16,13 @@ public class Canvas {
     public static int WIDTH = 1600;
     public static int HEIGHT = 720;
 
+    private Bitmap target;
+
     public Canvas() {
     }
 
     public Canvas(Object bitmap) {
+        if (bitmap instanceof Bitmap) target = (Bitmap) bitmap;
     }
 
     public int save() {
@@ -57,9 +60,9 @@ public class Canvas {
     public void clipRect(float l, float t, float r, float b) {
     }
 
-    public int getWidth() { return WIDTH; }
+    public int getWidth() { return target == null ? WIDTH : target.getWidth(); }
 
-    public int getHeight() { return HEIGHT; }
+    public int getHeight() { return target == null ? HEIGHT : target.getHeight(); }
 
     public void drawRect(RectF rect, Paint paint) {
         drawRect(rect.left, rect.top, rect.right, rect.bottom, paint);

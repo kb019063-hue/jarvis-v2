@@ -193,14 +193,14 @@ public final class FeelFx {
      */
     public void drawHud(Painter g, CombatFeel f, float viewW, float viewH,
                         float camX, float camY, float zoom, int combo, float time,
-                        int coins, int xp) {
+                        int coins, int xp, boolean lean) {
         drawVignette(g, f, viewW, viewH, time);
         drawRewardFlight(g, f, camX, camY, zoom, coins, xp);
         drawHeatBar(g, f, viewW);
         drawCombo(g, f, viewW, combo);
         drawCallout(g, f, viewW, viewH);
         drawRivalry(g, f, viewW);
-        drawFlash(g, f, viewW, viewH);
+        drawFlash(g, f, viewW, viewH, camX, camY, zoom, lean);
         g.reset();
     }
 
@@ -296,9 +296,20 @@ public final class FeelFx {
     }
 
     /** B2: graded impact / K.O. flash, scaled down by Reduce Effects. */
-    private void drawFlash(Painter g, CombatFeel f, float viewW, float viewH) {
+    private void drawFlash(Painter g, CombatFeel f, float viewW, float viewH,
+                           float camX, float camY, float zoom, boolean lean) {
         int a = (int) (90f * f.flash + 80f * f.koFlash);
         if (a <= 1) return;
-        g.rect(0, 0, viewW, viewH, Painter.withAlpha(0xFFFFFFFF, Math.min(120, a)));
+        if (!lean) {
+            g.rect(0, 0, viewW, viewH, Painter.withAlpha(0xFFFFFFFF, Math.min(120, a)));
+            return;
+        }
+        // On slow devices, avoid blending a translucent rectangle over every
+        // screen pixel after every hit. A local bloom still marks the contact.
+        boolean ko = f.koFlash > f.flash;
+        float x = ((ko ? f.koRingX : f.sparkX) - camX) * zoom;
+        float y = ((ko ? f.koRingY : f.sparkY) - camY) * zoom;
+        float radius = 44f + 8f * f.hitTier;
+        g.circle(x, y, radius, Painter.withAlpha(0xFFFFFFFF, Math.min(80, a)));
     }
 }

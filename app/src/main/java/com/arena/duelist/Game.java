@@ -103,8 +103,12 @@ public final class Game {
      * which read as "the skill button sometimes does nothing".
      */
     private static final float SKILL_INPUT_BUFFER = 0.45f;
-    /** Render scales AUTO walks through when measured frame cost exceeds budget. */
-    private static final float[] AUTO_SCALES = { 1f, 0.88f, 0.76f, 0.66f };
+    /** AUTO drops quickly under sustained load; recovery is deliberately slower. */
+    private static final float[] AUTO_SCALES = { 1f, 0.82f, 0.66f, 0.55f };
+    private static final int AUTO_WINDOW_FRAMES = 30;
+    private static final int AUTO_FAST_WINDOWS = 8;
+    /** Avoid making small-screen labels unreadably tiny when scaling down. */
+    private static final float MIN_RENDER_HEIGHT = 360f;
     private static final int PARTY_COLOR_3 = 0xFF38BDF8;
     private static final int PARTY_COLOR_4 = 0xFFFF5C8A;
 
@@ -556,21 +560,22 @@ public final class Game {
     private float scale = 1f;
     private float viewW = 960f;
     private float viewH = 540f;
-    // Adaptive render scale: the whole scene is rasterised into a smaller
-    // bitmap and blitted up to the surface. Virtual coordinates, hitboxes and
-    // pointer maths all keep using the full-resolution `scale`, so this is a
-    // pure fill-rate optimisation with no gameplay effect.
+    // The view keeps full-screen logical coordinates even when GameView asks
+    // Android for a smaller Surface buffer. The legacy offscreen bitmap remains
+    // as a fallback while a Surface resize is pending or unsupported.
     private float autoScale = 1f;
     private int autoTier;
     private float frameEmaMs = -1f;
     private int qualityFrames;
-    private int qualityCooldown;
+    private int qualityFastWindows;
     private Bitmap offscreenBitmap;
     private Canvas offscreenCanvas;
     private final Paint blitPaint = new Paint();
     private final Rect srcRect = new Rect();
     private final RectF dstRect = new RectF();
     private int offW, offH;
+    /** Avoid retrying a failed Bitmap allocation on every frame. */
+    private int failedOffW, failedOffH;
     private float camX, camY;
     private static final float ZOOM = 1.45f;
     /** Camera zoom, eased between ZOOM and ZOOM_MIN as the fighters separate. */
@@ -695,8 +700,10 @@ public final class Game {
         scale = h / 540f;
         viewH = 540f;
         viewW = w / scale;
-        // Surface geometry changed: the cached low-res target is the wrong size.
+        // View geometry changed: discard the old fallback and retry after any
+        // prior allocation failure at the new size.
         releaseOffscreen();
+        failedOffW = failedOffH = 0;
         layoutControls();
         cameraReady = false;
         updateCamera(0f);
@@ -1471,13 +1478,14 @@ public final class Game {
                 profile.quality = (profile.quality + 1) % Profile.QUALITY_COUNT;
                 profile.save();
                 releaseOffscreen();
+                failedOffW = failedOffH = 0;
                 // A manual mode fixes the target immediately; AUTO restarts at
                 // full scale and re-measures rather than inheriting a stale tier.
                 autoTier = 0;
                 autoScale = 1f;
                 frameEmaMs = -1f;
                 qualityFrames = 0;
-                qualityCooldown = 0;
+                qualityFastWindows = 0;
                 syncParticleBudget();
                 host.markDiagnostics("quality_" + Profile.QUALITY_NAMES[profile.quality]);
                 announce("Graphics " + Profile.QUALITY_NAMES[profile.quality]);
@@ -1753,7 +1761,7 @@ public final class Game {
     }
 
     private void syncParticleBudget() {
-        int qualityBudget = effectiveRenderScale() < 0.9f ? 192 : 384;
+        int qualityBudget = leanFeel() ? 96 : (lowDetail() ? 192 : 384);
         fx.setBudget(feel.reduceEffects ? Math.min(96, qualityBudget) : qualityBudget);
     }
 
@@ -7233,33 +7241,37 @@ public final class Game {
     private Painter painter;
 
     /**
-     * Frame-cost feedback from GameView. AUTO uses a slow EMA and only moves one
-     * tier per ~1.5 s, with a cooldown after each change so it cannot oscillate
-     * between two scales forever. Headless probes never call this, so they keep
-     * rendering at full scale and their display lists stay byte-for-byte stable.
+     * Feedback from successfully posted frames. A frame includes any time spent
+     * waiting for the Surface as well as CPU drawing; it is not a GPU profile.
+     * On a struggling device, drop one tier per 30 consistently slow frames
+     * instead of making a player endure hundreds of slow frames first. Only
+     * recover after eight consecutive fast windows, avoiding quality flicker.
      */
     synchronized void noteFrameTime(long spentNs) {
-        if (profile.quality != Profile.QUALITY_AUTO) {
+        if (profile.quality != Profile.QUALITY_AUTO || spentNs < 0L) {
             return;
         }
         float ms = spentNs / 1_000_000f;
-        frameEmaMs = frameEmaMs < 0f ? ms : frameEmaMs + (ms - frameEmaMs) * 0.06f;
-        if (++qualityFrames < 90) {
+        frameEmaMs = frameEmaMs < 0f ? ms : frameEmaMs + (ms - frameEmaMs) * 0.10f;
+        if (++qualityFrames < AUTO_WINDOW_FRAMES) {
             return;
         }
         qualityFrames = 0;
-        if (qualityCooldown > 0) {
-            qualityCooldown--;
-            return;
-        }
-        if (frameEmaMs > 20.5f && autoTier < AUTO_SCALES.length - 1) {
-            autoTier++;
-            qualityCooldown = 2;
-            applyAutoTier();
-        } else if (frameEmaMs < 12.0f && autoTier > 0) {
-            autoTier--;
-            qualityCooldown = 3;
-            applyAutoTier();
+        if (frameEmaMs > 20.5f) {
+            qualityFastWindows = 0;
+            if (autoTier < AUTO_SCALES.length - 1) {
+                autoTier++;
+                applyAutoTier();
+            }
+        } else if (frameEmaMs < 12f && autoTier > 0 && wantsHighFrameRate()) {
+            // A cheap 30 Hz menu should not undo a tier learned during combat.
+            if (++qualityFastWindows >= AUTO_FAST_WINDOWS) {
+                qualityFastWindows = 0;
+                autoTier--;
+                applyAutoTier();
+            }
+        } else {
+            qualityFastWindows = 0;
         }
     }
 
@@ -7269,8 +7281,8 @@ public final class Game {
         host.markDiagnostics("quality_auto_" + Math.round(autoScale * 100f));
     }
 
-    /** Fixed scale for the three manual modes, adaptive scale for AUTO. */
-    private float effectiveRenderScale() {
+    /** Requested tier before the small-screen readability floor is applied. */
+    private float requestedRenderScale() {
         int q = profile.quality;
         if (q == Profile.QUALITY_AUTO) {
             return autoScale;
@@ -7278,9 +7290,23 @@ public final class Game {
         return Profile.QUALITY_SCALES[Math.max(0, Math.min(Profile.QUALITY_COUNT - 1, q))];
     }
 
-    /** Low-detail drawing kicks in once we are rasterising below ~90% scale. */
+    /** The physical buffer never falls below 360 pixels high, if possible. */
+    private float effectiveRenderScale() {
+        return Math.max(requestedRenderScale(), Math.min(1f, MIN_RENDER_HEIGHT / h));
+    }
+
+    /** The SurfaceView reads this when scheduling a buffer-size change. */
+    synchronized float surfaceRenderScale() {
+        return effectiveRenderScale();
+    }
+
     private boolean lowDetail() {
-        return effectiveRenderScale() < 0.9f;
+        return requestedRenderScale() < 0.9f;
+    }
+
+    /** Keep the informative effects, but make their rasterisation cheaper. */
+    private boolean leanFeel() {
+        return requestedRenderScale() <= 0.6601f;
     }
 
     private void releaseOffscreen() {
@@ -7297,6 +7323,7 @@ public final class Game {
     private boolean ensureOffscreen(float rs) {
         int bw = Math.max(2, Math.round(w * rs));
         int bh = Math.max(2, Math.round(h * rs));
+        if (offscreenBitmap == null && failedOffW == bw && failedOffH == bh) return false;
         if (offscreenBitmap == null || offW != bw || offH != bh) {
             releaseOffscreen();
             try {
@@ -7304,9 +7331,14 @@ public final class Game {
                 offscreenCanvas = new Canvas(offscreenBitmap);
                 offW = bw;
                 offH = bh;
+                failedOffW = failedOffH = 0;
             } catch (Throwable ignored) {
-                // Out of memory or an unusable bitmap: fall back to full-res.
+                // A low-memory device should not repeatedly attempt the same
+                // failing allocation on every frame. Draw directly instead;
+                // retry for a different size or explicit settings change.
                 releaseOffscreen();
+                failedOffW = bw;
+                failedOffH = bh;
                 return false;
             }
         }
@@ -7317,10 +7349,41 @@ public final class Game {
     }
 
     /**
-     * Draws at the surface's native resolution when quality allows it, or into
-     * a smaller bitmap that is then scaled up. Everything downstream still
-     * works in the same 540-unit-tall virtual space: the extra `rs` is applied
-     * to the offscreen canvas only, so pointer hit-testing is untouched.
+     * Live SurfaceView path. Android composites a reduced Surface buffer to
+     * the full view, so we can rasterise directly into it instead of also
+     * software-scaling a bitmap over the entire phone screen every frame.
+     * Logical coordinates and touch input always use the full view dimensions.
+     * If the requested resize is still pending or an OEM ignores it, retain the
+     * old offscreen path until the actual Surface is small enough.
+     */
+    synchronized void drawToSurface(Canvas canvas) {
+        int cw = canvas.getWidth(), ch = canvas.getHeight();
+        if (cw <= 0 || ch <= 0) {
+            draw(canvas);
+            return;
+        }
+        float rs = effectiveRenderScale();
+        int targetW = Math.max(2, Math.round(w * rs));
+        int targetH = Math.max(2, Math.round(h * rs));
+        int mark = canvas.save();
+        try {
+            canvas.scale(cw / w, ch / h);
+            if (rs < 0.999f && (cw > targetW + 1 || ch > targetH + 1)) {
+                draw(canvas);
+            } else {
+                // Free the transition/fallback target once direct drawing is
+                // possible, rather than retaining a second full-scene buffer.
+                if (offscreenBitmap != null) releaseOffscreen();
+                renderScene(canvas);
+            }
+        } finally {
+            canvas.restoreToCount(mark);
+        }
+    }
+
+    /**
+     * General Canvas path (also used as the Surface resize fallback). It draws
+     * into a reduced bitmap and scales up; virtual coordinates remain unchanged.
      */
     public synchronized void draw(Canvas canvas) {
         float rs = effectiveRenderScale();
@@ -7404,7 +7467,10 @@ public final class Game {
             shx *= 0.25f;
             shy *= 0.25f;
         }
-        float feelTilt = feel.tilt;
+        // Rotating the whole software Canvas turns otherwise cheap, axis-aligned
+        // sky/platform rectangles into rotated raster work on every impact.
+        // Retain directional shake and zoom, but skip tilt at the lean tiers.
+        float feelTilt = leanFeel() ? 0f : feel.tilt;
         float renderZoom = zoom + (feel.reduceEffects ? 0f : feel.zoomPunch);
         feelRenderZoom = renderZoom;
         shx += feel.shakeX;
@@ -8493,7 +8559,7 @@ public final class Game {
         g.align(Paint.Align.LEFT);
         if (screen == S_PLAY || screen == S_RESULT) {
             feelFx.drawHud(g, feel, viewW, viewH, camX, camY, feelRenderZoom,
-                    p1Combo, time, profile.coins, profile.xp);
+                    p1Combo, time, profile.coins, profile.xp, leanFeel());
         }
         c.restore();
     }

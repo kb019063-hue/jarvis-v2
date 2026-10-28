@@ -38,6 +38,7 @@ run BurstRegressions
 run FrameHealthAudit
 run DiagnosticsAudit
 run QualityAudit
+run SurfacePerformanceAudit
 run SkillReliabilityAudit
 run RealismAudit
 run CombatFeelAudit

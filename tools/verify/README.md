@@ -12,14 +12,14 @@ From the repository root:
 tools/headless/bootstrap.sh   # once in a fresh environment
 tools/headless/build.sh       # compile stubs, API check, game, probes and test sources
 tools/headless/probe BugRegressions
-tools/headless/battery        # all 41 deterministic probes
+tools/headless/battery        # all 42 deterministic probes
 ```
 
 The toolchain is stored under `$HOME/.toolchain` by default; set `DUELIST_TOOLCHAIN` to use another location. The build checks the application sources against the real API 29 `android.jar`, then compiles/runs headless probes against hand-written Android stubs. Robolectric test sources are typechecked but cannot run in this headless toolchain. Use the Android Gradle/CI path for `assembleDebug` and `testDebugUnitTest`.
 
 ## Selected probes
 
-There are **49 top-level Java probe sources** in this directory. The battery invokes 41 of them; individual probes can also be run through `tools/headless/probe <ClassName> [args...]`.
+There are **50 top-level Java probe sources** in this directory. The battery invokes 42 of them; individual probes can also be run through `tools/headless/probe <ClassName> [args...]`. The two native-pixel `RenderSurfaceTest` methods are typechecked here but run only under Android/Robolectric CI, not the no-pixel headless JUnitSuite.
 
 | Probe | Coverage |
 |---|---|
@@ -39,7 +39,8 @@ There are **49 top-level Java probe sources** in this directory. The battery inv
 | `BurstRegressions.java` | Once-per-round Burst Escape across respawns and round boundaries |
 | `FrameHealthAudit.java` | On-device frame telemetry percentiles and report fields |
 | `DiagnosticsAudit.java` | JSONL soak recorder: meta header, parsed `FrameHealth` reports, events and SAF export |
-| `QualityAudit.java` | Adaptive render scale: AUTO tier maths, hysteresis, fixed modes, offscreen target reuse/resize, reduced draw-call counts, identical hitboxes at 7 window shapes, persisted quality |
+| `QualityAudit.java` | AUTO response and hysteresis, fixed modes, readability floor, offscreen fallback, low-detail draw counts, hitboxes and persisted quality |
+| `SurfacePerformanceAudit.java` | Direct Surface transforms, fallback while resize is pending, resize/recreation, touch coordinates and lean impact rendering |
 | `SkillReliabilityAudit.java` | 0.45 s human skill input buffer across hitstun/cooldown/mantle, both control configs, long-cooldown refusal, `ACTION_CANCEL`, drag jitter and buffered aim |
 | `RealismAudit.java` | 50 weapons / eight families, authoritative active blade endpoints, non-mutating visual joints, bounded springs and 500,000 seeded rig updates |
 | `CombatFeelAudit.java` | Graded effects, UI/prefs, real projectile warning/graze, rivalry, K.O. attribution, audio bounds and feel-on/off gameplay parity |

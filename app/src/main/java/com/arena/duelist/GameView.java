@@ -25,6 +25,10 @@ public final class GameView extends SurfaceView implements SurfaceHolder.Callbac
     private final FrameHealth frameHealth;
     private volatile boolean running;
     private boolean foreground;
+    // UI-thread-only view dimensions and most recently requested Surface size.
+    // A fixed buffer size is not the same thing as the touch/view dimensions.
+    private int viewportW, viewportH;
+    private int requestedBufferW, requestedBufferH;
 
     public GameView(Context context) {
         super(context);
@@ -97,6 +101,7 @@ public final class GameView extends SurfaceView implements SurfaceHolder.Callbac
     @Override
     public void surfaceCreated(SurfaceHolder holder) {
         Diagnostics.get().mark("surface_created");
+        updateSurfaceSize();
         if (!foreground || running || !holder.getSurface().isValid()) {
             return;
         }
@@ -112,15 +117,60 @@ public final class GameView extends SurfaceView implements SurfaceHolder.Callbac
     }
 
     @Override
+    protected void onSizeChanged(int width, int height, int oldWidth, int oldHeight) {
+        super.onSizeChanged(width, height, oldWidth, oldHeight);
+        if (game == null) return; // defensive if a platform lays out during construction
+        updateViewport(width, height);
+        updateSurfaceSize();
+    }
+
+    @Override
     public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) {
         Diagnostics.get().mark("surface_changed_" + width + "x" + height);
+        // width/height here describe the buffer, not necessarily the view. A
+        // downscaled buffer must never shrink hitboxes or touch coordinates.
+        int vw = getWidth(), vh = getHeight();
+        updateViewport(vw > 0 && vh > 0 ? vw : width, vw > 0 && vh > 0 ? vh : height);
+        updateSurfaceSize();
+    }
+
+    private void updateViewport(int width, int height) {
+        if (width <= 0 || height <= 0 || (viewportW == width && viewportH == height)) return;
+        viewportW = width;
+        viewportH = height;
         game.resize(width, height);
     }
+
+    /** Called only on the view/UI thread; setFixedSize itself requests layout. */
+    private void updateSurfaceSize() {
+        int vw = getWidth(), vh = getHeight();
+        if (game == null || vw <= 0 || vh <= 0) return;
+        float scale = game.surfaceRenderScale();
+        int bw = scale >= 0.999f ? -1 : Math.max(2, Math.round(vw * scale));
+        int bh = scale >= 0.999f ? -1 : Math.max(2, Math.round(vh * scale));
+        if (bw == requestedBufferW && bh == requestedBufferH) return;
+        requestedBufferW = bw;
+        requestedBufferH = bh;
+        try {
+            if (bw < 0) getHolder().setSizeFromLayout();
+            else getHolder().setFixedSize(bw, bh);
+        } catch (RuntimeException e) {
+            // Some OEM Surface implementations may reject a fixed buffer. The
+            // renderer detects its actual size and keeps the bitmap fallback.
+            Diagnostics.get().mark("surface_resize_failed");
+            Log.w("StickDuelist", "Could not resize Surface; using bitmap fallback", e);
+        }
+    }
+
+    private final Runnable surfaceSizeUpdate = new Runnable() {
+        @Override public void run() { updateSurfaceSize(); }
+    };
 
     @Override
     public void surfaceDestroyed(SurfaceHolder holder) {
         Diagnostics.get().mark("surface_destroyed");
         stopLoop();
+        requestedBufferW = requestedBufferH = 0;
     }
 
     public void stopLoop() {
@@ -211,6 +261,7 @@ public final class GameView extends SurfaceView implements SurfaceHolder.Callbac
         public void run() {
             long last = System.nanoTime();
             float accumulator = 0f;
+            float lastScheduledScale = -1f;
             while (alive && running) {
                 long now = System.nanoTime();
                 float elapsed = (now - last) / 1_000_000_000f;
@@ -230,11 +281,15 @@ public final class GameView extends SurfaceView implements SurfaceHolder.Callbac
 
                 if (!alive || !running) break;
                 Canvas c = null;
+                boolean drawn = false, posted = false;
                 try {
                     c = holder.lockCanvas();
                     if (c != null) {
                         synchronized (holder) {
-                            if (alive && running) game.draw(c);
+                            if (alive && running) {
+                                game.drawToSurface(c);
+                                drawn = true;
+                            }
                         }
                     }
                 } catch (IllegalArgumentException | IllegalStateException e) {
@@ -243,6 +298,7 @@ public final class GameView extends SurfaceView implements SurfaceHolder.Callbac
                     if (c != null) {
                         try {
                             holder.unlockCanvasAndPost(c);
+                            posted = true;
                         } catch (IllegalArgumentException | IllegalStateException e) {
                             Log.w("StickDuelist", "Surface unavailable during posting", e);
                         }
@@ -251,11 +307,18 @@ public final class GameView extends SurfaceView implements SurfaceHolder.Callbac
 
                 long spentNs = System.nanoTime() - now;
                 long targetNs = targetFrameIntervalNs(game.wantsHighFrameRate());
-                frameHealth.onFrame(spentNs, targetNs);
-                // AUTO quality uses real work time (not the sleep/schedule
-                // budget) to decide whether to lower the internal resolution.
-                game.noteFrameTime(spentNs);
-                frameHealth.maybeReport(getContext(), Diagnostics.get());
+                if (drawn && posted) {
+                    frameHealth.onFrame(spentNs, targetNs);
+                    game.noteFrameTime(spentNs);
+                    frameHealth.maybeReport(getContext(), Diagnostics.get());
+                }
+                // SurfaceHolder.setFixedSize must run on the UI thread. Read
+                // the latest scale there too, so queued requests cannot apply
+                // an obsolete tier after a settings change or resize.
+                float scale = game.surfaceRenderScale();
+                if (scale != lastScheduledScale && post(surfaceSizeUpdate)) {
+                    lastScheduledScale = scale;
+                }
                 long sleepNs = targetNs - spentNs;
                 if (sleepNs > 0L) {
                     try {
