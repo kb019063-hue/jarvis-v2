@@ -1,4 +1,6 @@
-# Current Bug Hunt & Performance Audit — v0.3.33
+# Bug Hunt & Performance Audit — v0.3.33 (historical snapshot)
+
+> v0.4.0 implements the combat-feel track described as pending below. See [`IMPLEMENTATION-0.4.0.md`](IMPLEMENTATION-0.4.0.md) for the current implementation and checks. The HUAWEI re-soak remains outstanding; no device FPS improvement is claimed.
 
 **Date:** 2026-10-27 · **Branch:** `arena/6de1ac53-jarvis-v2` · **Scope:** correctness, gameplay fairness, input, lifecycle, persistence, frame performance, validation coverage and maintainability.
 

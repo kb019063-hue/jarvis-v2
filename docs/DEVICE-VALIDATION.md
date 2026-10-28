@@ -94,7 +94,9 @@ A 30-minute soak produces roughly 360 report rows plus events — well under 100
 
 A high `skill_buffered` count with matching `skill_buffered_fire` confirms the input fix. A `quality_auto_*` event followed by lower p50/p95 confirms the render-scale fix.
 
-## Confirmation soak for 0.3.33
+## Confirmation soak for 0.3.33 / current v0.4.0
+
+A short 5–15 minute run is useful; **there is no minimum recording length**. Build 166 isolates v0.3.33, while a current v0.4.0 APK also measures the new combat-feel effects. When comparing them, note the version and settings, and do not assume their frame costs are identical.
 
 The first report (HUAWEI ANE-LX1, Android 9, 2280x1080) measured **23.2 fps / 100 % dropped frames / p50 39.5 ms** on `v0.3.32`. `v0.3.33` adds adaptive render scaling and fixes skill input buffering. To confirm:
 

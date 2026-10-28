@@ -36,8 +36,8 @@ public final class Diagnostics implements FrameHealth.ReportSink {
     private static final Diagnostics INSTANCE = new Diagnostics();
     // Fallbacks for headless runs where BuildConfig is not generated. Keep in
     // sync with app/build.gradle.
-    private static final String FALLBACK_VERSION_NAME = "0.3.33";
-    private static final int FALLBACK_VERSION_CODE = 37;
+    private static final String FALLBACK_VERSION_NAME = "0.4.0";
+    private static final int FALLBACK_VERSION_CODE = 38;
     private static final char[] HEX = "0123456789abcdef".toCharArray();
 
     public static Diagnostics get() {

@@ -143,7 +143,7 @@ public final class Fighter {
     public float skillCastT;
     /** Brief poise/flinch resistance during Special Skill startup. */
     public float skillArmorT;
-    /** Short input buffer (0.22s) so human skill releases during hitstun/mantle/96%-charge still fire. */
+    /** Input buffer so human skill releases during hitstun/mantle/near-ready can still fire. */
     public float queuedSkillT;
     public float queuedSkillDx;
     public float queuedSkillDy;
@@ -156,6 +156,21 @@ public final class Fighter {
     // Drawing scratch: a frame redrew a blade, hair and up to two arcs, and each
     // of those allocated a fresh Path/RectF/Paint. At 60 Hz that was ~840
     // objects a second of pure garbage. These are reused instead.
+    /**
+     * v0.4.0 visual feel rig. Purely cosmetic: the authoritative combat angle,
+     * swept-arc hit test and every gameplay number live in their original
+     * fields. The rig only supplies a spring-driven angle for DRAWING.
+     */
+    public CombatFeel feel;
+    public CombatFeel.Rig feelRig;
+    /** Visual-only joint copies so the kinetic chain can never move a hitbox. */
+    private final float[] visX = new float[Ragdoll.N];
+    private final float[] visY = new float[Ragdoll.N];
+    /** Short cosmetic impact echo; never used for collision or simulation. */
+    private final float[] feelEchoX = new float[Ragdoll.N];
+    private final float[] feelEchoY = new float[Ragdoll.N];
+    private float feelEchoT, feelEchoDuration;
+
     private final Path scratchPath = new Path();
     private final RectF scratchRect = new RectF();
     private final android.graphics.Paint scratchArc = new android.graphics.Paint(
@@ -391,6 +406,187 @@ public final class Fighter {
         float angle = currentWeaponAngle();
         prevWeaponTipX = prevWeaponHandX + (float) Math.cos(angle) * weaponReach();
         prevWeaponTipY = prevWeaponHandY + (float) Math.sin(angle) * weaponReach();
+    }
+
+    /**
+     * v0.4.0 DRAW-ONLY blade angle. Combat never calls this: meleeActive(),
+     * sweptWeaponContactDistance(), blade clashes and projectile spawns all
+     * keep using currentWeaponAngle(). Inside the authoritative hit window the
+     * rig is forced back to that exact angle, so the drawn blade always sweeps
+     * the same world region that the hit test uses.
+     */
+    public float visualAngle() {
+        if (feel == null || feelRig == null || !feel.realism || dead || down
+                || visualContactActive()) {
+            return currentWeaponAngle();
+        }
+        return feelRig.visualAngle;
+    }
+
+    /** Attacks and active parries must render the exact collision segment. */
+    private boolean visualContactActive() {
+        return meleeActive() || activeBladeParry();
+    }
+
+    public float visualTipX() {
+        float angle = visualAngle(), bend = bladeBend();
+        return handX() + (float) Math.cos(angle) * weaponReach()
+                - (float) Math.sin(angle) * bend;
+    }
+
+    public float visualTipY() {
+        float angle = visualAngle(), bend = bladeBend();
+        return handY() + (float) Math.sin(angle) * weaponReach()
+                + (float) Math.cos(angle) * bend;
+    }
+
+    private float bladeBend() {
+        if (feel == null || feelRig == null || !feel.realism || visualContactActive()
+                || !CombatFeel.isBlade(weapon) || isFistStyle() || dead || down) return 0f;
+        return feelRig.flex * Math.min(8f, weaponReach() * 0.18f);
+    }
+
+    /** Snapshot used only for a translucent impact echo, not a hitbox. */
+    public void captureFeelEcho(float seconds) {
+        if (body == null || seconds <= 0f) return;
+        System.arraycopy(body.x, 0, feelEchoX, 0, Ragdoll.N);
+        System.arraycopy(body.y, 0, feelEchoY, 0, Ragdoll.N);
+        feelEchoDuration = feelEchoT = seconds;
+    }
+
+    public void updateFeelEcho(float dt) {
+        feelEchoT = Math.max(0f, feelEchoT - dt);
+    }
+
+    /**
+     * Advances the cosmetic spring rig. impactHold briefly holds the spring
+     * and a translucent echo, not the authoritative fighter pose: simulation
+     * clocks, timers and hit windows remain untouched.
+     */
+    private void updateFeel(float dt, Maps.Arena arena) {
+        if (feel == null || feelRig == null) return;
+        float progress = attacking && attackDur > 0f ? 1f - attackT / attackDur : 1f;
+        boolean held = feel.impactHold > 0f;
+        feelRig.update(held ? 0f : dt, weapon, currentWeaponAngle(), attacking, progress,
+                visualContactActive(), onGround, shieldOn, vx, dead, feel.realism);
+        // G11: arena platforms are axis-aligned rectangles (no slope geometry).
+        // Capture the actual supporting top/ledge for the DRAW-ONLY feet.
+        feelRig.hasSupport = false;
+        if (feel.realism && onGround && attacking && arena != null) {
+            float feet = y + FEET;
+            float best = 8f;
+            for (int i = 0; i < arena.platforms.size(); i++) {
+                RectF r = arena.platforms.get(i).r;
+                float dy = Math.abs(r.top - feet);
+                if (x + HALF_W > r.left && x - HALF_W < r.right && dy < best) {
+                    best = dy;
+                    feelRig.hasSupport = true;
+                    feelRig.supportLeft = r.left;
+                    feelRig.supportRight = r.right;
+                    feelRig.supportTop = r.top;
+                }
+            }
+        }
+        // G12: a very fast swing compresses the air at the tip.
+        if (feel.realism && !dead && Weapons.DEFS[weapon].type == Weapons.MELEE
+                && feelRig.tipSpeed > 8.5f) {
+            float a = Math.min(1f, (feelRig.tipSpeed - 8.5f) / 14f);
+            float va = visualAngle();
+            feel.streakA = Math.max(feel.streakA, a);
+            feel.streakX = handX() + (float) Math.cos(va) * weaponReach();
+            feel.streakY = handY() + (float) Math.sin(va) * weaponReach();
+            feel.streakDx = -(float) Math.sin(va);
+            feel.streakDy = (float) Math.cos(va);
+        }
+    }
+
+    /**
+     * G1/G3/G6/G8/G13: phase-lagged kinetic chain as VISUAL joint copies.
+     * body.x/body.y are the simulation joints and are never written here, so
+     * no hitbox, scarf anchor or ragdoll constraint can move.
+     */
+    private float[] visualJointsX(float[] src) {
+        System.arraycopy(src, 0, visX, 0, Ragdoll.N);
+        if (feel == null || feelRig == null || !feel.realism || dead || down) {
+            return visX;
+        }
+        CombatFeel.Rig r = feelRig;
+        float heatLean = id == 0 ? Math.max(0f, feel.heat - 50f) * 0.024f : 0f;
+        float mass = CombatFeel.massOf(weapon);
+        // Equal-and-opposite body recoil, scaled down in the air. This is
+        // applied to the drawn torso, never to the fighter's velocity.
+        float recoil = attacking ? -(r.springOffset + r.arcOffset) * mass * 3.5f : 0f;
+        float authority = onGround ? 1f : 0.65f;
+        float lean = (r.hip * 5f + r.torso * 4f + heatLean + recoil) * facing * authority;
+        float reaction = r.reactionT / 0.24f * r.reactionStrength;
+        float variation = (r.reactionVariant & 1) == 0 ? 1f : -1f;
+        visX[Ragdoll.HIPS] += lean * 0.45f + r.reactionX * reaction;
+        visX[Ragdoll.CHEST] += lean + r.reactionX * reaction * 2f;
+        visX[Ragdoll.HEAD] += lean * 1.15f + r.reactionX * reaction * (3f + variation);
+        visX[Ragdoll.ELBOW_R] += r.shoulder * 3.2f * facing + variation * reaction;
+        visX[Ragdoll.ELBOW_L] -= r.torso * 2.4f * facing;
+        // Hands are always the physical hands: active blade/parry segments,
+        // off-hand hits and sampled trail therefore share the rendered origin.
+        if (!visualContactActive()) {
+            float step = r.plant * (1.4f + mass * 0.8f) * facing;
+            visX[Ragdoll.FOOT_L] -= step;
+            visX[Ragdoll.FOOT_R] += step;
+            if (r.hasSupport && r.plant > 0f) {
+                visX[Ragdoll.FOOT_L] = Math.max(r.supportLeft + 1f,
+                        Math.min(r.supportRight - 1f, visX[Ragdoll.FOOT_L]));
+                visX[Ragdoll.FOOT_R] = Math.max(r.supportLeft + 1f,
+                        Math.min(r.supportRight - 1f, visX[Ragdoll.FOOT_R]));
+            }
+        }
+        return visX;
+    }
+
+    private float[] visualJointsY(float[] src) {
+        System.arraycopy(src, 0, visY, 0, Ragdoll.N);
+        if (feel == null || feelRig == null || !feel.realism || dead || down) {
+            return visY;
+        }
+        CombatFeel.Rig r = feelRig;
+        float exertion = r.fatigue + (id == 0 ? feel.lastStand * 0.65f : 0f);
+        float breath = (float) Math.sin(anim * 3.6f) * exertion * 1.1f;
+        float droop = r.fatigue * 3.2f + breath;
+        float reaction = r.reactionT / 0.24f * r.reactionStrength;
+        float variant = (r.reactionVariant & 2) == 0 ? 1f : -1f;
+        visY[Ragdoll.HEAD] += droop + r.reactionY * reaction * 3f + variant * reaction;
+        visY[Ragdoll.CHEST] += droop * 0.6f + r.guard * 0.8f + r.reactionY * reaction;
+        visY[Ragdoll.ELBOW_R] += r.shoulder * 2.2f + r.elbow * 1.5f;
+        visY[Ragdoll.ELBOW_L] -= r.guard * 2f;
+        if (attacking && landSquashT > 0f) {
+            float compress = Math.min(1.5f, landSquashT * 7f);
+            visY[Ragdoll.KNEE_L] += compress;
+            visY[Ragdoll.KNEE_R] += compress;
+            visY[Ragdoll.CHEST] += compress * 0.5f;
+        }
+        if (!visualContactActive() && r.hasSupport) {
+            // Ground feet on the flat platform, not above the ledge.
+            float plant = Math.min(1f, r.plant);
+            visY[Ragdoll.FOOT_L] += (r.supportTop - 1f - visY[Ragdoll.FOOT_L]) * plant;
+            visY[Ragdoll.FOOT_R] += (r.supportTop - 1f - visY[Ragdoll.FOOT_R]) * plant;
+        }
+        if (limp < 0.25f) {
+            solveVisualElbow(Ragdoll.ELBOW_L, Ragdoll.HAND_L, -r.torso);
+            solveVisualElbow(Ragdoll.ELBOW_R, Ragdoll.HAND_R, r.shoulder);
+        }
+        return visY;
+    }
+
+    /** Two-bone draw-only IK; the physical hand remains at the contact origin. */
+    private void solveVisualElbow(int elbow, int hand, float lead) {
+        float sx = visX[Ragdoll.CHEST], sy = visY[Ragdoll.CHEST];
+        float dx = visX[hand] - sx, dy = visY[hand] - sy;
+        float dist = (float) Math.sqrt(dx * dx + dy * dy);
+        if (dist < 0.5f) return;
+        float half = Math.min(11.2f, dist * 0.5f);
+        float bend = (float) Math.sqrt(Math.max(0f, 11.2f * 11.2f - half * half)) * 0.68f;
+        float nx = -dy / dist, ny = dx / dist;
+        if (ny < 0f) { nx = -nx; ny = -ny; }
+        visX[elbow] = sx + dx * 0.5f + nx * bend + lead * 2.2f * facing;
+        visY[elbow] = sy + dy * 0.5f + ny * bend + lead * 1.2f;
     }
 
     /** Track the human jump gesture separately from its one-shot jump press. */
@@ -738,6 +934,9 @@ public final class Fighter {
     public void startAttack() {
         Weapons.Def d = Weapons.DEFS[weapon];
         attacking = true;
+        if (feel != null) {
+            feel.onSwingStart(id, weapon, x, y, cpu);
+        }
         firedThisSwing = false;
         punchHand = 1 - punchHand;
         // A swing must be readable. The old 0.18 s floor made the fastest
@@ -1203,6 +1402,11 @@ public final class Fighter {
         if (attacking) {
             attackT -= dt;
             if (attackT <= 0) {
+                // G5: a cut that met nothing keeps travelling; a connected one
+                // already had its blade decelerated by feel.onHit().
+                if (Weapons.DEFS[weapon].type == Weapons.MELEE && !hitThisSwing && feel != null) {
+                    feel.onWhiff(id);
+                }
                 attacking = false;
                 swingBoost = 0f;
                 if (Weapons.DEFS[weapon].type == Weapons.MELEE) {
@@ -1436,6 +1640,7 @@ public final class Fighter {
             bladeAngVel = shortestAngleDelta(prevRenderedAngle, curAng) / Math.max(dt, 0.006f);
         }
         prevRenderedAngle = curAng;
+        updateFeel(dt, arena);
         updateSlashTrail();
         stepScarf(dt);
     }
@@ -1531,8 +1736,9 @@ public final class Fighter {
         }
         trailHandX[0] = handX();
         trailHandY[0] = handY();
-        trailTipX[0] = tipX();
-        trailTipY[0] = tipY();
+        // G10: the ribbon traces the inertial tip, not the authoritative arc.
+        trailTipX[0] = visualTipX();
+        trailTipY[0] = visualTipY();
         trailCount = Math.min(TRAIL_CAP, trailCount + 1);
     }
 
@@ -2202,6 +2408,8 @@ public final class Fighter {
         hasPrevBaseAim = false;
         prevRenderedAngle = weaponAngle;
         trailCount = 0;
+        feelEchoT = feelEchoDuration = 0f;
+        if (feelRig != null) feelRig.reset();
         prevWeaponPoseValid = false;
         hurtT = 0;
         impulseT = 0f;
@@ -2274,6 +2482,7 @@ public final class Fighter {
 
     /** Draw the shared clean stickman model from either live or pose joints. */
     private void drawBody(Painter g) {
+        drawImpactEcho(g);
         drawEvadeAfterimages(g);
         int bodyColor = flashT > 0f ? 0xFFFFFFFF : color;
         boolean ghost = (spawnT > 0f && ((int) (spawnT * 20f) % 2 == 0))
@@ -2283,52 +2492,72 @@ public final class Fighter {
         if (ghost) {
             g.alpha(120);
         }
-        drawSkeletonBase(g, body.x, body.y, bodyColor, outline);
+        float[] jx = visualJointsX(body.x);
+        float[] jy = visualJointsY(body.y);
+        drawSkeletonBase(g, jx, jy, bodyColor, outline);
         g.reset();
         drawSlashTrail(g, op);
-        drawOffHandWeapon(g, body.x[Ragdoll.HAND_L], body.y[Ragdoll.HAND_L], op);
-        drawWeapon(g, body.x[Ragdoll.HAND_R], body.y[Ragdoll.HAND_R],
-                body.x[Ragdoll.HAND_L], body.y[Ragdoll.HAND_L], op);
+        drawOffHandWeapon(g, jx[Ragdoll.HAND_L], jy[Ragdoll.HAND_L], op);
+        drawWeapon(g, jx[Ragdoll.HAND_R], jy[Ragdoll.HAND_R],
+                jx[Ragdoll.HAND_L], jy[Ragdoll.HAND_L], op);
         if (ghost) {
             g.alpha(120);
         }
-        drawForegroundGrip(g, body.x, body.y, bodyColor, outline);
+        drawForegroundGrip(g, jx, jy, bodyColor, outline);
         if (counterSurgeT > 0f) {
             int surgeA = Math.min(220, (int) (counterSurgeT * 340f));
-            g.circle(body.x[Ragdoll.HAND_R], body.y[Ragdoll.HAND_R], 8.2f,
+            g.circle(jx[Ragdoll.HAND_R], jy[Ragdoll.HAND_R], 8.2f,
                     Painter.withAlpha(0xFF38BDF8, surgeA / 2));
-            g.circle(body.x[Ragdoll.HAND_L], body.y[Ragdoll.HAND_L], 7.0f,
+            g.circle(jx[Ragdoll.HAND_L], jy[Ragdoll.HAND_L], 7.0f,
                     Painter.withAlpha(0xFFFFD166, surgeA / 2));
         }
         if (shieldOn && shield > 0f) {
-            drawShield(g, (body.x[Ragdoll.CHEST] + body.x[Ragdoll.HIPS]) * 0.5f,
-                    (body.y[Ragdoll.CHEST] + body.y[Ragdoll.HIPS]) * 0.5f);
+            drawShield(g, (jx[Ragdoll.CHEST] + jx[Ragdoll.HIPS]) * 0.5f,
+                    (jy[Ragdoll.CHEST] + jy[Ragdoll.HIPS]) * 0.5f);
         }
         if (perfectGuardFlashT > 0f) {
             float u = perfectGuardFlashT / 0.32f;
             int pgA = (int)(u * 175f);
             float rad = 19f + (1f - Math.max(0f, u)) * 16f;
-            float cx2 = (body.x[Ragdoll.CHEST] + body.x[Ragdoll.HIPS]) * 0.5f;
-            float cy2 = (body.y[Ragdoll.CHEST] + body.y[Ragdoll.HIPS]) * 0.5f;
+            float cx2 = (jx[Ragdoll.CHEST] + jx[Ragdoll.HIPS]) * 0.5f;
+            float cy2 = (jy[Ragdoll.CHEST] + jy[Ragdoll.HIPS]) * 0.5f;
             g.circle(cx2, cy2, rad, Painter.withAlpha(0xFFFFE38A, pgA));
             g.circle(cx2, cy2, rad * 0.62f, Painter.withAlpha(0xFFFFFFFF, (int)(u * 110f)));
         }
         if (burstT > 0f) {
             float bu = burstT / 0.42f;
             int ba = (int)(bu * 150f);
-            float cx2 = (body.x[Ragdoll.CHEST] + body.x[Ragdoll.HIPS]) * 0.5f;
-            float cy2 = (body.y[Ragdoll.CHEST] + body.y[Ragdoll.HIPS]) * 0.5f - 6f;
+            float cx2 = (jx[Ragdoll.CHEST] + jx[Ragdoll.HIPS]) * 0.5f;
+            float cy2 = (jy[Ragdoll.CHEST] + jy[Ragdoll.HIPS]) * 0.5f - 6f;
             g.circle(cx2, cy2, 23f + (1f - bu) * 18f, Painter.withAlpha(0xFF8FF0FF, ba));
         }
         // Burst ready indicator: small cyan pip above health bar when available
         if (burstReady && !dead && !down && spawnT <= 0f) {
-            float hx = body.x[Ragdoll.HEAD];
-            float hy = body.y[Ragdoll.HEAD] - 38f;
+            float hx = jx[Ragdoll.HEAD];
+            float hy = jy[Ragdoll.HEAD] - 38f;
             g.circle(hx, hy, 4.2f, 0xFF00E5FF);
             g.circle(hx, hy, 2.0f, 0xFFFFFFFF);
         }
         g.reset();
-        drawHealthBar(g, body.x[Ragdoll.HEAD], body.y[Ragdoll.HEAD]);
+        drawHealthBar(g, jx[Ragdoll.HEAD], jy[Ragdoll.HEAD]);
+    }
+
+    /** Graded impact punctuation without freezing clocks, input or hit windows. */
+    private void drawImpactEcho(Painter g) {
+        if (feelEchoT <= 0f || feelEchoDuration <= 0f || feel == null || feel.reduceEffects) return;
+        int a = (int) (80f * feelEchoT / feelEchoDuration);
+        int c = Painter.withAlpha(color, a);
+        g.circle(feelEchoX[Ragdoll.HEAD], feelEchoY[Ragdoll.HEAD], HEAD_RADIUS, c);
+        g.stroke(feelEchoX[Ragdoll.HEAD], feelEchoY[Ragdoll.HEAD],
+                feelEchoX[Ragdoll.CHEST], feelEchoY[Ragdoll.CHEST], 4f, c);
+        g.stroke(feelEchoX[Ragdoll.CHEST], feelEchoY[Ragdoll.CHEST],
+                feelEchoX[Ragdoll.HIPS], feelEchoY[Ragdoll.HIPS], 4f, c);
+        g.stroke(feelEchoX[Ragdoll.CHEST], feelEchoY[Ragdoll.CHEST],
+                feelEchoX[Ragdoll.HAND_R], feelEchoY[Ragdoll.HAND_R], 3f, c);
+        g.stroke(feelEchoX[Ragdoll.HIPS], feelEchoY[Ragdoll.HIPS],
+                feelEchoX[Ragdoll.FOOT_L], feelEchoY[Ragdoll.FOOT_L], 3f, c);
+        g.stroke(feelEchoX[Ragdoll.HIPS], feelEchoY[Ragdoll.HIPS],
+                feelEchoX[Ragdoll.FOOT_R], feelEchoY[Ragdoll.FOOT_R], 3f, c);
     }
 
     /** Renders up to 3 zero-allocation translucent phantom afterimages behind an evading stickman. */
@@ -2349,6 +2578,12 @@ public final class Fighter {
             g.stroke(gx + dir * 3f, gy - 12f, gx + dir * 15f, gy - 6f, 3.4f, col);
             g.stroke(gx - dir * 2f, gy + 6f, gx - dir * 14f, gy + 26f, 3.8f, col);
             g.stroke(gx - dir * 2f, gy + 6f, gx + dir * 12f, gy + 24f, 3.8f, col);
+        }
+        if (evadeT > 0f && ghostAlpha[0] > 0.04f) {
+            int alpha = feel != null && feel.reduceEffects ? 40 : 100;
+            g.stroke(ghostX[0] - evadeDir * 12f, ghostY[0] + 5f,
+                    x - evadeDir * 8f, y + 5f, 1.6f,
+                    Painter.withAlpha(baseTint, alpha));
         }
     }
 
@@ -2463,7 +2698,9 @@ public final class Fighter {
                 jx[Ragdoll.HEAD], jy[Ragdoll.HEAD],
                 sign, aimX, aimY,
                 bodyColor, outline, accent, hair,
-                dead || down, hurtT > 0.02f, fierce, 1f);
+                dead || down, hurtT > 0.02f, fierce, 1f,
+                feel != null && feel.realism && !attacking && !shieldOn && hurtT <= 0f
+                        && ((anim + id * 0.91f) % 4.7f) < 0.09f);
     }
 
     private void drawBackGear(Painter g, float[] jx, float[] jy, int outline) {
@@ -2691,9 +2928,11 @@ public final class Fighter {
         int baseCol = Weapons.DEFS[weapon].color;
         int outerCol = Painter.mix(baseCol, 0xFFFFFFFF, 0.38f);
         float speedFactor = Math.min(1f, Math.max(0.35f, Math.abs(bladeAngVel) / 14f));
+        float heatBoost = feel != null && id == 0 ? 1f + Math.min(0.35f, feel.heat / 280f) : 1f;
+        if (feel != null && feel.reduceEffects) heatBoost *= 0.55f;
         for (int i = 0; i < trailCount - 1; i++) {
             float fade = (1f - (i / (float) trailCount)) * speedFactor * opacity;
-            int a = (int) (105f * fade);
+            int a = (int) (105f * fade * heatBoost);
             if (a <= 4) {
                 continue;
             }
@@ -2710,7 +2949,7 @@ public final class Fighter {
             p.close();
             g.path(p, Painter.withAlpha(outerCol, a));
             g.stroke(trailTipX[i], trailTipY[i], trailTipX[i + 1], trailTipY[i + 1],
-                    2.6f, Painter.withAlpha(0xFFFFFFFF, Math.min(210, (int) (155f * fade))));
+                    2.6f * heatBoost, Painter.withAlpha(0xFFFFFFFF, Math.min(210, (int) (155f * fade))));
         }
         g.reset();
     }
@@ -2834,6 +3073,15 @@ public final class Fighter {
             float hx, float hy, int facing, float aimX, float aimY,
             int bodyColor, int outline, int accent, int hair,
             boolean ko, boolean hurt, boolean fierce, float alpha) {
+        drawCharacterHeadAndGear(g, scratch, hx, hy, facing, aimX, aimY,
+                bodyColor, outline, accent, hair, ko, hurt, fierce, alpha, false);
+    }
+
+    private static void drawCharacterHeadAndGear(
+            Painter g, Path scratch,
+            float hx, float hy, int facing, float aimX, float aimY,
+            int bodyColor, int outline, int accent, int hair,
+            boolean ko, boolean hurt, boolean fierce, float alpha, boolean blink) {
         int sign = facing >= 0 ? 1 : -1;
         float r = HEAD_RADIUS;
         int rimHi = fadeColor(0x40FFFFFF, alpha);
@@ -2874,6 +3122,9 @@ public final class Fighter {
             g.stroke(exRear - sign * 1.4f, ey + 1.3f, exRear + sign * 1.2f, ey, 1.5f, eyeInk);
             g.stroke(exLead + sign * 1.4f, ey - 1.3f, exLead - sign * 1.2f, ey, 1.5f, eyeInk);
             g.stroke(exLead + sign * 1.4f, ey + 1.3f, exLead - sign * 1.2f, ey, 1.5f, eyeInk);
+        } else if (blink) {
+            g.stroke(exRear - 1.1f, ey, exRear + 1.1f, ey, 1.2f, eyeInk);
+            g.stroke(exLead - 1.1f, ey, exLead + 1.1f, ey, 1.2f, eyeInk);
         } else {
             g.circle(exRear, ey, 1.35f, eyeInk);
             g.circle(exLead, ey, 1.45f, eyeInk);
@@ -3045,9 +3296,11 @@ public final class Fighter {
         Weapons.Def d = Weapons.DEFS[w];
         int rawColor = abilityT <= 0f ? d.color : Painter.mix(d.color, 0xFF4A4A55, 0.55f);
         int c = fadeColor(rawColor, opacity);
-        float wAng = currentWeaponAngle();
+        float wAng = visualAngle();
         g.c.save();
         g.c.translate(hx, hy);
+        // The hilt stays at the physical hand. Flexible blade geometry bends
+        // separately in drawBlade(), never during an active contact window.
         float rot = (float) Math.toDegrees(wAng);
         g.c.rotate(rot);
         if (reachScale != 1f && w != Weapons.BOW) {
@@ -3628,10 +3881,11 @@ public final class Fighter {
         float shoulder = Math.max(start, end - Math.min(8f, length * 0.22f));
         Path blade = scratchPath;
         blade.reset();
+        float bend = bladeBend();
         blade.moveTo(start, -halfWidth * 0.55f);
-        blade.lineTo(shoulder, -halfWidth);
-        blade.lineTo(end, 0f);
-        blade.lineTo(shoulder, halfWidth);
+        blade.lineTo(shoulder, -halfWidth + bend * 0.70f);
+        blade.lineTo(end, bend);
+        blade.lineTo(shoulder, halfWidth + bend * 0.70f);
         blade.lineTo(start, halfWidth * 0.55f);
         blade.close();
         g.path(blade, color);

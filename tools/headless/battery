@@ -39,6 +39,8 @@ run FrameHealthAudit
 run DiagnosticsAudit
 run QualityAudit
 run SkillReliabilityAudit
+run RealismAudit
+run CombatFeelAudit
 run MultiTouchAudit
 run TestMirror
 run WeaponHandling

@@ -1,134 +1,129 @@
-# Combat Feel Proposal — "Project MOMENTUM"
+# Combat Feel Proposal — "Project MOMENTUM", v2
 
-**Status:** DESIGN ONLY. Nothing here is implemented. This document exists so we agree on what "exciting" means before a single line of animation code is written.
-**Your brief, in your words:** *"They keep killing me, like shooting me… I sometimes kill them though so I'm not asking you to nerf them because even after I kill them, I don't feel excited. And their animation and their movement needs improvement too."*
+**Status:** Approved design snapshot. v0.4.0 implements this track, including the chosen optional items; see [`IMPLEMENTATION-0.4.0.md`](IMPLEMENTATION-0.4.0.md) for what shipped and the no-timing-change adaptations. The recommendations and questions below are preserved as historical design context.
 
----
-
-## 0. The diagnosis
-
-You are not asking for easier enemies. You are describing three different missing things:
-
-1. **Input trust.** "The special skill button sometimes doesn't activate." — That was a real bug and is **already fixed in v0.3.33** (0.45 s input buffer, QUEUED / COOLDOWN feedback, deliberate drag threshold). This proposal does not touch it again.
-2. **Impact.** Nothing escalates. A jab and a match-ending blow produce the same little spark and the same "K.O." text. Winning is a noun, not an event.
-3. **Life.** The fighters read as moving stick-figure poses rather than bodies with weight. Movement is functional, not expressive.
-
-So the goal is not "more damage" or "more effects". The goal is **contrast**: quiet moments vs. loud moments, stillness vs. snap, ordinary hits vs. a finisher. Below is a concrete, buildable design.
+**Your brief:** *"They keep killing me, like shooting me… I sometimes kill them though so I'm not asking you to nerf them because even after I kill them, I don't feel excited. And their animation and their movement needs improvement too."*
 
 ---
 
-## 1. Pillar A — IMPACT (what a hit feels like)
+## 0. What your answers ruled out
 
-Every landed hit currently costs about the same amount of attention. We make damage *legible*.
+| Question | Your answer | Consequence |
+|---|---|---|
+| Scope packages | "None of these" | One focused plan, not a bundle menu. |
+| Visual flavour | "Keep the current one" | **No new art direction.** Work inside today's stick-figure look. |
+| K.O. treatment | "No (for now)… it could be boring" | **No cinematic finisher, no slow-motion cutscene.** A canned celebration repeated 30 times would be the new boring thing. |
+| Pillar D / balance | "None" | **No Overdrive, no new stats, no difficulty changes.** Purely cosmetic and responsive. |
 
-| Element | Design |
-|---|---|
-| **Weighted hit-stop** | Freeze frames scale with the blow: 25 ms jab → 55 ms medium → 90 ms heavy → 120 ms shield break / K.O. The existing `hitStop` becomes a curve, not a constant. |
-| **Directional kick** | `shake` gets a direction. A hit from the left pushes the camera right and tilts the frame 1–2°. Big hits also punch `zoom` in by ~4 % for 0.12 s then ease back. |
-| **Impact language** | Three tiers of the same vocabulary: **spark flecks** (light), **radial streak burst + expanding ring** (medium), **white frame flash + radial speed-lines + debris** (heavy). Colour is weapon-tinted. |
-| **Damage numbers** | Small arcing numbers that fly off the victim, sized and coloured by weight (grey 8–14, gold 15–29, red 30+). They live in the existing pooled `Particles` system — no per-hit allocations. |
-| **Hit-confirm sound** | The existing 7 SoundPool samples get pitch/rate variation by weight, and distinct layers for shield-break, parry and armour. A parry gets a bright metallic *ting*; a shield break gets a glassy shatter. |
-| **Micro-haptics** | `host.vibrate()` is graded too (6 / 14 / 28 ms) instead of one blunt buzz. |
-
-**Why this matters:** it makes the CPU's shooting readable. Today a hit is a health-bar change; afterwards it will be a physical event you can *see coming* and *feel landing* — on both sides.
+The v3.33 fixes (adaptive graphics, skill input buffering) also mean we no longer need to solve "the button doesn't work" here.
 
 ---
 
-## 2. Pillar B — THE FINISH (why a kill should feel good)
+## 1. The pivot: excitement must be *emergent*, not *scripted*
 
-This is the direct answer to *"even after I kill them, I don't feel excited"*.
+Your K.O. objection is the key insight. A fixed 1.1 s freeze → slow-mo → stamp → victory pose would feel great twice and then become wallpaper — exactly the "boring" you're complaining about. Same for a single victory animation.
 
-**The K.O. sequence (~1.1 s, all in-engine, no video):**
+So the new rule:
 
-1. **The freeze.** On the killing blow: 120 ms of near-zero time (`timeScale = 0.05`), white frame flash, heavy hit-stop, hard zoom onto the loser.
-2. **The fall.** Time eases 0.05 → 0.35 → 1.0 over ~0.7 s while the ragdoll launches. The camera tracks the body with a slight overshoot. Motion streaks follow the arc.
-3. **The stamp.** A typographic **K.O.** slams in from 180 % scale with a shadow, plus the weapon name and a grade (below). The screen desaturates around a coloured vignette for the rest of the beat.
-4. **The call.** A new short stinger (synth hit + riser) and, when voice is on, a TTS callout: *"Finish!"*, *"Demolished!"*, *"Untouchable!"*.
-5. **The reward.** Coins and XP physically fly from the impact point into the HUD counters, the combo tally multiplies, and the winner holds a 0.5 s **victory pose** (weapon raised, cape flare) before the result screen appears.
+> **Never show the same reaction twice in a row. Never stop the game to celebrate. Every bit of excitement must be a visible consequence of what YOU just did.**
 
-**K.O. grades** — computed from the fight state, so each kill has a story:
-
-| Grade | Condition |
-|---|---|
-| **CLEAN** | Plain K.O. |
-| **BRUTAL** | ≥ 3-hit combo, or > 45 % of max health in the last 2 s |
-| **SAVAGE** | Shield break into K.O., hazard/environment kill, or a K.O. from ≥ 1.5× weapon reach |
-| **PERFECT** | Round won without taking damage |
-| **COMEBACK** | Won from below 25 % health |
-
-The grade is announced, shown on the result screen, and feeds a new **best-KO record** in the profile. That gives you a reason to chase a better kill, not just a win.
-
-**Grade escalation is cosmetic only** — no extra damage, no balance change.
+That means the update is not a "K.O. cutscene". It is a **feel system**: the fighters become expressive, hits become physical and variable, and your own momentum becomes visible while you play. The joy comes from *control and variety*, not from watching a replay.
 
 ---
 
-## 3. Pillar C — BODY (animation & movement)
+## 2. The single plan — four workstreams, no cutscene, no balance changes
 
-This is the biggest craft item. It is procedural (the game already draws fighters from code, no sprites), so it stays small in APK size.
+### 2.1 LIVING BODIES (your explicit ask: animation + movement)
 
-**Attack animation — three phases instead of one pose:**
-- **Anticipation (60–110 ms):** wind-up. The weapon pulls back, the torso coils, the head tracks the target, a faint telegraph glow appears on the weapon arc.
-- **Strike (50–90 ms):** fast snap. A **blade ribbon** (a tapered, fading quad along the swing path) replaces the current static line — you see the arc the weapon travelled.
-- **Recovery (100–180 ms):** follow-through, weight settle, weapon returns. Heavy weapons recover slower; light weapons recover fast.
+Procedural, within the existing stick-figure art style. No sprites, no new assets.
 
-**Locomotion:**
-- Proper **run cycle** with foot plants, alternating arm swing, head bob and weapon sway. Currently movement is a lean; we add a phase-driven gait so speed is visible in the body.
-- **Squash & stretch**: 4–7 % vertical squash on landing (dust puff + tiny camera dip), stretch on jump apex, recoil compress on heavy swings.
-- **Acceleration curve**: 3-frame ramp-in / 5-frame ramp-out on ground movement; air control at ~65 % authority; preserved coyote time and ledge mantle from v0.3.31.
-- **Dash / dodge afterimages**: 3–5 ghost poses with decaying alpha along the dash path, plus a thin speed trail.
-- **Wall & ledge**: wall-slide pose, ledge-vault hand plant, landing roll on high falls.
+**Attacks get three phases instead of one static pose**
+- **Anticipation** (60–110 ms): weapon coils back, torso twists, head tracks the target. A faint arc on the weapon shows the incoming swing.
+- **Strike** (50–90 ms): fast snap with a **tapered blade ribbon** along the actual travelled arc (not a static line).
+- **Recovery** (100–180 ms, scaled by weapon weight): follow-through and weight settle.
 
-**Secondary motion:**
-- Cape / scarf / hair uses a small verlet chain driven by velocity and a light wind (there is already `stepScarf()` to extend).
-- Idle: subtle breathing, weight shift, occasional blink and weapon idle sway, so a standing fighter is never a frozen sprite.
+**Movement gets weight**
+- A real **run cycle**: alternating foot plants, arm swing, head bob, weapon sway. Speed becomes visible in the body.
+- **Squash & stretch** on jump apex, landing (with dust puff and a tiny camera dip), and heavy recoil.
+- **Momentum curves**: short ramp-in/ramp-out on ground acceleration, ~65 % air authority, preserved coyote time and ledge mantle.
+- **Dash afterimages**: 3–5 fading ghost poses along the dash path + a thin speed trail.
+- **Idle life**: breathing, weight shift, occasional blink, weapon idle sway — a standing fighter is never frozen.
 
-**Reactions:**
-- Light hit = flinch (head snap, shoulder recoil); heavy hit = full knockback arch with trailing limbs; shield break = stagger-back with spark shower; parry = sharp guard rebound.
+**Secondary motion & reactions**
+- Cape / scarf / hair as a small verlet chain driven by velocity (extends the existing `stepScarf()`).
+- Light hit = head-snap flinch; heavy hit = full knockback arch; shield break = stagger-back; parry = sharp guard rebound. Each has several variants chosen from the impact vector and weapon, so they don't repeat predictably.
+
+### 2.2 HITS THAT ARE NEVER IDENTICAL
+
+No canned hit animation. Every impact is generated from real fight state:
+
+- **Graded hit-stop** (25 / 55 / 90 / 120 ms) driven by damage, weapon weight and whether the hit ended a combo.
+- **Directional camera kick** — shake pushes away from the hit side, with a 1–2° frame tilt on heavy blows. No two vectors are the same.
+- **Procedural sparks** — fleck count, spread, colour and speed derive from the actual hit vector, weapon tint and victim velocity. A jab and a launcher look physically different.
+- **Damage numbers** that arc off along the impact normal, sized/coloured by weight (grey / gold / red).
+- **Sound + haptics graded the same way** (pitch by weight, 6/14/28 ms vibration), reusing the existing 7 SoundPool samples.
+
+Because it is all derived from the physics of the hit, it stays fresh — which is the opposite of a repeated animation.
+
+### 2.3 K.O. AS A CONSEQUENCE, NOT A CUTSCENE
+
+Honouring your "no for now" on the cinematic. No time dilation, no full-screen stamp, no victory pose loop.
+
+- **One short freeze** (~120 ms, existing `hitStop` mechanism) — a punctuation mark, not a pause.
+- **A bigger physical reaction**: the ragdoll impulse is amplified and rotated by the killing blow's actual vector, so the body flies differently every time. Extra debris + a shockwave ring at the contact point.
+- **A one-line contextual callout**, assembled from what happened, not from a fixed list: weapon name + how it ended (e.g. *"Spear · 4-hit combo"*, *"Shield break"*, *"Edge guard"*). Only on text, never blocking input, and skippable by any tap.
+- **Reward flight**: coins/XP visibly travel from the impact point into the HUD counters. That's the "you earned something" beat, and it takes 0.4 s without stopping play.
+
+If this still feels flat to you after playing, we can *then* discuss a grade system or a rare special finish — but only for exceptional kills, never every kill.
+
+### 2.4 MOMENTUM YOU CAN SEE (purely visual, zero stats)
+
+This is the part that makes killing feel good *before* the kill happens.
+
+- A **visual heat state** (0–100) rises when you land hits, dodge, parry or break a shield; decays when you take damage or stall. It changes only cosmetics: weapon trail intensity, a subtle aura, footstep sparks, fighter posture.
+- At high heat your fighter visibly moves with more snap (trail thicker, recovery slightly more aggressive *visually*), and the announcer's pitch rises. **No damage / speed / cooldown change.**
+- A **combo readout** that grows with the streak and breaks with a satisfying *clunk*.
+- A small **rivalry tag**: the CPU that keeps beating you gets tracked head-to-head (wins/losses against that specific weapon+difficulty). Beating it after a losing streak earns a short contextual line. Meaning without a cutscene.
+
+### 2.5 READABILITY (optional, off by default)
+
+You said "None" on balance, so this is **not** in the default build. If you ever want it: a thin telegraph glow on CPU wind-ups and incoming-shot warning lines — pure information, zero stat changes. It would be a Settings toggle, not a mechanic. Say the word and I'll add it; otherwise I leave it out.
 
 ---
 
-## 4. Pillar D — TENSION (so the CPU shooting you is drama, not noise)
+## 3. What is explicitly OUT of this plan
 
-You said they keep killing you by shooting you. We do **not** nerf them — we make the danger readable and give you a comeback tool.
-
-- **Incoming-shot telegraph.** When a hostile projectile will reach you within ~0.35 s, a thin warning line and a soft **"INCOMING"** tick appear. You can react; a random death becomes a missed dodge.
-- **CPU wind-up tell.** Before a heavy attack or skill, the CPU's weapon gets the same telegraph glow as yours. Fair information, no stat changes.
-- **Perfect Dodge → OVERDRIVE.** The existing perfect-dodge check grants a 2.5 s **OVERDRIVE** state: gold aura, faster skill cooldown, +12 % damage, and an announcer line. Skillful defence becomes offence.
-- **Low-health drama.** Below 25 % HP: pulsing red vignette, heartbeat SFX, slightly stronger hit-stop on your own hits, and the **COMEBACK** K.O. grade becomes available.
-- **Combo rank.** The existing combo counter grows into on-screen rank text — `NICE / BRUTAL / SAVAGE / UNTOUCHABLE` — with rising SFX pitch. It resets with a satisfying *clunk* when the combo breaks.
+- ❌ Any damage, HP, cooldown, AI difficulty or weapon stat change. **No nerfs, no buffs.**
+- ❌ Slow-motion K.O. cutscene, victory pose loop, full-screen "K.O." stamp.
+- ❌ New art style, new characters, new modes, new music assets.
+- ❌ Anything that stops play for more than ~0.12 s or blocks input.
+- ❌ Anything that requires you to watch the same animation twice.
 
 ---
 
-## 5. Pillar E — READABILITY (small, cheap, high value)
+## 4. Where it lands in the code
 
-- Every state change gets exactly one clear cue: shield up (rim flash), shield broken (shatter), skill ready (gold pop + chime — already in 0.3.33), ammo reload (sweep), hazard imminent (rim pulse).
-- A **Settings → "Reduce effects"** toggle scales down flashes, shake and slow-motion for players who dislike them or get motion sick. Accessibility, not an afterthought.
-- All new effects use the pooled `Particles` and preallocated `TextBuf` — the `AllocAudit` gate (title ≤ 32 B/frame, duel ≤ 64 B, 4P ≤ 128 B) must stay green.
+| Area | File | Nature of change |
+|---|---|---|
+| Fighter pose / phases / gait / reactions | `Fighter.java` | Procedural pose state machine, no new allocations |
+| Movement curves, landing, dash trails | `Fighter.java`, `Game.java` | Velocity-driven cosmetic state |
+| Weapon ribbons, ghost poses | `Fighter.java`, `Painter.java`, `Weapons.java` | Reuse existing `drawPath` / pooled scratch |
+| Graded hit-stop, directional shake | `Game.java` (`hitStop`, `shake`), `GameView.java` | Curve + vector instead of a scalar |
+| Procedural sparks / damage numbers | `Particles.java` (pooled) | Extend `sparks` / `floatText` with a variant parameter |
+| Heat / combo / rivalry cosmetics | `Game.java`, `Profile.java` | New purely-visual counters + persisted head-to-head record |
+| Announcer lines | `MainActivity.java` (TTS), `SoundFx.java` | Contextual one-liners, rate-limited |
+| Optional "reduce effects" toggle | `Profile.java`, `Game.java` settings | Accessibility; off by default |
 
----
-
-## 6. Suggested build order & scope packages
-
-| Package | Contents | Risk | Effort |
-|---|---|---|---|
-| **A — JUICE** | Pillars A + B + E (impact, K.O. sequence, grades, reward flight, victory pose, reduce-effects toggle) | Low — additive, no physics/balance changes | Small |
-| **B — FEEL** | A + Pillar C (animation & movement: three-phase attacks, run cycle, squash/stretch, trails, afterimages, reactions) | Medium — touches `Fighter.draw` and movement | Medium |
-| **C — MOMENTUM** | B + Pillar D (telegraphs, Overdrive, low-health drama, combo ranks) | Higher — new states, must be balance-checked with `Balance` / `Sweep` | Large |
-| **STAGED (recommended)** | Ship **B** first as `0.4.0`, then **C** as `0.4.1` after you play B on the phone | Keeps each release reviewable | Two steps |
-
-**My recommendation: STAGED.** Your two explicit complaints — "killing doesn't feel exciting" and "animation/movement needs improvement" — are both fully answered by **B**. Pillar D changes how the game *plays*, which deserves a separate round after you've felt B.
-
-Each package would ship with: new headless probes (deterministic state-machine tests for hit-stop tiers, KO grade classification, animation phase timing, Overdrive duration), `AllocAudit` still green, `Fuzz` / `Sweep` / `Balance` unchanged, and a fresh on-device re-soak to confirm the extra effects don't cost frame time.
+Everything must stay inside the existing `AllocAudit` budgets (title ≤ 32 B/frame, duel ≤ 64 B, 4P ≤ 128 B) and use pooled `Particles` / `TextBuf`. New headless probes will pin the pose-phase timing, hit-stop tiers, heat decay and the "no two consecutive identical reactions" rule deterministically; `Fuzz`/`Sweep`/`Balance` must stay unchanged.
 
 ---
 
-## 7. What I need from you
+## 5. The one decision I need
 
-Before writing any of this code, please pick:
+This is a focused, single-release plan: **living animation + variable impacts + consequence-driven K.O.s + visible momentum — no cutscene, no balance changes, current art style.**
 
-1. **Scope** — A / B / C / STAGED.
-2. **Visual flavour** — Cinematic & brutal / Arcade neon / Comedic & cartoon / Keep the current look, just more punch.
-3. **K.O. treatment** — always full slow-motion / only on BRUTAL+ grades / short flash, no slow-motion / a Settings toggle.
-4. **Difficulty stance** — purely cosmetic (no balance changes) / add player Overdrive + CPU telegraphs / something else.
+- If you say **"build it"**, I implement it as `v0.4.0` on this branch, validate with the full headless battery, and ship an APK so you can actually feel it before we tune anything.
+- If you say **"simpler"**, I cut §2.4 (heat/rivalry) and ship only §2.1–2.3 — the pure animation + impact update.
+- If you say **"different"**, tell me what "exciting" looks like to you — a game, a moment, a feeling — and I'll redesign around that instead of guessing.
 
-There is also a companion question in the chat UI so you can just click your choices. Once those are locked, I'll turn this into an implementation plan and build it on this branch.
+I am not writing any of this code until you agree.

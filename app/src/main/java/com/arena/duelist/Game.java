@@ -36,6 +36,11 @@ public final class Game {
         default void exportDiagnostics() { }
 
         default void markDiagnostics(String event) { }
+
+        /** Optional rate/volume-aware SFX. Falls back to the flat sample. */
+        default void sfx(int id, float volume, float rate) { sfx(id); }
+        /** Optional pitch-aware announcer; ordinary hosts can ignore pitch. */
+        default void announce(String text, float pitch) { announce(text); }
     }
 
     // screens
@@ -235,6 +240,14 @@ public final class Game {
     private static final int A_DIAG_EXPORT = 922;
     private static final int A_DIAG_MARK = 923;
     private static final int A_DIAG_CLOSE = 924;
+
+    // v0.4.0 COMBAT FEEL modal (settings). 930..934 are free: the dev-code
+    // keypad owns 900..919 and the diagnostics modal 920..924.
+    private static final int A_FEEL_OPEN = 930;
+    private static final int A_FEEL_CLOSE = 931;
+    private static final int A_FEEL_REALISM = 932;
+    private static final int A_FEEL_READ = 933;
+    private static final int A_FEEL_REDUCE = 934;
     private static final String[] DIGIT_LABELS = {
             "0", "1", "2", "3", "4", "5", "6", "7", "8", "9"
     };
@@ -406,6 +419,18 @@ public final class Game {
     public final Profile profile;
 
     private final Particles fx = new Particles();
+    /** v0.4.0: pure-Java feel state (no Android types) + its allocation-free renderer. */
+    public final CombatFeel feel = new CombatFeel();
+    private final FeelFx feelFx = new FeelFx();
+    private boolean feelOpen;
+    /** Rate limiters for the graded sound layer and high-heat footstep sparks. */
+    private float feelSfxT;
+    private float feelStepT;
+    /** Draw-only zoom used for the reward flight's world-to-screen mapping. */
+    private float feelRenderZoom = 1f;
+    private int lastAnnouncedCombo;
+    /** Scratch closest-point result for clash effects, not used by collision. */
+    private float clashFxX, clashFxY, clashFxBest;
     /** Reusable UI labels: two buffers so a caller can build a label while a helper draws another. */
     private final TextBuf uiText = new TextBuf(256);
     private final TextBuf uiText2 = new TextBuf(256);
@@ -518,6 +543,8 @@ public final class Game {
     private float matchDamageDealt;
     /** Damage opponents dealt to P1; the Arms Race timeout tie-break needs both sides. */
     private float matchDamageTaken;
+    /** Cosmetic only: damage taken in this round for a genuine perfect finish. */
+    private float roundDamageTaken;
     private int matchHitsLanded;
     private int matchShieldsBroken;
     private int p1Combo;
@@ -651,6 +678,11 @@ public final class Game {
         fighters[1].hair = 0;
         fighters[2].color = PARTY_COLOR_3;
         fighters[3].color = PARTY_COLOR_4;
+        for (int i = 0; i < 4; i++) {
+            fighters[i].feel = feel;
+            fighters[i].feelRig = feel.rigs[i];
+        }
+        syncFeelSettings();
         resetMatch(M_QUICK, 0, false);
     }
 
@@ -720,6 +752,12 @@ public final class Game {
         float y = sy / scale;
 
         if (screen == S_PLAY) {
+            // Dismiss the contextual K.O. line without swallowing the tap or
+            // interfering with combat controls.
+            if (!paused && feel.calloutT > 0f) {
+                feel.calloutT = 0f;
+                feel.callout.clear();
+            }
             if (paused) {
                 handleMenuTap(x, y);
                 return;
@@ -965,7 +1003,7 @@ public final class Game {
             int gain = profile.claimAchievement(achIdx);
             if (gain > 0) {
                 sfx(SoundFx.PICKUP);
-                host.vibrate(20);
+                vibrate(20);
                 announce(Profile.ACH_TITLES[achIdx] + " +" + gain + " coins");
             }
             return;
@@ -993,13 +1031,13 @@ public final class Game {
                     profile.unlockAllWeapons();
                     devCodeStatus = 1;
                     sfx(SoundFx.PICKUP);
-                    host.vibrate(30);
+                    vibrate(30);
                     announce("Developer code accepted, all 50 weapons unlocked");
                 } else {
                     devCodeLen = 0;
                     devCodeStatus = 2;
                     sfx(SoundFx.SHIELD);
-                    host.vibrate(12);
+                    vibrate(12);
                 }
             }
             return;
@@ -1229,7 +1267,7 @@ public final class Game {
                 int gain = profile.claimDaily(currentEpochDay());
                 if (gain > 0) {
                     sfx(SoundFx.PICKUP);
-                    host.vibrate(20);
+                    vibrate(20);
                     announce("Daily chest +" + gain + " coins");
                 }
                 break;
@@ -1280,7 +1318,7 @@ public final class Game {
                 }
                 profile.save(); // buy() saved before starter was assigned
                 announce("Unlocked " + Weapons.name(idx));
-                host.vibrate(20);
+                vibrate(20);
                 break;
             }
             case A_WEAPON_EQUIP: {
@@ -1440,7 +1478,7 @@ public final class Game {
                 frameEmaMs = -1f;
                 qualityFrames = 0;
                 qualityCooldown = 0;
-                fx.setBudget(384);
+                syncParticleBudget();
                 host.markDiagnostics("quality_" + Profile.QUALITY_NAMES[profile.quality]);
                 announce("Graphics " + Profile.QUALITY_NAMES[profile.quality]);
                 break;
@@ -1453,7 +1491,33 @@ public final class Game {
                 break;
             case A_DIAG_OPEN:
                 devCodeOpen = false;
+                feelOpen = false;
                 diagOpen = true;
+                break;
+            case A_FEEL_OPEN:
+                feelOpen = true;
+                diagOpen = false;
+                devCodeOpen = false;
+                uiBtnCount = 0;
+                break;
+            case A_FEEL_CLOSE:
+                feelOpen = false;
+                uiBtnCount = 0;
+                break;
+            case A_FEEL_REALISM:
+                profile.feelRealism = !profile.feelRealism;
+                profile.save();
+                syncFeelSettings();
+                break;
+            case A_FEEL_READ:
+                profile.feelReadAttacks = !profile.feelReadAttacks;
+                profile.save();
+                syncFeelSettings();
+                break;
+            case A_FEEL_REDUCE:
+                profile.feelReduceEffects = !profile.feelReduceEffects;
+                profile.save();
+                syncFeelSettings();
                 break;
             case A_DIAG_CLOSE:
                 diagOpen = false;
@@ -1503,6 +1567,7 @@ public final class Game {
                 profile.xp = 0;
                 profile.totalShieldBreaks = 0;
                 profile.maxComboEver = 0;
+                profile.resetRivalry();
                 profile.customMapsSaved = 0;
                 profile.armsWins = 0;
                 profile.perfectDodges = 0;
@@ -1570,6 +1635,11 @@ public final class Game {
             uiBtnCount = 0;
             return true;
         }
+        if (screen == S_SETTINGS && feelOpen) {
+            feelOpen = false;
+            uiBtnCount = 0;
+            return true;
+        }
         if (screen == S_SETTINGS && diagOpen) {
             diagOpen = false;
             uiBtnCount = 0;
@@ -1586,6 +1656,7 @@ public final class Game {
             trophiesOpen = false;
             devCodeOpen = false;
             diagOpen = false;
+            feelOpen = false;
             // Back is a screen transition too: do not leave the old menu's
             // buttons tappable until the next draw rebuilds the title hitboxes.
             uiBtnCount = 0;
@@ -1606,6 +1677,16 @@ public final class Game {
         updateScreenPolicy();
         time += dt;
         fx.update(dt);
+        if (screen != S_PLAY || !paused) {
+            feel.update(dt);
+            for (int i = 0; i < activeFighterCount; i++) fighters[i].updateFeelEcho(dt);
+        }
+        feelSfxT = Math.max(0f, feelSfxT - dt);
+        feelStepT = Math.max(0f, feelStepT - dt);
+        if (screen == S_PLAY && !paused) {
+            feel.setHealthPct(fighters[0].health / Math.max(1f, fighters[0].maxHealth));
+            stepFeel(dt);
+        }
         if (shake > 0) {
             shake = Math.max(0, shake - dt * 26f);
         }
@@ -1622,9 +1703,58 @@ public final class Game {
         }
     }
 
+    /**
+     * Per-tick cosmetic drivers: weapon-material whoosh from REAL tip speed,
+     * announcer escalation, and high-heat footstep sparks. Nothing here writes
+     * a gameplay field - only feel state and pooled particles.
+     */
+    private void stepFeel(float dt) {
+        int rivalWeapon = fighters[1].weapon;
+        int key = mode == M_QUICK && fighters[1].cpu
+                ? profile.difficulty * Weapons.COUNT + rivalWeapon : -1;
+        if (feel.rivalKey != key) {
+            feel.rivalKey = key;
+            feel.rivalWins = key < 0 ? 0 : profile.rivalWins(rivalWeapon, profile.difficulty);
+            feel.rivalLosses = key < 0 ? 0 : profile.rivalLosses(rivalWeapon, profile.difficulty);
+        }
+        for (int i = 0; i < activeFighterCount; i++) {
+            Fighter f = fighters[i];
+            if (f == null || f.dead || !feel.realism || f.weaponReach() <= 0f) continue;
+            float rate = feel.pollWhoosh(i, f.feelRig.tipSpeed, f.weaponReach());
+            if (rate > 0f) {
+                sfxPitched(SoundFx.THROW, 0.15f, rate);
+            }
+        }
+        if (feel.heat > 62f && feelStepT <= 0f && fighters[0].onGround
+                && Math.abs(fighters[0].vx) > 190f && !fighters[0].dead) {
+            feelStepT = 0.13f;
+            fx.sparks(fighters[0].x, fighters[0].y + Fighter.FEET - 2f,
+                    0xFFFFB347, feel.reduceEffects ? 1 : 3, 95f);
+        }
+        // F4: short, urgent callouts as the streak grows. No new audio assets.
+        if (p1Combo >= 3 && p1Combo > lastAnnouncedCombo && p1Combo % 3 == 0) {
+            String line = p1Combo >= 9 ? "Unstoppable!" : p1Combo >= 6 ? "Keep going!" : "Combo!";
+            if (profile.voice) host.announce(line, 1f + Math.min(0.25f, feel.announcerLevel * 0.25f));
+        }
+        lastAnnouncedCombo = p1Combo;
+    }
+
     /** True only while responsive combat benefits from the full render cadence. */
     synchronized boolean wantsHighFrameRate() {
         return screen == S_PLAY && !paused;
+    }
+
+    /** Mirrors persisted preferences into the pure-Java feel engine. */
+    private void syncFeelSettings() {
+        feel.realism = profile.feelRealism;
+        feel.readAttacks = profile.feelReadAttacks;
+        feel.reduceEffects = profile.feelReduceEffects;
+        syncParticleBudget();
+    }
+
+    private void syncParticleBudget() {
+        int qualityBudget = effectiveRenderScale() < 0.9f ? 192 : 384;
+        fx.setBudget(feel.reduceEffects ? Math.min(96, qualityBudget) : qualityBudget);
     }
 
     private void updateScreenPolicy() {
@@ -1861,6 +1991,11 @@ public final class Game {
     private void resetMatch(int newMode, int map, boolean startNow) {
         dailyBountyActive = false;
         releaseControls();
+        feel.resetMatch();
+        syncFeelSettings();
+        feelSfxT = 0f;
+        feelStepT = 0f;
+        lastAnnouncedCombo = 0;
         mapsFromLoadout = false;
         p1WeaponsOpen = false;
         p2WeaponsOpen = false;
@@ -1868,6 +2003,7 @@ public final class Game {
         layoutControls();
         matchDamageDealt = 0f;
         matchDamageTaken = 0f;
+        roundDamageTaken = 0f;
         matchHitsLanded = 0;
         matchShieldsBroken = 0;
         p1Combo = 0;
@@ -2285,7 +2421,7 @@ public final class Game {
             if (profile.voice) {
                 announce("Fight!");
             }
-            host.vibrate(30);
+            vibrate(30);
         }
     }
 
@@ -2297,6 +2433,10 @@ public final class Game {
         if (p1ComboTimer > 0f) {
             p1ComboTimer = Math.max(0f, p1ComboTimer - dt);
             if (p1ComboTimer <= 0f) {
+                if (p1Combo >= 2) {
+                    feel.onComboBreak(p1Combo);
+                    sfxPitched(SoundFx.CLICK, 0.30f, 0.72f);
+                }
                 p1Combo = 0;
             }
         }
@@ -2431,6 +2571,7 @@ public final class Game {
                 f.ledgeClimbed = false;
             }
             if (f.landed) {
+                if (i == 0) feel.onLanding(preVy);
                 int dustCount = preVy > 520f ? 9 : 5;
                 float dustSpd = preVy > 520f ? 42f : 20f;
                 fx.dust(f.x, f.y + Fighter.FEET, surfaceDustColor(f.groundStyle), dustCount, dustSpd);
@@ -2582,7 +2723,7 @@ public final class Game {
             releaseControls();
             announce("Goal!");
             sfx(SoundFx.KO);
-            host.vibrate(45);
+            vibrate(45);
         }
     }
 
@@ -3044,7 +3185,7 @@ public final class Game {
             sfx(SoundFx.SHIELD);
             hitStop = 0.04f;
             shake = Math.max(shake, 7f);
-            host.vibrate(18);
+            vibrate(18);
             return true;
         }
         return false;
@@ -3067,7 +3208,7 @@ public final class Game {
                 : (f.evadeKind == 1 ? "GUARD ROLL!" : "EVADE!");
         if (!f.cpu) {
             fx.floatText(f.x, f.y - 48f, evTag, col);
-            host.vibrate(10);
+            vibrate(10);
         }
         return true;
     }
@@ -3091,7 +3232,7 @@ public final class Game {
         f.firedThisSwing = true;
         spawnShot(f, f.weapon, f.aimX, f.aimY, 1f, 1f);
         sfx(SoundFx.THROW);
-        host.vibrate(8);
+        vibrate(8);
 
         // Empty magazines reload. They used to strip the weapon and drop the
         // fighter to bare fists for the rest of the round, which made every
@@ -3192,6 +3333,7 @@ public final class Game {
             return true;
         }
         int w = f.weapon;
+        feel.onSkillCast(f.id, w, f.x, f.y, f.cpu);
         f.abilityT = abilityCooldown(w);
         f.skillFlashT = 0.30f;
         f.skillArmorT = Math.max(f.skillArmorT, 0.14f);
@@ -3665,7 +3807,7 @@ public final class Game {
         }
         fx.ring(f.x, f.y - 6f, Weapons.color(w), 34f, 0.35f);
         sfx(SoundFx.THROW);
-        host.vibrate(18);
+        vibrate(18);
         return true;
     }
 
@@ -3745,8 +3887,71 @@ public final class Game {
     }
 
     private void recordCombatHit(Fighter attacker, Fighter target, float dealt, boolean wasShielded) {
-        if (dealt <= 0f) {
-            return;
+        if (attacker == null || target == null) return;
+        recordImpact(attacker, target, dealt, wasShielded, attacker.weapon,
+                (attacker.x + target.x) * 0.5f, (attacker.y + target.y) * 0.5f - 6f,
+                target.x - attacker.x, target.y - attacker.y);
+    }
+
+    /** Derive a cosmetic contact point and direction from the actual melee ray. */
+    private void recordMeleeHit(Fighter attacker, Fighter target, float dealt, boolean wasShielded,
+                                float hx, float hy, float tx, float ty, float kx, float ky) {
+        float dx = tx - hx, dy = ty - hy;
+        float len2 = dx * dx + dy * dy;
+        float ix = tx, iy = ty, best = Float.MAX_VALUE;
+        int count = target.body == null ? 1 : Ragdoll.N;
+        for (int i = 0; i < count; i++) {
+            float x = target.body == null ? target.x : target.body.x[i];
+            float y = target.body == null ? target.y - 6f : target.body.y[i];
+            float t = len2 < 0.001f ? 0f : ((x - hx) * dx + (y - hy) * dy) / len2;
+            t = Math.max(0f, Math.min(1f, t));
+            float qx = hx + dx * t, qy = hy + dy * t;
+            float ex = x - qx, ey = y - qy;
+            float dist = ex * ex + ey * ey;
+            if (dist < best) { best = dist; ix = (x + qx) * 0.5f; iy = (y + qy) * 0.5f; }
+        }
+        recordImpact(attacker, target, dealt, wasShielded, attacker.weapon, ix, iy, kx, ky);
+    }
+
+    /** Preserve the actual projectile's weapon and travel vector for cosmetic attribution. */
+    private void recordProjectileHit(Fighter attacker, Fighter target, float dealt,
+                                     boolean wasShielded, Projectile p, boolean radial) {
+        if (attacker == null || target == null || p == null) return;
+        float dx = radial ? target.x - p.x : p.vx;
+        float dy = radial ? target.y - p.y : p.vy;
+        recordImpact(attacker, target, dealt, wasShielded, p.weapon, p.x, p.y, dx, dy);
+    }
+
+    private void recordImpact(Fighter attacker, Fighter target, float dealt, boolean wasShielded,
+                              int effectWeapon, float ix, float iy, float ddx, float ddy) {
+        if (dealt <= 0f) return;
+        // Damage, knockback and death have already been applied. Nothing in the
+        // cosmetic layer writes a live combat field.
+        float dl = (float) Math.sqrt(ddx * ddx + ddy * ddy);
+        float dirX = dl > 0.01f ? ddx / dl : (attacker.facing >= 0 ? 1f : -1f);
+        float dirY = dl > 0.01f ? ddy / dl : 0f;
+        boolean ko = target.health <= 0f || target.justDied || target.dead;
+        boolean shieldBreak = wasShielded && target.shieldBroken;
+        feel.onHit(attacker.id, target.id, dealt, dirX, dirY,
+                effectWeapon, wasShielded, shieldBreak, ko, ix, iy);
+        if (target.feelRig != null) target.feelRig.reactionShieldBreak = shieldBreak;
+        if (shieldBreak) feel.onShieldBreak(attacker.id);
+        if (wasShielded && target.perfectGuardFlashT > 0.30f) feel.onParry(target.id);
+        attacker.captureFeelEcho(feel.impactHold);
+        target.captureFeelEcho(feel.impactHold);
+        if (feel.hitTier >= 2) addSurfaceImpactMark(ix, iy, Weapons.color(effectWeapon));
+        // B3: sparks fly along the hit vector; damage numbers arc off it.
+        int count = feel.reduceEffects ? 1 : 2 + feel.hitTier * 2 + (feel.reactionVariant & 1);
+        float sparkSpeed = 170f + feel.hitTier * 65f + ((feel.reactionVariant & 2) != 0 ? 35f : 0f)
+                + Math.min(120f, (float) Math.hypot(target.vx, target.vy) * 0.12f);
+        fx.sparksDirected(ix, iy, Weapons.color(effectWeapon), count, sparkSpeed, dirX, dirY);
+        fx.floatNumber(target.x, target.y - 58f, Math.max(1, Math.round(dealt)),
+                wasShielded ? 0xFF8FF0FF : (feel.hitTier >= 3 ? 0xFFFF5C7A
+                        : (feel.hitTier >= 2 ? 0xFFFFD166 : 0xFFF2F6FF)), dirX);
+        // A quieter pitched layer complements existing base effects.
+        sfxPitched(wasShielded ? SoundFx.SHIELD : SoundFx.HIT, feel.hitVolume * 0.45f, feel.hitRate);
+        if (feel.pollHaptic()) {
+            vibrate(feel.hapticMs);
         }
         // K.O. attribution for Crown Rush. Fighter.kill() clears this first, so
         // an environmental/self-inflicted death can never masquerade as a rival
@@ -3758,6 +3963,7 @@ public final class Game {
         }
         if (target == fighters[0] && attacker.team != fighters[0].team) {
             matchDamageTaken += dealt;
+            roundDamageTaken += dealt;
         }
         if (battleModifier == MOD_VAMPIRE && !wasShielded && !attacker.dead) {
             float vamp = Math.min(attacker.maxHealth - attacker.health, dealt * 0.25f);
@@ -3776,9 +3982,6 @@ public final class Game {
             if (p1Combo > matchMaxCombo) {
                 matchMaxCombo = p1Combo;
             }
-            if (p1Combo >= 3) {
-                fx.floatText(target.x, target.y - 78f, p1Combo + "x COMBO!", 0xFFFFD166);
-            }
             if (!wasShielded && dealt >= 1f) {
                 int mGain = target.health <= 0f ? 5 : 1;
                 int newRank = profile.addWeaponMastery(attacker.weapon, mGain);
@@ -3790,9 +3993,33 @@ public final class Game {
                 }
             }
         } else if (target == fighters[0] && !wasShielded) {
+            if (p1Combo >= 2) {
+                feel.onComboBreak(p1Combo);
+                sfxPitched(SoundFx.CLICK, 0.30f, 0.72f);
+            }
             p1Combo = 0;
             p1ComboTimer = 0f;
         }
+    }
+
+    /** Place an optional heavy-hit mark only on a nearby real platform edge. */
+    private void addSurfaceImpactMark(float x, float y, int color) {
+        float best = 48f;
+        float mx = x, my = y;
+        boolean found = false;
+        for (int i = 0; i < arena.platforms.size(); i++) {
+            RectF r = arena.platforms.get(i).r;
+            if (x >= r.left && x <= r.right) {
+                float d = Math.abs(y - r.top);
+                if (d < best) { best = d; mx = x; my = r.top; found = true; }
+            }
+            if (y >= r.top && y <= r.bottom) {
+                float dl = Math.abs(x - r.left), dr = Math.abs(x - r.right);
+                if (dl < best) { best = dl; mx = r.left; my = y; found = true; }
+                if (dr < best) { best = dr; mx = r.right; my = y; found = true; }
+            }
+        }
+        if (found) feel.addMark(mx, my, 8f + feel.hitTier * 4f, color);
     }
 
     private void abilityShockwave(Fighter f, float damage, float knock, float radius) {
@@ -3813,13 +4040,10 @@ public final class Game {
                 float dealt = foe.damage(damage, dir * knock, -260f, false);
                 recordCombatHit(f, foe, dealt, shielded);
                 if (dealt > 0f) {
-                    int shown = Math.max(1, Math.round(dealt));
                     if (shielded) {
                         sfx(SoundFx.SHIELD);
                         fx.sparks(foe.x, foe.y - 6f, 0xFF7DE8FF, 12, 240f);
-                        fx.floatText(foe.x, foe.y - 60f, "-" + shown, 0xFF8FF0FF);
                     } else {
-                        fx.floatText(foe.x, foe.y - 60f, "-" + shown, 0xFFFF8FA0);
                         hitStop = 0.05f;
                     }
                 }
@@ -3977,8 +4201,13 @@ public final class Game {
         b.hurtT = Math.max(0f, b.hurtT - 0.06f);
         a.shield = Math.min(a.maxShield, a.shield + 5f);
         b.shield = Math.min(b.maxShield, b.shield + 5f);
-        float mx = (a.tipX() + b.tipX()) * 0.5f;
-        float my = (a.tipY() + b.tipY()) * 0.5f;
+        findClashEffectPoint(a, b);
+        float mx = clashFxX, my = clashFxY;
+        feel.onClash(a.id, b.id, massA, massB, mx, my, dir);
+        feel.onParry(a.id);
+        feel.onParry(b.id);
+        a.captureFeelEcho(feel.impactHold);
+        b.captureFeelEcho(feel.impactHold);
         sfx(SoundFx.SHIELD);
         fx.sparks(mx, my, 0xFFFFF2A6, 18, 340f);
         fx.sparks(mx, my, 0xFF8FF0FF, 8, 220f);
@@ -3986,7 +4215,7 @@ public final class Game {
         fx.floatText(mx, my - 28f, "CLASH!", 0xFFFFE38A);
         hitStop = 0.045f;
         shake = Math.max(shake, 6.5f);
-        host.vibrate(14);
+        vibrate(14);
     }
 
     /** 2 = head critical, 1 = leg sweep (extra balance break), 0 = torso/arms. */
@@ -4087,7 +4316,7 @@ public final class Game {
         if (a.weapon == Weapons.TRIDENT && normalSwing && a.swingBoost > 0f && !shielded && dealt > 0f) {
             b.chillT = Math.max(b.chillT, 1.45f);
         }
-        recordCombatHit(a, b, dealt, shielded);
+        recordMeleeHit(a, b, dealt, shielded, hx, hy, tx, ty, kx, ky);
         if (mode == M_CROWN && !shielded && dealt >= 9f && crownCarrier == b.id) {
             dropCrown(b, kx >= 0f ? 1f : -1f);
         } else if (mode == M_BOMBTAG && !shielded && dealt > 0f
@@ -4106,7 +4335,7 @@ public final class Game {
                 fx.floatText(b.x, b.y - 54f, "PERFECT!", 0xFFFFE38A);
                 shake = Math.max(shake, 5f);
                 hitStop = 0.032f;
-                host.vibrate(14);
+                vibrate(14);
                 // Attacker recoil on perfect parry
                 a.vx += -knockDir * 160f;
                 a.hurtT = Math.max(a.hurtT, 0.08f);
@@ -4130,14 +4359,13 @@ public final class Game {
             fx.ring(ix, iy, 0xFFFFD166, zone == 2 ? 22 : 16, 0.22f);
             shake = Math.max(shake, zone == 2 ? 7.5f : 6f);
             hitStop = zone == 2 ? 0.055f : 0.045f;
-            host.vibrate(12);
             if (zone == 2 && a.abilityT > 0f) {
                 a.abilityT = Math.max(0f, a.abilityT - 0.35f);
             }
-            String hitLabel = (counterStrike ? "COUNTER -" : (zone == 2 ? "HEADSHOT -" : "-"))
-                    + Math.max(1, Math.round(dealt));
-            fx.floatText(ix, iy - 34f, hitLabel,
-                    counterStrike ? 0xFF38BDF8 : (zone == 2 ? 0xFFFFE38A : 0xFFFF8FA0));
+            if (counterStrike || zone == 2) {
+                fx.floatText(ix, iy - 34f, counterStrike ? "COUNTER!" : "HEADSHOT!",
+                        counterStrike ? 0xFF38BDF8 : 0xFFFFE38A);
+            }
             if (a.weapon == Weapons.SCYTHE && !a.dead) {
                 float drain = Math.min(a.maxHealth - a.health, 3.5f);
                 if (drain > 0.1f) {
@@ -4264,6 +4492,72 @@ public final class Game {
         return ux * vy - uy * vx;
     }
 
+    /** Nearest point between visible blade segments, used solely to place FX. */
+    private void findClashEffectPoint(Fighter a, Fighter b) {
+        clashFxBest = Float.MAX_VALUE;
+        clashFxX = (a.tipX() + b.tipX()) * 0.5f;
+        clashFxY = (a.tipY() + b.tipY()) * 0.5f;
+        accumulateClashAgainst(a.handX(), a.handY(), a.tipX(), a.tipY(), b);
+        if (a.weapon == Weapons.DUAL_SABERS || a.weapon == Weapons.TONFA) {
+            accumulateClashAgainst(a.offHandX(), a.offHandY(), a.offTipX(), a.offTipY(), b);
+        } else if (a.hasRearBlade()) {
+            accumulateClashAgainst(a.handX(), a.handY(), a.rearTipX(), a.rearTipY(), b);
+        }
+        if (a.prevWeaponPoseValid && b.prevWeaponPoseValid) {
+            accumulateClashPair((a.prevWeaponHandX + a.handX()) * 0.5f,
+                    (a.prevWeaponHandY + a.handY()) * 0.5f,
+                    (a.prevWeaponTipX + a.tipX()) * 0.5f,
+                    (a.prevWeaponTipY + a.tipY()) * 0.5f,
+                    (b.prevWeaponHandX + b.handX()) * 0.5f,
+                    (b.prevWeaponHandY + b.handY()) * 0.5f,
+                    (b.prevWeaponTipX + b.tipX()) * 0.5f,
+                    (b.prevWeaponTipY + b.tipY()) * 0.5f);
+        }
+    }
+
+    private void accumulateClashAgainst(float ax, float ay, float tx, float ty, Fighter b) {
+        accumulateClashPair(ax, ay, tx, ty, b.handX(), b.handY(), b.tipX(), b.tipY());
+        if (b.weapon == Weapons.DUAL_SABERS || b.weapon == Weapons.TONFA) {
+            accumulateClashPair(ax, ay, tx, ty, b.offHandX(), b.offHandY(), b.offTipX(), b.offTipY());
+        } else if (b.hasRearBlade()) {
+            accumulateClashPair(ax, ay, tx, ty, b.handX(), b.handY(), b.rearTipX(), b.rearTipY());
+        }
+    }
+
+    private void accumulateClashPair(float ax, float ay, float bx, float by,
+                                     float cx, float cy, float dx, float dy) {
+        float ux = bx - ax, uy = by - ay, vx = dx - cx, vy = dy - cy;
+        float denom = ux * vy - uy * vx;
+        if (Math.abs(denom) > 0.0001f) {
+            float wx = cx - ax, wy = cy - ay;
+            float t = (wx * vy - wy * vx) / denom;
+            float u = (wx * uy - wy * ux) / denom;
+            if (t >= 0f && t <= 1f && u >= 0f && u <= 1f) {
+                clashFxBest = 0f;
+                clashFxX = ax + ux * t;
+                clashFxY = ay + uy * t;
+                return;
+            }
+        }
+        accumulateClashEndpoint(ax, ay, cx, cy, dx, dy);
+        accumulateClashEndpoint(bx, by, cx, cy, dx, dy);
+        accumulateClashEndpoint(cx, cy, ax, ay, bx, by);
+        accumulateClashEndpoint(dx, dy, ax, ay, bx, by);
+    }
+
+    private void accumulateClashEndpoint(float px, float py, float ax, float ay, float bx, float by) {
+        float dx = bx - ax, dy = by - ay, d2 = dx * dx + dy * dy;
+        float t = d2 < 0.001f ? 0f : ((px - ax) * dx + (py - ay) * dy) / d2;
+        t = Math.max(0f, Math.min(1f, t));
+        float qx = ax + dx * t, qy = ay + dy * t;
+        float ex = px - qx, ey = py - qy, distance = ex * ex + ey * ey;
+        if (distance < clashFxBest) {
+            clashFxBest = distance;
+            clashFxX = (px + qx) * 0.5f;
+            clashFxY = (py + qy) * 0.5f;
+        }
+    }
+
     private float minBladePairDistance(Fighter a, Fighter b) {
         float best = minSingleToFighterBlade(a.handX(), a.handY(), a.tipX(), a.tipY(), b);
         if (a.weapon == Weapons.DUAL_SABERS || a.weapon == Weapons.TONFA) {
@@ -4354,6 +4648,7 @@ public final class Game {
         float by = (foe.handY() + foe.tipY()) * 0.5f;
 
         if (activeSwing && dist <= p.r + 22f) {
+            feel.onParry(foe.id);
             // Gravitational singularities collapse immediately when struck by a blade.
             if (p.special == 9) {
                 p.x = bx;
@@ -4437,7 +4732,7 @@ public final class Game {
             fx.ring(bx, iy, 0xFF7BFFFF, 20, 0.25f);
             shake = Math.max(shake, 4.5f);
             hitStop = Math.max(hitStop, 0.025f);
-            host.vibrate(10);
+            vibrate(10);
             if (foe.abilityT > 0f) {
                 foe.abilityT = Math.max(0f, foe.abilityT - 0.65f);
             }
@@ -4518,6 +4813,14 @@ public final class Game {
             p.update(dt);
 
             Fighter self = fighters[Math.max(0, Math.min(3, p.owner))];
+            // Look ahead while a projectile is in flight, including skill
+            // shots and turret bolts; neither its velocity nor aim is changed.
+            if (!p.warningDone && p.special != 13 && p.damage > 0f && !fighters[0].dead
+                    && feel.onShot(self.team != fighters[0].team, p.x, p.y, p.vx, p.vy,
+                            fighters[0].x, fighters[0].y - 8f)) {
+                p.warningDone = true;
+                sfxPitched(SoundFx.CLICK, 0.10f, 1.45f);
+            }
             Fighter seekTarget = nearestEnemy(self);
 
             if (p.special == 13) {
@@ -4716,6 +5019,9 @@ public final class Game {
             if (foe == null) {
                 foe = seekTarget;
             }
+            if (hitT < 0f && wallT == Float.MAX_VALUE && !p.dead && p.damage > 0f) {
+                maybeGrazePlayer(p, self);
+            }
             // Resolve the earliest event on the ORIGINAL segment, not list order.
             boolean hitWall = wallT != Float.MAX_VALUE && (hitT < 0f || wallT <= hitT);
             if (hitWall) {
@@ -4860,7 +5166,7 @@ public final class Game {
                                 : (isHook ? Math.max(-360f, Math.min(-150f, (self.y - foe.y) * 1.4f - 140f))
                                 : -120f);
                         float dealt = foe.damage(p.damage * n, knockX, knockY, false, poiseScale);
-                        recordCombatHit(self, foe, dealt, shielded);
+                        recordProjectileHit(self, foe, dealt, shielded, p, false);
                         if (mode == M_CROWN && !shielded && dealt >= 9f && crownCarrier == foe.id) {
                             dropCrown(foe, knockX >= 0f ? 1f : -1f);
                         } else if (mode == M_BOMBTAG && !shielded && dealt > 0f
@@ -4972,18 +5278,16 @@ public final class Game {
                                         boolean arcShielded = ch.shieldOn && ch.shield > 0f;
                                         float arcDealt = ch.damage(7.0f,
                                                 (ch.x >= foe.x ? 1f : -1f) * 180f, -95f, false);
-                                        recordCombatHit(self, ch, arcDealt, arcShielded);
+                                        recordProjectileHit(self, ch, arcDealt, arcShielded, p, true);
                                         fx.sparks(ch.x, ch.y - 6f, 0xFF22D3EE, 10, 190f);
                                     }
                                 }
                             }
-                            String hitLabel = (zone == 2 ? "HEADSHOT -" : "-")
-                                    + Math.max(1, Math.round(dealt));
-                            fx.floatText(p.x, p.y - 26f, hitLabel,
-                                    zone == 2 ? 0xFFFFE38A : 0xFFFF8FA0);
+                            if (zone == 2) {
+                                fx.floatText(p.x, p.y - 26f, "HEADSHOT!", 0xFFFFE38A);
+                            }
                             shake = Math.max(shake, zone == 2 ? 5.5f : 4f);
                             hitStop = zone == 2 ? 0.04f : 0.03f;
-                            host.vibrate(10);
                         }
                     }
                     if (p.special == 8 && p.hitCount < 2) {
@@ -4998,6 +5302,40 @@ public final class Game {
             if (p.dead) {
                 shots.remove(i);
             }
+        }
+    }
+
+    /** A graze is a swept near-miss, not a projectile that actually hits. */
+    private void maybeGrazePlayer(Projectile p, Fighter owner) {
+        Fighter player = fighters[0];
+        if (p.grazeDone || owner.team == player.team || player.dead || p.special == 13) return;
+        float cx = player.x, cy = player.y - 6f;
+        float dx = p.x - p.prevX, dy = p.y - p.prevY;
+        float len2 = dx * dx + dy * dy;
+        if (len2 < 0.01f) return;
+        float approach = ((cx - p.prevX) * dx + (cy - p.prevY) * dy) / len2;
+        // Wait until the projectile has passed the closest approach. Otherwise
+        // the next frame may be a direct hit falsely advertised as a graze.
+        if (approach < 0f || approach > 1f) return;
+        float centerDist = pointSegmentDistance(cx, cy, p.prevX, p.prevY, p.x, p.y);
+        if (centerDist > p.r + 90f || projectileContactT(player, p) >= 0f) return;
+        float clearance;
+        if (player.shieldOn && player.shield > 0f) {
+            clearance = centerDist - p.r - 47f;
+        } else if (player.body == null) {
+            clearance = centerDist - p.r - 24f;
+        } else {
+            clearance = Float.MAX_VALUE;
+            for (int j = 0; j < Ragdoll.N; j++) {
+                float d = pointSegmentDistance(player.body.x[j], player.body.y[j],
+                        p.prevX, p.prevY, p.x, p.y) - p.r - player.body.collisionRadius(j);
+                clearance = Math.min(clearance, d);
+            }
+        }
+        if (clearance >= 0f && clearance <= 20f) {
+            p.grazeDone = true;
+            feel.onGraze(p.prevX + dx * approach, p.prevY + dy * approach);
+            sfxPitched(SoundFx.THROW, 0.12f, 1.38f);
         }
     }
 
@@ -5016,7 +5354,7 @@ public final class Game {
                 float t = 1f - d / radius;
                 boolean shielded = f.shieldOn && f.shield > 0f;
                 float dealt = f.damage(maxSplash * t, (f.x >= p.x ? 1f : -1f) * 160f, -110f, false);
-                recordCombatHit(owner, f, dealt, shielded);
+                recordProjectileHit(owner, f, dealt, shielded, p, true);
                 if (!shielded) {
                     if (p.special == 5) {
                         f.chillT = Math.max(f.chillT, 1.3f);
@@ -5045,7 +5383,7 @@ public final class Game {
                 if (f != directHitFoe && f.iframes <= 0f) {
                     boolean shielded = f.shieldOn && f.shield > 0f;
                     float dealt = f.damage(10f * t, 0f, -80f, false);
-                    recordCombatHit(owner, f, dealt, shielded);
+                    recordProjectileHit(owner, f, dealt, shielded, p, true);
                 }
                 if (d > 4f) {
                     f.vx += (dx / d) * (360f * t + 110f);
@@ -5072,7 +5410,7 @@ public final class Game {
                 boolean shielded = f.shieldOn && f.shield > 0f;
                 if (!directHit && f.iframes <= 0f) {
                     float dealt = f.damage(10.5f * (1f - d / 96f), (f.x >= p.x ? 1f : -1f) * 205f, -135f, false);
-                    recordCombatHit(owner, f, dealt, shielded);
+                    recordProjectileHit(owner, f, dealt, shielded, p, true);
                 }
                 if (!shielded) {
                     if (p.elemKind == 0) {
@@ -5092,7 +5430,7 @@ public final class Game {
         fx.sparks(p.x, p.y, 0xFFFFEA70, 26, 420f);
         fx.dust(p.x, p.y, 0xAA94A3B8, 8, 95f);
         shake = Math.max(shake, 11f);
-        host.vibrate(24);
+        vibrate(24);
         Fighter owner = fighters[Math.max(0, Math.min(3, p.owner))];
         for (int i = 0; i < activeFighterCount; i++) {
             Fighter f = fighters[i];
@@ -5109,16 +5447,12 @@ public final class Game {
                 float dealt = f.damage(p.damage * dmgScale,
                         (dx >= 0f ? 1f : -1f) * (540f * t + 140f),
                         -280f * t - 80f, false);
-                recordCombatHit(owner, f, dealt, shielded);
+                recordProjectileHit(owner, f, dealt, shielded, p, true);
                 if (mode == M_CROWN && !shielded && dealt >= 9f && crownCarrier == f.id) {
                     dropCrown(f, dx >= 0f ? 1f : -1f);
                 } else if (mode == M_BOMBTAG && !shielded && dealt > 0f
                         && bombTagPassCd <= 0f && bombTagCarrier == owner.id && f.id < 2) {
                     passBombTag(f.id);
-                }
-                if (dealt > 0f) {
-                    fx.floatText(f.x, f.y - 54f, "-" + Math.max(1, Math.round(dealt)),
-                            shielded ? 0xFF8FF0FF : 0xFFFF8FA0);
                 }
             }
         }
@@ -5131,7 +5465,7 @@ public final class Game {
         fx.sparks(p.x, p.y, 0xFFFFC46B, 34, 460f);
         fx.sparks(p.x, p.y, 0xFF8A5A2A, 18, 260f);
         shake = Math.max(shake, 14f);
-        host.vibrate(30);
+        vibrate(30);
         Fighter owner = fighters[Math.max(0, Math.min(3, p.owner))];
         for (int i = 0; i < activeFighterCount; i++) {
             Fighter f = fighters[i];
@@ -5146,11 +5480,7 @@ public final class Game {
                 float dmg = d < 36f ? p.damage : (26f * t + 8f);
                 boolean shielded = f.shieldOn && f.shield > 0f;
                 float dealt = f.damage(dmg, (dx >= 0 ? 1 : -1) * (420f * t + 120f), -300f * t - 60f, false);
-                recordCombatHit(owner, f, dealt, shielded);
-                if (dealt > 0f) {
-                    fx.floatText(f.x, f.y - 50f, "-" + Math.max(1, Math.round(dealt)),
-                            shielded ? 0xFF8FF0FF : 0xFFFF8FA0);
-                }
+                recordProjectileHit(owner, f, dealt, shielded, p, true);
             }
         }
         // Sympathetic detonation of nearby volatile barrels!
@@ -5391,6 +5721,7 @@ public final class Game {
 
     private void rewardPerfectDodge(Fighter f) {
         f.evadeRewarded = true;
+        feel.onDodge(f.id, f.x, f.y);
         f.abilityT = Math.max(0f, f.abilityT - 1.15f);
         f.counterSurgeT = 0.65f;
         f.cooldown = Math.min(f.cooldown, 0.05f);
@@ -5401,7 +5732,7 @@ public final class Game {
         if (!f.cpu && f.id == 0) {
             profile.perfectDodges++;
             profile.evaluateAchievements();
-            host.vibrate(18);
+            vibrate(18);
         }
     }
 
@@ -5466,7 +5797,7 @@ public final class Game {
                         fx.floatText(fighters[rival].x, fighters[rival].y - 64f,
                                 "CHAMPION! GOLDEN K.O.!", 0xFFFFD166);
                         sfx(SoundFx.KO);
-                        host.vibrate(60);
+                        vibrate(60);
                         endMatch(rival == 0);
                         return;
                     }
@@ -5530,7 +5861,7 @@ public final class Game {
         fx.sparks(f.x, f.y - 26f, 0xFFFFEA70, 14, 230f);
         fx.floatText(f.x, f.y - 58f, "TAGGED!", 0xFFFF6B35);
         sfx(SoundFx.PICKUP);
-        host.vibrate(18);
+        vibrate(18);
     }
 
     private void updateBombTag(float dt) {
@@ -5568,7 +5899,7 @@ public final class Game {
             fx.floatText(bx, by - 46f, "KABOOM!", 0xFFFF5252);
             shake = 16f;
             sfx(SoundFx.KO);
-            host.vibrate(65);
+            vibrate(65);
             carrier.kill(cIdx == 0 ? -420f : 420f);
             onRoundEnd(cIdx == 0);
         }
@@ -5750,7 +6081,7 @@ public final class Game {
                     announce("Crown round!");
                 }
                 sfx(SoundFx.KO);
-                host.vibrate(60);
+                vibrate(60);
                 return;
             }
         }
@@ -5826,7 +6157,7 @@ public final class Game {
         fx.sparks(bx, by, 0xFFFFC46B, 32, 460f);
         fx.sparks(bx, by, 0xFFFF4D6D, 16, 280f);
         shake = Math.max(shake, 13f);
-        host.vibrate(28);
+        vibrate(28);
         for (int i = 0; i < activeFighterCount; i++) {
             Fighter f = fighters[i];
             if (f.dead || f.iframes > 0f) continue;
@@ -6170,7 +6501,7 @@ public final class Game {
                     announce(roundDraw ? "Double K O!" : "K O!");
                 }
                 sfx(SoundFx.KO);
-                host.vibrate(60);
+                vibrate(60);
             }
         } else {
             int aliveCount = 0;
@@ -6204,7 +6535,7 @@ public final class Game {
                     announce(roundDraw ? "Double K O!" : "K O!");
                 }
                 sfx(SoundFx.KO);
-                host.vibrate(60);
+                vibrate(60);
             }
         }
     }
@@ -6232,7 +6563,7 @@ public final class Game {
             announce(roundDraw ? "Double K O!" : "K O!");
         }
         sfx(SoundFx.KO);
-        host.vibrate(60);
+        vibrate(60);
     }
 
     /** Round clock expired: the healthier fighter takes the round. */
@@ -6272,7 +6603,7 @@ public final class Game {
                 announce(roundDraw ? "Time up, draw" : "Time up");
             }
             sfx(SoundFx.KO);
-            host.vibrate(40);
+            vibrate(40);
             return;
         }
         if (mode == M_GUNGAME) {
@@ -6352,7 +6683,7 @@ public final class Game {
             announce(roundDraw ? "Time up, draw" : "Time up");
         }
         sfx(SoundFx.KO);
-        host.vibrate(40);
+        vibrate(40);
     }
 
     /** Football match clock expired: the score decides, a tie is a draw. */
@@ -6380,7 +6711,7 @@ public final class Game {
         profile.maxComboEver = Math.max(profile.maxComboEver, matchMaxCombo);
         // One synchronous commit instead of addXp + addCoins + a redundant save.
         leveledUpBanner = profile.grantMatchRewards(resultXp, resultCoins);
-        host.vibrate(20);
+        vibrate(20);
         if (profile.voice) {
             announce("Draw");
         }
@@ -6424,6 +6755,7 @@ public final class Game {
             return;
         }
         roundNumber++;
+        roundDamageTaken = 0f;
         roundDraw = false;
         roundTimedOut = false;
         roundClock = ROUND_SECONDS;
@@ -6485,6 +6817,7 @@ public final class Game {
         }
         fighters[0].score = wave - 1;
         profile.addCoins(20);
+        feel.onReward(fighters[1].x, fighters[1].y);
         fx.floatText(fighters[1].x, fighters[1].y - 60, "+20", 0xFFFFD166);
         phase = PH_SURVIVAL_BREAK;
         phaseT = 1.8f;
@@ -6500,10 +6833,11 @@ public final class Game {
         releaseControls();
         bossesDefeated++;
         profile.addCoins(25);
+        feel.onReward(fighters[1].x, fighters[1].y);
         fx.floatText(fighters[1].x, fighters[1].y - 60f, "+25", 0xFFFFD166);
         shake = 10f;
         sfx(SoundFx.KO);
-        host.vibrate(65);
+        vibrate(65);
         if (bossesDefeated >= BOSS_NAMES.length) {
             profile.bossClears++;
             newRecordBanner = true;
@@ -6611,9 +6945,24 @@ public final class Game {
         resultXp = won
                 ? (mode == M_BOSS ? 85 : 48 + Math.min(28, matchMaxCombo * 4))
                 : (mode == M_SURVIVAL ? 16 + Math.max(0, wave - 1) * 12 : 20);
+        // Rivalry records are match results, not a win for every K.O.
+        if (mode == M_QUICK && fighters[1].cpu) {
+            int rivalWeapon = fighters[1].weapon;
+            int winsBefore = profile.rivalWins(rivalWeapon, profile.difficulty);
+            int lossesBefore = profile.rivalLosses(rivalWeapon, profile.difficulty);
+            profile.recordRivalResult(rivalWeapon, profile.difficulty, won);
+            feel.rivalKey = profile.difficulty * Weapons.COUNT + rivalWeapon;
+            feel.rivalWins = profile.rivalWins(rivalWeapon, profile.difficulty);
+            feel.rivalLosses = profile.rivalLosses(rivalWeapon, profile.difficulty);
+            if (won && lossesBefore >= 2 && lossesBefore > winsBefore) {
+                feel.callout.clear().append("RIVAL DEFEATED \u00b7 ").append(Weapons.name(rivalWeapon));
+                feel.calloutT = 1f;
+            }
+        }
         // Coalesce XP, coins, achievements and records into one disk commit.
         leveledUpBanner = profile.grantMatchRewards(resultXp, resultCoins);
-        host.vibrate(won ? 40 : 20);
+        feel.onReward(fighters[1].x, fighters[1].y);
+        vibrate(won ? 40 : 20);
         if (profile.voice) {
             announce(won ? "Victory" : "Defeat");
         }
@@ -6655,7 +7004,7 @@ public final class Game {
                 fx.floatText(f.x, f.y - 70f, "DOWN!", 0xFFFFC46B);
                 shake = Math.max(shake, 7f);
                 sfx(SoundFx.HIT);
-                host.vibrate(25);
+                vibrate(25);
             }
             if (f.justDied) {
                 f.justDied = false;
@@ -6663,6 +7012,36 @@ public final class Game {
                 // keep the pose it died in, don't teleport it
                 f.body.reborn();
                 fx.dust(f.x, f.y + Fighter.FEET, 0x66FFFFFF, 6, 26f);
+                int killerId = f.lastHitT > 0f ? f.lastHitBy : -1;
+                Fighter killer = killerId >= 0 && killerId < activeFighterCount && killerId != f.id
+                        ? fighters[killerId] : null;
+                if (killer == null) killerId = -1;
+                float dirX = killer != null ? f.feelRig.reactionX : f.vx;
+                float dirY = killer != null ? f.feelRig.reactionY : f.vy;
+                float len = (float) Math.hypot(dirX, dirY);
+                if (len < 0.01f) { dirX = f.facing; dirY = -0.35f; len = 1.06f; }
+                dirX /= len;
+                dirY /= len;
+                int koWeapon = killer != null ? f.feelRig.reactionWeapon : f.weapon;
+                float healthPct = fighters[0].health / Math.max(1f, fighters[0].maxHealth);
+                boolean perfect = killerId == 0 && mode == M_QUICK && roundDamageTaken <= 0.01f
+                        && healthPct >= 0.999f;
+                int finishCombo = killerId == 0 ? p1Combo : 0;
+                feel.onKO(f.id, killerId, f.x, f.y, dirX, dirY, koWeapon,
+                        finishCombo, perfect, f.feelRig.reactionShieldBreak, healthPct);
+                // The corpse is visual-only once dead. Preserve every live
+                // fighter position/velocity and add a modest directional kick.
+                if (killer != null) {
+                    float extra = 65f + 45f * CombatFeel.massOf(koWeapon);
+                    f.body.kick(dirX * extra, dirY * extra - 35f);
+                }
+                host.markDiagnostics(feel.rareFinish ? "feel_ko_rare" : "feel_ko_normal");
+                if (feel.rareFinish) {
+                    fx.sparks(f.x, f.y - 10f, 0xFFFFD166, feel.reduceEffects ? 5 : 22, 420f);
+                    announce(perfect ? "Perfect finish" : "Combo finish");
+                } else {
+                    fx.sparks(f.x, f.y - 10f, 0xFFF2F6FF, feel.reduceEffects ? 3 : 12, 300f);
+                }
             }
         }
     }
@@ -6886,7 +7265,7 @@ public final class Game {
 
     private void applyAutoTier() {
         autoScale = AUTO_SCALES[autoTier];
-        fx.setBudget(autoScale < 0.9f ? 192 : 384);
+        syncParticleBudget();
         host.markDiagnostics("quality_auto_" + Math.round(autoScale * 100f));
     }
 
@@ -7019,6 +7398,23 @@ public final class Game {
             shx = (rnd.nextFloat() - 0.5f) * shake;
             shy = (rnd.nextFloat() - 0.5f) * shake;
         }
+        // v0.4.0 B2: directional camera kick. This is draw-only - camX/camY,
+        // zoom and every hitbox stay on the simulation values.
+        if (feel.reduceEffects) {
+            shx *= 0.25f;
+            shy *= 0.25f;
+        }
+        float feelTilt = feel.tilt;
+        float renderZoom = zoom + (feel.reduceEffects ? 0f : feel.zoomPunch);
+        feelRenderZoom = renderZoom;
+        shx += feel.shakeX;
+        shy += feel.shakeY;
+        if (Math.abs(feelTilt) > 0.02f) {
+            c.save();
+            c.translate(viewW * 0.5f, viewH * 0.5f);
+            c.rotate(feelTilt);
+            c.translate(-viewW * 0.5f, -viewH * 0.5f);
+        }
 
         // sky
         g.gradient(0, 0, viewW, viewH, arena.skyTop, arena.skyBottom);
@@ -7030,8 +7426,8 @@ public final class Game {
         c.restore();
 
         c.save();
-        c.scale(zoom, zoom);
-        c.translate(-camX + shx / zoom, -camY + shy / zoom);
+        c.scale(renderZoom, renderZoom);
+        c.translate(-camX + shx / renderZoom, -camY + shy / renderZoom);
         drawArena(g);
         if (isFootball()) football.draw(g);
         drawStageInteractives(g);
@@ -7070,7 +7466,11 @@ public final class Game {
             drawBombTagOverlay(g);
         }
         fx.draw(g);
+        feelFx.drawWorld(g, feel, fighters, activeFighterCount, time);
         c.restore();
+        if (Math.abs(feelTilt) > 0.02f) {
+            c.restore();
+        }
 
         if (screen == S_PLAY && !paused) {
             drawControls(g);
@@ -8090,16 +8490,11 @@ public final class Game {
             g.size(10.5f);
             g.textCenter(MODIFIER_LABELS[battleModifier], viewW * 0.5f, my + 15f, mc);
         }
-        if (!isFootball() && p1Combo >= 2 && p1ComboTimer > 0f) {
-            float badgeX = 20f;
-            float badgeY = 86f;
-            g.rrect(badgeX, badgeY, 108f, 24f, 12f, 0xCC1A1208);
-            g.rrectStroke(badgeX, badgeY, 108f, 24f, 12f, 1.5f, 0xFFFFD166);
-            g.size(12.5f);
-            uiText.clear().append(p1Combo).append("x COMBO");
-            g.textCenter(uiText, badgeX + 54f, badgeY + 16.5f, 0xFFFFD166);
-        }
         g.align(Paint.Align.LEFT);
+        if (screen == S_PLAY || screen == S_RESULT) {
+            feelFx.drawHud(g, feel, viewW, viewH, camX, camY, feelRenderZoom,
+                    p1Combo, time, profile.coins, profile.xp);
+        }
         c.restore();
     }
 
@@ -10607,9 +11002,13 @@ public final class Game {
         btn(g, diffX, diffY, diffW, 40, DIFF_NAMES[diffIdx], A_DIFF, DIFF_COLORS[diffIdx]);
 
         float y3 = y2 + (stacked ? 84 : 48);
-        g.size(12);
-        g.text(confirmReset ? "Tap again to wipe everything" : "Wipes coins, unlocks and records",
-                x + 16, y3 + (stacked ? 14 : 27), confirmReset ? 0xFFFF6B8A : 0x88FFFFFF);
+        // Compact windows use the left side of this row for GRAPHICS;
+        // the reset button itself remains explicitly labelled and confirmed.
+        if (wideCfg || stacked) {
+            g.size(12);
+            g.text(confirmReset ? "Tap again to wipe everything" : "Wipes coins, unlocks and records",
+                    x + 16, y3 + (stacked ? 14 : 27), confirmReset ? 0xFFFF6B8A : 0x88FFFFFF);
+        }
         float resetY = stacked ? y3 + 24 : y3 + 4;
         float resetX = stacked ? x + 16 : x + 250;
         float resetW = stacked ? Math.min(190f, wRow - 32f) : 190f;
@@ -10692,16 +11091,24 @@ public final class Game {
             }
         }
 
-        g.size(10f);
-        g.text(CONFIG_B_SCOPE_NOTE, x, viewH - 47, 0x88CBD5E1);
-        g.size(11);
-        uiText.clear().append("Wins ").append(profile.wins)
-                .append("  \u00b7  Losses ").append(profile.losses)
-                .append("  \u00b7  Best streak ").append(profile.bestStreak)
-                .append("  \u00b7  Best wave ").append(profile.bestWave)
-                .append("  \u00b7  Boss clears ").append(profile.bossClears);
-        g.text(uiText, x, viewH - 30, 0x88FFFFFF);
-        g.text("Stick Duelist v0.3.33 \u00b7 built in Arena Agent Mode", x, viewH - 13, 0x66FFFFFF);
+        if (wideCfg) {
+            g.size(10f);
+            g.text(CONFIG_B_SCOPE_NOTE, x, viewH - 47, 0x88CBD5E1);
+            g.size(11);
+            uiText.clear().append("Wins ").append(profile.wins)
+                    .append("  \u00b7  Losses ").append(profile.losses)
+                    .append("  \u00b7  Best streak ").append(profile.bestStreak)
+                    .append("  \u00b7  Best wave ").append(profile.bestWave)
+                    .append("  \u00b7  Boss clears ").append(profile.bossClears);
+            g.text(uiText, x, viewH - 30, 0x88FFFFFF);
+            g.text("Stick Duelist v0.4.0 \u00b7 built in Arena Agent Mode", x, viewH - 13, 0x66FFFFFF);
+        } else {
+            // Footer buttons take most of this row in a square window. Keep
+            // the important control-scope note below them instead of drawing
+            // stats underneath tappable buttons.
+            g.size(9f);
+            g.text(CONFIG_B_SCOPE_NOTE, x, viewH - 8f, 0x99CBD5E1);
+        }
 
         // Bottom-right entry point for the on-device soak recorder. Placed to
         // the right of the footer text so LayoutAudit still sees clean hitboxes.
@@ -10709,6 +11116,21 @@ public final class Game {
         float diagX = Math.max(8f, viewW - diagW - 24f);
         btn(g, diagX, viewH - 52f, diagW, 28f,
                 "DIAGNOSTICS", A_DIAG_OPEN, 0xFF334155);
+
+        // v0.4.0 COMBAT FEEL entry point. Only added when the slot is truly
+        // free so LayoutAudit never sees overlapping hitboxes at any aspect.
+        float feelW = Math.min(150f, Math.max(112f, viewW - 280f));
+        float feelX = diagX - feelW - 8f;
+        float feelBtnY = viewH - 52f;
+        boolean feelSlot = feelX > 8f && slotFree(feelX, feelBtnY, feelW, 28f);
+        if (!feelSlot) {
+            feelX = diagX;
+            feelBtnY = viewH - 86f;
+            feelSlot = slotFree(feelX, feelBtnY, feelW, 28f);
+        }
+        if (feelSlot) {
+            btn(g, feelX, feelBtnY, feelW, 28f, "COMBAT FEEL", A_FEEL_OPEN, 0xFF7C3AED);
+        }
 
         // Graphics quality (0.3.33). Rather than hard-code one position, try a
         // few free slots so the control survives every landscape/square window
@@ -10718,8 +11140,13 @@ public final class Game {
         boolean qFound = false;
         for (int s = 0; s < 4 && !qFound; s++) {
             if (s == 0) {
-                if (!wideCfg) continue;
-                qx = rx + rw - 162f; qy = devY + 70f; qw = 150f; qh = 34f;
+                if (wideCfg) {
+                    qx = rx + rw - 162f; qy = devY + 70f; qw = 150f; qh = 34f;
+                } else if (!stacked) {
+                    qx = x; qy = resetY; qw = 150f; qh = 40f;
+                } else {
+                    continue;
+                }
             } else if (s == 1) {
                 qx = diffX + diffW + 8f; qy = diffY; qw = 140f; qh = 40f;
             } else if (s == 2) {
@@ -10746,7 +11173,49 @@ public final class Game {
         if (diagOpen) {
             drawDiagModal(g);
         }
+        if (feelOpen) {
+            drawFeelModal(g);
+        }
         c.restore();
+    }
+
+    /**
+     * E3: readability / accessibility controls for the combat-feel layer.
+     * Owns input exclusively while open, exactly like the diagnostics modal.
+     * Every toggle is cosmetic: no damage, HP, cooldown, speed or AI value.
+     */
+    private void drawFeelModal(Painter g) {
+        uiBtnCount = 0; // modal owns input exclusively while open
+        g.rect(0f, 0f, viewW, viewH, 0xCC060913);
+        float mw = Math.min(440f, viewW - 36f);
+        float mh = 296f;
+        float mx = (viewW - mw) * 0.5f;
+        float my = (viewH - mh) * 0.5f;
+        g.rrect(mx, my, mw, mh, 16f, 0xF5111827);
+        g.rrectStroke(mx, my, mw, mh, 16f, 2.0f, 0x66A78BFA);
+
+        g.size(16f);
+        g.textCenter("COMBAT FEEL", mx + mw * 0.5f, my + 30f, 0xFFC4B5FD);
+        g.size(10.5f);
+        g.textCenter("Visual realism only - does not change damage, speed or difficulty.",
+                mx + mw * 0.5f, my + 50f, 0xAACBD5E1);
+
+        float rowX = mx + 20f;
+        float rowW = mw - 40f;
+        float rowY = my + 68f;
+        float rowH = 42f;
+        toggleRow(g, rowX, rowY, rowW, rowH, "REALISM  \u00b7  weight & inertia",
+                profile.feelRealism, A_FEEL_REALISM);
+        toggleRow(g, rowX, rowY + rowH + 6f, rowW, rowH, "READ ENEMY ATTACKS  \u00b7  tells",
+                profile.feelReadAttacks, A_FEEL_READ);
+        toggleRow(g, rowX, rowY + (rowH + 6f) * 2f, rowW, rowH,
+                "REDUCE EFFECTS  \u00b7  less shake & flash",
+                profile.feelReduceEffects, A_FEEL_REDUCE);
+        btn(g, mx + (mw - 160f) * 0.5f, my + mh - 54f, 160f, 38f,
+                "CLOSE", A_FEEL_CLOSE, 0xFF334155);
+        g.size(9.5f);
+        g.textCenter("Weapon timing and hit windows are always unchanged.",
+                mx + mw * 0.5f, my + mh - 12f, 0x88CBD5E1);
     }
 
     /** Zero-allocation-friendly modal controlling the on-device soak recorder. */
@@ -10764,7 +11233,7 @@ public final class Game {
         g.size(16f);
         g.textCenter("DEVICE DIAGNOSTICS", mx + mw * 0.5f, my + 30f, 0xFF4ADE80);
         g.size(10.5f);
-        g.textCenter("Play a 30 min soak, then SAVE REPORT and send the .jsonl to main.",
+        g.textCenter("Record any session, then SAVE REPORT and send the .jsonl to main.",
                 mx + mw * 0.5f, my + 50f, 0xAACBD5E1);
 
         boolean rec = host.diagnosticsRecording();
@@ -11235,9 +11704,22 @@ public final class Game {
         }
     }
 
+    private void vibrate(int ms) {
+        int adjusted = feel.reduceEffects ? ms / 3 : ms;
+        if (adjusted > 0) host.vibrate(adjusted);
+    }
+
     private void sfx(int id) {
         if (profile.sound) {
             host.sfx(id);
+        }
+    }
+
+    /** Graded, material-derived impact sound. Rate-limited in stepFeel. */
+    private void sfxPitched(int id, float volume, float rate) {
+        if (profile.sound && feelSfxT <= 0f) {
+            feelSfxT = 0.055f;
+            host.sfx(id, volume, rate);
         }
     }
 

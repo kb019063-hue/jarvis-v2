@@ -38,6 +38,11 @@ public final class GameView extends SurfaceView implements SurfaceHolder.Callbac
             }
 
             @Override
+            public void announce(String text, float pitch) {
+                MainActivity.speak(text, pitch);
+            }
+
+            @Override
             public void setBright(boolean on) {
                 MainActivity.keepBright(GameView.this, on);
             }
@@ -50,6 +55,11 @@ public final class GameView extends SurfaceView implements SurfaceHolder.Callbac
             @Override
             public void sfx(int id) {
                 MainActivity.playSfx(id);
+            }
+
+            @Override
+            public void sfx(int id, float volume, float rate) {
+                MainActivity.playSfx(id, volume, rate);
             }
 
             @Override

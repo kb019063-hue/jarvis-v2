@@ -11,12 +11,15 @@ public final class Particles {
     public static final int BLOOD = 2;
     public static final int RING = 3;
     public static final int TEXT = 4;
+    /** v0.4.0: numeric damage label rendered through a reusable TextBuf. */
+    public static final int NUMBER = 5;
 
     private static final class P {
         int kind;
         float x, y, vx, vy, life, max, size, rot, spin, gravity;
         int color;
         String label;
+        int number;
     }
 
     private static final int MAX_PARTICLES = 384;
@@ -25,6 +28,8 @@ public final class Particles {
     private final ArrayList<P> list = new ArrayList<P>(MAX_PARTICLES);
     private final ArrayList<P> pool = new ArrayList<P>(MAX_PARTICLES);
     private final Random rnd = new Random();
+    /** Shared scratch for damage numbers; never escapes the draw call. */
+    private final TextBuf numberLabel = new TextBuf(12);
     /** Round-robin eviction cursor; update() already swap-removes expired entries. */
     private int evictCursor;
     /**
@@ -93,6 +98,7 @@ public final class Particles {
         p.max = life;
         p.gravity = 900f;
         p.label = null;
+        p.number = 0;
         return p;
     }
 
@@ -140,6 +146,35 @@ public final class Particles {
         p.label = label;
         p.vy = -70;
         p.gravity = -10;
+        list.add(p);
+    }
+
+    /**
+     * B3: sparks biased along the real impact vector, so a jab and a launcher
+     * never throw the same spray. Uses the existing particle pool.
+     */
+    public void sparksDirected(float x, float y, int color, int count, float speed,
+                               float dirX, float dirY) {
+        float base = (float) Math.atan2(dirY, dirX);
+        for (int i = 0; i < count; i++) {
+            P p = make(SPARK, x, y, color, 2f + rnd.nextFloat() * 4f,
+                    0.28f + rnd.nextFloat() * 0.32f);
+            float a = base + (rnd.nextFloat() - 0.5f) * 1.9f;
+            float s = speed * (0.35f + rnd.nextFloat());
+            p.vx = (float) Math.cos(a) * s;
+            p.vy = (float) Math.sin(a) * s;
+            p.gravity = 780f;
+            list.add(p);
+        }
+    }
+
+    /** B3: an arcing damage number. The label is built at draw time. */
+    public void floatNumber(float x, float y, int value, int color, float dirX) {
+        P p = make(NUMBER, x, y, color, 16f + Math.min(9f, value * 0.18f), 0.72f);
+        p.number = value;
+        p.vx = dirX * (55f + rnd.nextFloat() * 45f);
+        p.vy = -145f - rnd.nextFloat() * 45f;
+        p.gravity = 340f;
         list.add(p);
     }
 
@@ -192,6 +227,10 @@ public final class Particles {
             } else if (p.kind == TEXT) {
                 g.size(p.size);
                 g.textCenter(p.label, p.x, p.y, Painter.withAlpha(p.color, a));
+            } else if (p.kind == NUMBER) {
+                numberLabel.clear().append('-').append(p.number);
+                g.size(p.size);
+                g.textCenter(numberLabel, p.x, p.y, Painter.withAlpha(p.color, a));
             } else if (p.kind == BLOOD) {
                 g.circle(p.x, p.y, p.size * 0.7f, Painter.withAlpha(p.color, a));
             } else {

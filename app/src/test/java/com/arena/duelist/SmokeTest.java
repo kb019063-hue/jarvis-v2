@@ -4970,6 +4970,77 @@ public class SmokeTest {
         assertTrue("the queue is cleared after firing", p.queuedSkillT <= 0f);
     }
 
+    @Test
+    public void combatFeelSettingsPersistAndModalOwnsInput() {
+        boot();
+        game.profile.feelRealism = true;
+        game.profile.feelReadAttacks = true;
+        game.profile.feelReduceEffects = false;
+        game.profile.save();
+        assertTrue(tapAction("A_SETTINGS"));
+        assertTrue("combat-feel entry is available", tapAction("A_FEEL_OPEN"));
+        assertTrue(tapAction("A_FEEL_REALISM"));
+        assertTrue(tapAction("A_FEEL_READ"));
+        assertTrue(tapAction("A_FEEL_REDUCE"));
+        assertFalse(game.feel.realism);
+        assertFalse(game.feel.readAttacks);
+        assertTrue(game.feel.reduceEffects);
+        Profile reloaded = new Profile(RuntimeEnvironment.getApplication());
+        assertFalse(reloaded.feelRealism);
+        assertFalse(reloaded.feelReadAttacks);
+        assertTrue(reloaded.feelReduceEffects);
+        assertTrue("modal can be closed", tapAction("A_FEEL_CLOSE"));
+        game.draw(canvas);
+    }
+
+    @Test
+    public void feelEffectsRenderWithoutChangingHitGeometry() {
+        boot();
+        game.debugStartMatch(0, 0);
+        game.debugStartFight();
+        Fighter p = game.debugFighter(0);
+        p.reset(600f, Maps.ALL[0].platforms.get(0).r.top - Fighter.FEET);
+        p.giveWeapon(Weapons.SWORD);
+        p.spawnT = 0f;
+        p.startAttack();
+        int active = 0;
+        for (int i = 0; i < 35; i++) {
+            p.update(1f / 60f, Maps.ALL[0], true, false);
+            if (p.meleeActive()) {
+                active++;
+                assertEquals(p.currentWeaponAngle(), p.visualAngle(), 0f);
+                assertEquals(p.tipX(), p.visualTipX(), 0.001f);
+                assertEquals(p.tipY(), p.visualTipY(), 0.001f);
+            }
+        }
+        assertTrue("swing crossed a real active hit window", active > 0);
+        game.feel.onHit(0, 1, 20f, 1f, -0.2f, Weapons.SWORD, false, false, p.x, p.y);
+        game.feel.onKO(1, 0, p.x + 40f, p.y, 1f, 0f, Weapons.SWORD, 5, false, 0.5f);
+        game.draw(canvas); // Native Android canvas exercises the actual feel renderer.
+        assertTrue("special finish is contextual", game.feel.rareFinish);
+    }
+
+    @Test
+    public void rivalryRecordsPersistPerWeaponAndDifficulty() {
+        Context ctx = RuntimeEnvironment.getApplication();
+        Profile profile = new Profile(ctx);
+        profile.resetRivalry();
+        profile.save();
+        profile.recordRivalResult(Weapons.BOW, 1, false);
+        profile.recordRivalResult(Weapons.BOW, 1, false);
+        profile.recordRivalResult(Weapons.SWORD, 1, true);
+        profile.recordRivalResult(Weapons.BOW, 2, true);
+        profile.save();
+        Profile reloaded = new Profile(ctx);
+        assertEquals(2, reloaded.rivalLosses(Weapons.BOW, 1));
+        assertEquals(0, reloaded.rivalWins(Weapons.BOW, 1));
+        assertEquals(1, reloaded.rivalWins(Weapons.SWORD, 1));
+        assertEquals(1, reloaded.rivalWins(Weapons.BOW, 2));
+        reloaded.resetRivalry();
+        reloaded.save();
+        assertEquals(0, new Profile(ctx).rivalLosses(Weapons.BOW, 1));
+    }
+
     private static String readAll(File f) throws IOException {
         InputStream in = new FileInputStream(f);
         try {

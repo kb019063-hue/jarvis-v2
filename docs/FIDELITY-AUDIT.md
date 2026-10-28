@@ -1,10 +1,10 @@
 # Current fidelity and reliability audit
 
-**Reviewed:** 2026-10-26
+**Reviewed:** 2026-10-28
 
-**Source version:** `0.3.33` (`versionCode 37`)
+**Source version:** `0.4.0` (`versionCode 38`)
 
-**Validation:** headless build and battery recorded below; no physical-device test was possible.
+**Validation:** headless build and battery recorded below. A prior v0.3.32 device report exists, but the v0.3.33 performance changes and v0.4.0 combat feel have not yet been confirmed on that phone.
 
 ## Verdict
 
@@ -54,20 +54,21 @@ The following confirmed issues and recommendations were addressed in the current
 
 ## Verification performed
 
-On 2026-10-26:
+On 2026-10-28:
 
-- `tools/headless/build.sh` — passed with `STUBS=36 ANDROID_API_CHECK=29 GAME=52 HARNESS=96 TESTCHECK=7`. This compiles the Android stubs, checks game sources against API 29 `android.jar`, builds the game and probes, and typechecks Robolectric source tests.
+- `tools/headless/build.sh` — passed with `STUBS=36 ANDROID_API_CHECK=29 GAME=55 HARNESS=103 TESTCHECK=7`. This compiles the Android stubs, checks game sources against API 29 `android.jar`, builds the game and probes, and typechecks Robolectric source tests.
 - `tools/headless/probe BugRegressions` — **90 checks, 0 failures**.
 - `tools/headless/probe JumpFeel` — **14 checks, 0 failures**; measured a human tap-hop at `62 px / 0.52 s` and held jump at `171 px / 0.88 s`.
-- `tools/headless/battery` — all **39 probes green**. Key results: JUnitSuite 150/0; BugRegressions 90/0; ModeAudit 59/0; LayoutAudit 120/0; InputAudit 26/0; GameplayRegressions 11/0; ControlConfigAudit 73/0; BurstRegressions 8/0; FrameHealthAudit 8/0; DiagnosticsAudit 18/0; QualityAudit 39/0; SkillReliabilityAudit 27/0; MultiTouchAudit 5/0; AllocAudit 3/0 (title 20.6 B/frame, duel/4P 16 B/frame); Fuzz 57,600 frames/0 failures; Sweep 1,080 matches/0 stalls; Draw 2/0; Soak 6/0; Balance 4.7–8.8 s = 1.9×.
-- The test suite contains **150 authored Robolectric test methods across three source suites**; the headless build typechecks these sources and the harness executes their assertions against stubs, but the Robolectric runtime itself was not run.
+- `tools/headless/battery` — all **41 probes green**. Key results: JUnitSuite 153/0; RealismAudit 25/0; CombatFeelAudit 48/0; BugRegressions 90/0; LayoutAudit 120/0; QualityAudit 39/0; SkillReliabilityAudit 27/0; AllocAudit 4/0 (~16 B/frame including active feel FX); Fuzz 57,600 frames/0 failures; Sweep 1,080 matches/0 stalls; Draw 2/0; Balance 4.7–8.8 s = 1.9×.
+- `tools/headless/parity-baseline` — three non-vacuous seeded touch/CPU combat traces match the shipped v0.3.33 source bit-for-bit for authoritative gameplay fields.
+- The test suite contains **153 authored Robolectric test methods across three source suites**; the headless build typechecks these sources and the harness executes their assertions against stubs, but the Robolectric runtime itself was not run locally.
 
 The Android Gradle build, Robolectric runtime, APK installation, OEM audio/TTS, real multi-touch and sustained device frame pacing were not exercised here. Headless success is useful regression evidence, not proof of device compatibility or a bug-free release.
 
 ## Remaining limitations
 
 - No side-by-side validation against a named current reference-game version.
-- No physical-device usability/performance validation yet, especially for multi-touch, thermal throttling, audio latency and lifecycle interruptions. Runtime frame telemetry, the in-app JSONL recorder, `ACTION_CREATE_DOCUMENT` export and the soak protocol/acceptance gates are in [`DEVICE-VALIDATION.md`](DEVICE-VALIDATION.md); the two-OEM 30-minute run is still a manual release gate. Reports are meant to be committed to `docs/device-reports/` on `main` for analysis.
+- The first v0.3.32 HUAWEI ANE-LX1 report has been analysed, but the v0.3.33/v0.4.0 follow-up has not yet confirmed frame pacing or combat feel, especially for multi-touch, thermal throttling, audio latency and lifecycle interruptions. Runtime frame telemetry, the in-app JSONL recorder, `ACTION_CREATE_DOCUMENT` export and the soak protocol/acceptance gates are in [`DEVICE-VALIDATION.md`](DEVICE-VALIDATION.md); short reports are accepted; longer two-OEM thermal testing remains optional follow-up. Reports are meant to be committed to `docs/device-reports/` on `main` for analysis.
 - No online multiplayer or cross-device play.
 - The curated roster is smaller than community-reported reference totals; those totals vary by game version and source.
 - Weapon balance and CPU difficulty still need player testing in addition to deterministic probes.
