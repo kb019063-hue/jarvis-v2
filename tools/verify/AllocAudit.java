@@ -86,9 +86,30 @@ public final class AllocAudit {
         call(g, "debugStartFight", new Class<?>[] {});
         double party = measure("4P party HUD", g, c, 5000);
 
+        // Force all new overlay paths live simultaneously (including numeric
+        // particles and mutable labels); static HUD-only measurements could
+        // otherwise miss an allocation that happens only during combat.
+        call(g, "debugStartMatch", new Class<?>[] { int.class, int.class }, 0, 0);
+        call(g, "debugStartFight", new Class<?>[] {});
+        for (int i = 0; i < 5; i++) g.tick(1f / 60f);
+        g.feel.heat = 85f;
+        g.feel.setHealthPct(0.1f);
+        g.feel.onHit(0, 1, 26f, 1f, -0.2f, Weapons.SWORD, false, false, 600f, 300f);
+        g.feel.onSwingStart(1, Weapons.HAMMER, 650f, 300f, true);
+        g.feel.onShot(true, 200f, 300f, 1000f, 0f, 500f, 300f);
+        g.feel.onKO(1, 0, 650f, 300f, 1f, 0f, Weapons.SWORD, 5, false, 0.1f);
+        g.feel.onReward(650f, 300f);
+        g.feel.onComboBreak(5);
+        Field fxField = Game.class.getDeclaredField("fx");
+        fxField.setAccessible(true);
+        Particles fx = (Particles) fxField.get(g);
+        fx.floatNumber(600f, 300f, 26, 0xFFFFFFFF, 1f);
+        double feel = measure("active feel FX", g, c, 5000);
+
         budget("title", title, 32.0);
         budget("duel HUD", duel, 64.0);
         budget("4P party HUD", party, 128.0);
+        budget("active feel FX", feel, 64.0);
         System.out.println("checks=" + checks + " failures=" + fails);
         if (fails > 0) System.exit(1);
     }

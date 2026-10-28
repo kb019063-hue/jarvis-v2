@@ -12,6 +12,7 @@ public class SoundPool {
     private int nextSampleId = 1;
     public int playCount;
     public int lastPlayedId;
+    public float lastRate, lastLeft, lastRight;
 
     public SoundPool() {
         lastCreated = this;
@@ -48,6 +49,9 @@ public class SoundPool {
     public int play(int soundId, float left, float right, int priority, int loop, float rate) {
         playCount++;
         lastPlayedId = soundId;
+        lastRate = rate;
+        lastLeft = left;
+        lastRight = right;
         return playCount;
     }
     public void stop(int streamId) { }

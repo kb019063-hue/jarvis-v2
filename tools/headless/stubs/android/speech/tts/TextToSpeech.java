@@ -40,6 +40,7 @@ public class TextToSpeech {
         return languageCalls++ == 0 ? nextPrimaryLanguageStatus : nextFallbackLanguageStatus;
     }
     public int setSpeechRate(float rate) { return nextSpeechRateStatus; }
+    public int setPitch(float pitch) { return SUCCESS; }
     public int speak(String text, int queueMode, Object params, String utteranceId) { return ERROR; }
     public void stop() { }
     public void shutdown() { }

@@ -88,12 +88,23 @@ public final class SoundFx {
     }
 
     public static synchronized void play(int id, float volume) {
+        play(id, volume, 1f);
+    }
+
+    /**
+     * v0.4.0: SoundPool playback rate is the only per-hit sound variation we
+     * need - no new audio assets. Rate is clamped to the documented 0.5..2.0
+     * range so a heavy blow can never produce an invalid stream.
+     */
+    public static synchronized void play(int id, float volume, float rate) {
         if (!enabled || pool == null || id < 0 || id >= COUNT
                 || !loaded[id] || ids[id] <= 0) {
             return;
         }
         try {
-            pool.play(ids[id], volume, volume, 1, 0, 1f);
+            float r = Float.isNaN(rate) ? 1f : Math.max(0.5f, Math.min(2f, rate));
+            float v = Float.isNaN(volume) ? 0f : Math.max(0f, Math.min(1f, volume));
+            pool.play(ids[id], v, v, 1, 0, r);
         } catch (RuntimeException e) {
             Diagnostics.get().mark("sfx_play_failed_" + id);
             Log.w("StickDuelist", "Could not play SFX sample " + id, e);

@@ -149,11 +149,17 @@ public final class MainActivity extends Activity {
     }
 
     static void speak(String text) {
+        speak(text, 1f);
+    }
+
+    static void speak(String text, float pitch) {
         TextToSpeech engine = tts;
         if (!ttsReady || engine == null) {
             return;
         }
         try {
+            float safePitch = Float.isNaN(pitch) ? 1f : Math.max(0.75f, Math.min(1.3f, pitch));
+            engine.setPitch(safePitch);
             int result = engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, "duelist");
             if (result != TextToSpeech.SUCCESS) {
                 Diagnostics.get().mark("tts_speak_rejected");
@@ -338,6 +344,10 @@ public final class MainActivity extends Activity {
 
     static void playSfx(int id) {
         SoundFx.play(id);
+    }
+
+    static void playSfx(int id, float volume, float rate) {
+        SoundFx.play(id, volume, rate);
     }
 
     @Override

@@ -164,6 +164,8 @@ public final class Shots {
         Game h = game(pw, ph);
         tap(h, action("A_SETTINGS"));
         shot(h, dir, "settings");
+        tap(h, action("A_FEEL_OPEN"));
+        shot(h, dir, "settings-feel");
         Game i = game(pw, ph);
         tap(i, action("A_STYLE"));
         tap(i, action("A_BACK_GEAR_BASE") + 2);

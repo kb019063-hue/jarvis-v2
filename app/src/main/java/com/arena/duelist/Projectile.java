@@ -35,6 +35,10 @@ public final class Projectile {
     public boolean skillShot;
     /** True after a melee weapon has deflected/parried this projectile. */
     public boolean deflected;
+    /** v0.4.0 F2: a near-miss spark is emitted at most once per projectile. */
+    public boolean grazeDone;
+    /** A hostile trajectory creates at most one readability warning. */
+    public boolean warningDone;
 
     public Projectile(int weapon, int owner, float x, float y, float vx, float vy) {
         Weapons.Def d = Weapons.DEFS[weapon];

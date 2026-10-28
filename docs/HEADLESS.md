@@ -9,7 +9,7 @@
 **You can build this game and run the real engine in this sandbox.** No Gradle,
 no Android SDK, no emulator, no device, no `javac` binary, no `java.awt`, and no
 access to Maven Central. A full build takes about **7 seconds** and the entire
-verification battery takes about **75 seconds**.
+verification battery takes about **85 seconds**.
 
 That is not a mock: the probes drive `com.arena.duelist.Game` — the same class
 the APK runs — through real matches, and screenshots come from the same draw
@@ -19,8 +19,8 @@ calls the phone executes.
 $ tools/headless/build.sh
 STUBS=36
 ANDROID_API_CHECK=29
-GAME=52
-HARNESS=96
+GAME=55
+HARNESS=103
 TESTCHECK=7
 
 $ tools/headless/battery
@@ -37,7 +37,8 @@ all probes green
 tools/headless/bootstrap.sh   # once per sandbox; fetches a JRE, javac and android.jar
 tools/headless/build.sh       # ~6 s
 tools/headless/probe Harness  # run one probe
-tools/headless/battery        # all 39 probes, ~75 s
+tools/headless/battery        # all 41 probes, ~85 s
+tools/headless/parity-baseline # same gameplay traces against shipped v0.3.33
 ```
 
 `bootstrap.sh` needs no arguments and no credentials. It downloads from three
@@ -114,8 +115,8 @@ defect got past the previous one.
 |---|---|---|
 | **STUBS** | `STUBS=36` | The `android.*` stand-ins compile. They are compiled with `-bootclasspath android.jar`, so their signatures are checked against the real API 29 rather than against themselves. |
 | **ANDROID_API_CHECK** | `ANDROID_API_CHECK=29` | The game compiles against **`android.jar` alone** — no stubs on the path. Every platform symbol it uses exists in API 29, the same check the SDK build does. This catches "it compiles against my stubs but not on a phone". |
-| **GAME** | `GAME=52` | The game compiles against the stubs. This is the build the probes run: same sources, silent platform. |
-| **HARNESS** | `HARNESS=96` | All 47 probes in `tools/verify` compile against the game. |
+| **GAME** | `GAME=55` | The game compiles against the stubs. This is the build the probes run: same sources, silent platform. |
+| **HARNESS** | `HARNESS=103` | All 49 top-level probes in `tools/verify` compile against the game. |
 | **TESTCHECK** | `TESTCHECK=7` | The Robolectric sources in `app/src/test` still **compile** against the engine, using the JUnit/Robolectric annotations in `tools/headless/fakes`. |
 
 Stages 1, 3, 4 and 5 run every time; stage 2 is the one that fails if someone
@@ -164,7 +165,7 @@ Probes print `checks=N failures=M` (or `matches=`, `frames=`, `stalls=`) and
 
 ### What the probes cover
 
-47 probes; `battery` runs 39 of them in regression-first order.
+49 top-level probes; `battery` runs 41 of them in regression-first order.
 
 | Probe | Subject |
 |---|---|
@@ -196,11 +197,12 @@ Expected numbers on a healthy tree — if you see these, the engine is the same 
 this documentation was written against:
 
 ```
-Harness 41/0    BugRegressions 90/0    JUnitSuite 150/0    PickerFlow 88/0
+Harness 41/0    BugRegressions 90/0    JUnitSuite 153/0    PickerFlow 88/0
 LayoutAudit 120/0    InputAudit 26/0    ModeAudit 59/0    GameplayRegressions 11/0
 Draw 2/0 (0.00 objects/frame)    TestMirror 23/0    WeaponHandling 13/0
 ShieldTests 4/0    ClockTests 7/0    CpuClimb 145/0    CpuHazardAudit 1/0
 DiagnosticsAudit 18/0    FrameHealthAudit 8/0    MultiTouchAudit 5/0
+RealismAudit 25/0    CombatFeelAudit 48/0    AllocAudit 4/0
 Countdown 186/0  Timing 10/0  Persist 36/0  Risky 139/0
 Zoom 0/5734     MapAudit 0    MenuGraph 0    ProbeFair SYMMETRIC
 Sweep matches=1080 stalls=0    ModeSweep checks=45 failures=0    Stall 0/1080

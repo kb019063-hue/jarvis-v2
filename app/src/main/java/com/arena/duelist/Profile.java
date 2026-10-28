@@ -50,6 +50,21 @@ public final class Profile {
     public boolean fixedStick = false;
     public int controlConfig = CTRL_CONFIG_B;
     public int quality = QUALITY_AUTO;
+
+    /**
+     * v0.4.0 combat feel. All three are cosmetic/readability only - none of
+     * them can change damage, HP, cooldowns, hit windows or CPU decisions.
+     */
+    public boolean feelRealism = true;       // G: spring / two-bone / kinetic chain
+    public boolean feelReadAttacks = true;   // E1/E2: CPU tells + incoming tracers
+    public boolean feelReduceEffects = false;// E3: scale shake / flash / particles
+    /** D4: independent records keyed by CPU weapon and difficulty. Loaded lazily. */
+    private static final int RIVAL_COUNT = DIFFICULTY_COUNT * Weapons.COUNT;
+    private final int[] rivalWins = new int[RIVAL_COUNT];
+    private final int[] rivalLosses = new int[RIVAL_COUNT];
+    private final boolean[] rivalLoaded = new boolean[RIVAL_COUNT];
+    private final boolean[] rivalDirty = new boolean[RIVAL_COUNT];
+    private boolean clearRivalsOnSave;
     public boolean sound = true;
     public boolean voice = true;
     public int difficulty = 1; // 0 easy, 1 normal, 2 hard, 3 insane, 4 impossible
@@ -115,6 +130,9 @@ public final class Profile {
         fixedStick = sp.getBoolean("fixedstick", false);
         controlConfig = Math.max(0, Math.min(1, sp.getInt("ctrl_cfg", CTRL_CONFIG_B)));
         quality = Math.max(0, Math.min(QUALITY_COUNT - 1, sp.getInt("quality", QUALITY_AUTO)));
+        feelRealism = sp.getBoolean("feel_realism", true);
+        feelReadAttacks = sp.getBoolean("feel_read", true);
+        feelReduceEffects = sp.getBoolean("feel_reduce", false);
         sound = sp.getBoolean("sound", true);
         voice = sp.getBoolean("voice", true);
         difficulty = Math.max(0, Math.min(DIFFICULTY_COUNT - 1, sp.getInt("difficulty", 1)));
@@ -343,8 +361,68 @@ public final class Profile {
         save();
     }
 
+    private int rivalIndex(int weapon, int difficulty) {
+        if (weapon < 0 || weapon >= Weapons.COUNT || difficulty < 0 || difficulty >= DIFFICULTY_COUNT) {
+            return -1;
+        }
+        return difficulty * Weapons.COUNT + weapon;
+    }
+
+    private void loadRival(int key) {
+        if (rivalLoaded[key]) return;
+        rivalLoaded[key] = true;
+        if (!clearRivalsOnSave) {
+            rivalWins[key] = Math.max(0, sp.getInt("rival_w_" + key, 0));
+            rivalLosses[key] = Math.max(0, sp.getInt("rival_l_" + key, 0));
+        }
+    }
+
+    public int rivalWins(int weapon, int difficulty) {
+        int k = rivalIndex(weapon, difficulty);
+        if (k < 0) return 0;
+        loadRival(k);
+        return rivalWins[k];
+    }
+
+    public int rivalLosses(int weapon, int difficulty) {
+        int k = rivalIndex(weapon, difficulty);
+        if (k < 0) return 0;
+        loadRival(k);
+        return rivalLosses[k];
+    }
+
+    /** Coalesced with the next normal profile save; draws never commit. */
+    public void recordRivalResult(int weapon, int difficulty, boolean won) {
+        int k = rivalIndex(weapon, difficulty);
+        if (k < 0) return;
+        loadRival(k);
+        if (won) rivalWins[k] = rivalWins[k] == Integer.MAX_VALUE ? Integer.MAX_VALUE : rivalWins[k] + 1;
+        else rivalLosses[k] = rivalLosses[k] == Integer.MAX_VALUE ? Integer.MAX_VALUE : rivalLosses[k] + 1;
+        rivalDirty[k] = true;
+    }
+
+    /** RESET PROGRESS also wipes every opponent's record. */
+    public void resetRivalry() {
+        clearRivalsOnSave = true;
+        for (int i = 0; i < RIVAL_COUNT; i++) {
+            rivalWins[i] = rivalLosses[i] = 0;
+            rivalLoaded[i] = true;
+            rivalDirty[i] = false;
+        }
+    }
+
     public void save() {
         SharedPreferences.Editor e = sp.edit();
+        for (int i = 0; i < RIVAL_COUNT; i++) {
+            if (clearRivalsOnSave) {
+                e.remove("rival_w_" + i);
+                e.remove("rival_l_" + i);
+            }
+            if (rivalDirty[i]) {
+                e.putInt("rival_w_" + i, rivalWins[i]);
+                e.putInt("rival_l_" + i, rivalLosses[i]);
+            }
+        }
         e.putInt("coins", coins);
         e.putInt("wins", wins);
         e.putInt("losses", losses);
@@ -365,6 +443,9 @@ public final class Profile {
         e.putBoolean("fixedstick", fixedStick);
         e.putInt("ctrl_cfg", controlConfig);
         e.putInt("quality", quality);
+        e.putBoolean("feel_realism", feelRealism);
+        e.putBoolean("feel_read", feelReadAttacks);
+        e.putBoolean("feel_reduce", feelReduceEffects);
         e.putBoolean("sound", sound);
         e.putBoolean("voice", voice);
         e.putInt("difficulty", difficulty);
@@ -390,7 +471,10 @@ public final class Profile {
             e.putBoolean("w" + i, weaponUnlocked[i]);
             e.putInt("wm" + i, weaponMasteryXp[i]);
         }
-        e.commit();
+        if (e.commit()) {
+            clearRivalsOnSave = false;
+            for (int i = 0; i < RIVAL_COUNT; i++) rivalDirty[i] = false;
+        }
     }
 
     public void addCoins(int n) {
