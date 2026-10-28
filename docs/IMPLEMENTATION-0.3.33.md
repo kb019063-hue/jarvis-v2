@@ -16,7 +16,7 @@ A 13.8-minute 1P Quick Fight on a HUAWEI ANE-LX1 (Android 9, API 28, 2280×1080,
 | TTS / SoundPool failures | 0 |
 | Lifecycle | one clean pause/resume, no duplicate loop |
 
-`FrameHealth` measures only the work part of the loop (simulation + `lockCanvas` + `draw` + `unlockCanvasAndPost`), so ~40 ms is real CPU/GPU raster work, not sleep or vsync. The cause is Canvas `SurfaceView` software rasterisation of ~240–300 anti-aliased primitives per frame at 2× virtual scale on a mid-range Kirin-class GPU. GC, memory, audio and lifecycle are all healthy; there was no progressive thermal throttle.
+**Measurement correction (v0.4.1):** `FrameHealth` measures simulation + `lockCanvas` + draw + `unlockCanvasAndPost`, excluding the loop's explicit sleep. Surface locking and posting can themselves wait for buffers or display pacing, so the ~40 ms figure cannot isolate CPU rasterisation, GPU/compositor work, or vsync. The field called `dropped` counts measured work intervals above the target; it is not a platform display-present counter. Rendering is a plausible cost, not a proven sole cause. The report showed no GC or audio failures and no clear progressive p50 slowdown; it could not directly measure thermal throttling on Android 9.
 
 ## Changes
 

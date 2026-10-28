@@ -194,38 +194,46 @@ public final class QualityAudit {
             check("performance mode enables low detail", lowDetail(g), "");
         }
 
-        // 2. AUTO walks down under sustained over-budget frames, one tier at a
-        // time, and does not flip back on a single fast frame.
+        // 2. AUTO reacts within 90 slow posted frames, but waits for sustained
+        // fast combat before recovering. Menus must not undo a combat tier.
         {
-            Game g = boot(2280, 1080);
+            Game g = inMatch(2280, 1080);
             Host h = (Host) field(g, "host");
-            feed(g, 90, 35_000_000L);
-            check("slow frames move AUTO down one tier", Math.abs(scale(g) - 0.88f) < 0.001f,
+            feed(g, 30, 35_000_000L);
+            check("30 slow frames move AUTO down one tier", Math.abs(scale(g) - 0.82f) < 0.001f,
                     "scale=" + scale(g));
             check("tier change is recorded for the device report",
-                    h.marks.contains("quality_auto_88"), h.marks.toString());
+                    h.marks.contains("quality_auto_82"), h.marks.toString());
             feed(g, 1, 1_000_000L);
             check("one fast frame cannot bounce the scale back",
-                    Math.abs(scale(g) - 0.88f) < 0.001f, "scale=" + scale(g));
-            feed(g, 89, 35_000_000L);
-            check("cooldown prevents a second immediate change",
-                    Math.abs(scale(g) - 0.88f) < 0.001f, "scale=" + scale(g));
-            for (int i = 0; i < 8; i++) {
-                feed(g, 90, 35_000_000L);
-            }
-            check("AUTO bottoms out at the smallest scale",
+                    Math.abs(scale(g) - 0.82f) < 0.001f, "scale=" + scale(g));
+            feed(g, 29, 35_000_000L);
+            check("sustained load moves promptly to the next tier",
                     Math.abs(scale(g) - 0.66f) < 0.001f, "scale=" + scale(g));
+            feed(g, 30, 35_000_000L);
+            check("90 slow frames reach the smallest tier",
+                    Math.abs(scale(g) - 0.55f) < 0.001f, "scale=" + scale(g));
             check("bottom tier lowers the particle budget",
-                    ((Integer) invoke(field(g, "fx"), "budget", new Class<?>[] {})) <= 192,
+                    ((Integer) invoke(field(g, "fx"), "budget", new Class<?>[] {})) <= 96,
                     "budget=" + invoke(field(g, "fx"), "budget", new Class<?>[] {}));
-            for (int i = 0; i < 12; i++) {
-                feed(g, 90, 6_000_000L);
-            }
-            check("fast frames walk AUTO back to full resolution",
+            feed(g, 210, 6_000_000L);
+            check("recovery requires eight fast windows", Math.abs(scale(g) - 0.55f) < 0.001f,
+                    "scale=" + scale(g));
+            feed(g, 30, 6_000_000L);
+            check("sustained fast combat recovers one tier", Math.abs(scale(g) - 0.66f) < 0.001f,
+                    "scale=" + scale(g));
+            feed(g, 480, 6_000_000L);
+            check("fast combat walks AUTO back to full resolution",
                     Math.abs(scale(g) - 1f) < 0.001f, "scale=" + scale(g));
             check("return to full resolution restores the particle budget",
                     ((Integer) invoke(field(g, "fx"), "budget", new Class<?>[] {})) == 384,
                     "budget=" + invoke(field(g, "fx"), "budget", new Class<?>[] {}));
+
+            Game menu = boot(2280, 1080);
+            feed(menu, 90, 35_000_000L);
+            feed(menu, 900, 6_000_000L);
+            check("cheap menus do not undo a combat quality tier",
+                    Math.abs(scale(menu) - 0.55f) < 0.001f, "scale=" + scale(menu));
         }
 
         // 3. Fixed modes ignore measured frame cost entirely.
@@ -275,8 +283,8 @@ public final class QualityAudit {
             Object bmp = field(g, "offscreenBitmap");
             int w = (Integer) invoke(bmp, "getWidth", new Class<?>[] {});
             int hh = (Integer) invoke(bmp, "getHeight", new Class<?>[] {});
-            check("offscreen target matches 0.66 x surface",
-                    w == Math.round(2280 * 0.66f) && hh == Math.round(1080 * 0.66f),
+            check("offscreen fallback matches 0.55 x view",
+                    w == Math.round(2280 * 0.55f) && hh == Math.round(1080 * 0.55f),
                     w + "x" + hh);
             Object first = field(g, "offscreenBitmap");
             g.resize(1280, 720);
@@ -284,7 +292,7 @@ public final class QualityAudit {
             Object second = field(g, "offscreenBitmap");
             check("resize recreates the offscreen target", first != second, "");
             int w2 = (Integer) invoke(second, "getWidth", new Class<?>[] {});
-            check("new target matches the new surface", w2 == Math.round(1280 * 0.66f),
+            check("new target matches the new view", w2 == Math.round(1280 * 0.55f),
                     "w=" + w2);
             g.draw(new Canvas());
             check("consecutive frames reuse the target (no per-frame allocation)",
@@ -343,7 +351,20 @@ public final class QualityAudit {
                     "quality=" + reloaded.quality);
         }
 
-        // 8. Clamped persisted ordinals (a corrupt pref must not crash draw()).
+        // 8. The readability floor protects small windows from tiny buffers.
+        {
+            int[] heights = { 320, 480, 720, 1080 };
+            boolean readable = true;
+            for (int height : heights) {
+                Game g = boot(height * 2, height);
+                g.profile.quality = Profile.QUALITY_PERFORMANCE;
+                float pixels = scale(g) * height;
+                if (pixels + 0.01f < Math.min(360f, height)) readable = false;
+            }
+            check("small screens retain at least 360 render pixels when possible", readable, "");
+        }
+
+        // 9. Clamped persisted ordinals (a corrupt pref must not crash draw()).
         {
             Game g = boot(1600, 720);
             g.profile.quality = 99;

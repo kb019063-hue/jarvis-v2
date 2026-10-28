@@ -16,6 +16,7 @@ public class View {
 
     protected final Context context;
     private boolean keepScreenOn;
+    private int width, height;
 
     public View(Context context) {
         this.context = context;
@@ -28,8 +29,15 @@ public class View {
     public void setVisibility(int visibility) { }
     public void requestLayout() { }
     public void invalidate() { }
-    public int getWidth() { return 0; }
-    public int getHeight() { return 0; }
+    public int getWidth() { return width; }
+    public int getHeight() { return height; }
+    public void layout(int left, int top, int right, int bottom) {
+        int oldW = width, oldH = height;
+        width = Math.max(0, right - left);
+        height = Math.max(0, bottom - top);
+        if (oldW != width || oldH != height) onSizeChanged(width, height, oldW, oldH);
+    }
+    protected void onSizeChanged(int w, int h, int oldW, int oldH) { }
     public void setBackgroundColor(int color) { }
 
     public void setFocusable(boolean focusable) { }

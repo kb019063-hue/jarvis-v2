@@ -22,7 +22,7 @@
 
 ## Headline result
 
-The recorder worked exactly as designed. The game, however, is **CPU/GPU-bound on this device** and missed the 60 Hz target for the entire run.
+The recorder captured approximately **23 game-loop frames per second** on this device, below the intended 60 Hz target. It does not isolate CPU, GPU, compositor or Surface buffer waits.
 
 | Metric | Measured | Gate | Verdict |
 |---|---|---|---|
@@ -30,20 +30,20 @@ The recorder worked exactly as designed. The game, however, is **CPU/GPU-bound o
 | p50 frame time | median **39.5 ms**, mean 41.5 ms | ≤ 16.7 ms | ❌ fail |
 | p95 frame time | median **61.2 ms**, mean 61.3 ms | ≤ 20 ms | ❌ fail |
 | p99 frame time | median **74.4 ms**, mean 75.0 ms | ≤ 33 ms | ❌ fail |
-| Dropped frames | **19,195 / 19,195 = 100%** | < 2% | ❌ fail |
+| Loop work intervals over target (`dropped` field) | **19,195 / 19,195 = 100%** | < 2% | ❌ fail |
 | Long GC pauses | 0 (`gcCountDelta` / `gcTimeDelta` all zero) | none > 8 ms | ✅ pass |
 | Audio/TTS | no `tts_*` / `sfx_*` failure events | none | ✅ pass |
 | Lifecycle | one clean pause/resume, surface recreated once | no black/duplicate loop | ✅ pass |
-| Multi-touch | no `action_cancel`, no stuck-control events | clean | ✅ pass (1P run only) |
+| Touch events | no `action_cancel` or stuck-control events recorded | clean | no failure recorded (1P only; not proof of firmware behavior) |
 
-All **165** five-second windows had `dropped == frames`. In other words, not a single frame in the run met the 16.67 ms budget. This is not a vsync/sleep artefact: `FrameHealth` measures only the work portion of the loop (simulation + `lockCanvas` + `game.draw` + `unlockCanvasAndPost`), so ~40 ms of real work per frame is the bottleneck.
+All **165** five-second windows had `dropped == frames`: every measured loop work interval exceeded 16.67 ms. **Correction (v0.4.1):** although the explicit loop sleep is excluded, `lockCanvas` and `unlockCanvasAndPost` can themselves wait for buffers or display pacing. The recorded `dropped` field is a work-budget overrun count, not a measurement of display-presented frames; the report cannot attribute the delay to a particular rendering component.
 
 ## What the report does *not* show
 
-- **No memory/GC problem.** Every GC delta is 0. The allocation-free HUD work from `0.3.31` is holding up on a real device.
-- **No audio failure.** TTS and SoundPool produced no failure events.
-- **No crash, no NaN/stuck fighter, no duplicate render loop.** The single pause/resume at 780 s was handled cleanly.
-- **No progressive thermal throttle.** A linear fit of p50 vs time is slightly *negative* (about −2.5 ms over the full run). The worst windows are at startup and immediately after the 780 s resume, not at the end of a long heat soak.
+- **No recorded GC events.** Every available GC delta is 0, though this alone cannot prove all memory behavior is healthy.
+- **No recorded audio failure.** TTS and SoundPool produced no failure events.
+- **No recorded lifecycle failure.** The single pause/resume at 780 s completed; this report alone cannot prove every fighter/input state was correct.
+- **No clear progressive p50 slowdown.** A linear fit is slightly *negative* (about −2.5 ms over the full run). Android 9 did not expose the thermal status to this recorder, so throttling itself cannot be ruled out.
 - **Battery trend is unusable.** Charge went **75% → 79%**, so the device was almost certainly plugged in. `thermal=-2` is expected on API 28 because `PowerManager.getCurrentThermalStatus()` needs API 29+.
 - **No subjective stutter markers.** No `user_mark` events were recorded, so I cannot correlate “it felt laggy here” with a specific window.
 
@@ -72,19 +72,14 @@ That post-resume spike suggests surface recreation / shader re-warm is expensive
 
 ## Likely cause
 
-The game renders through `android.graphics.Canvas` into a `SurfaceView`. At `2280x1080` the virtual coordinate system is scaled by **2.0** (`viewH=540`), so every `drawCircle`, `drawRoundRect`, `drawText`, gradient, particle and ragdoll joint is rasterised at full 1080p on a mid-range Kirin-class GPU. A headless display-list dump of a 1P match at this resolution contains roughly **240–300 Canvas operations per frame**; a 4P Party scene is closer to **470**. Even with zero allocations, that is a lot of anti-aliased geometry and text for this SoC.
+The game renders through the software `SurfaceHolder.lockCanvas()` path. At `2280x1080` the virtual coordinate system is scaled by **2.0** (`viewH=540`), so geometry and text are drawn into a full-resolution surface buffer. A headless display-list dump of a 1P match at this resolution contains roughly **240–300 Canvas operations per frame**; a 4P Party scene is closer to **470**. That makes raster and buffer work plausible contributors, but the report cannot measure them separately from Surface/compositor waits or prove a single cause.
 
-This is consistent with the evidence: GC is quiet, memory is fine, but raw draw work is ~40 ms/frame. It is a **rendering-cost problem**, not a Java-allocation or lifecycle problem.
+## Follow-up status
 
-## Recommended next steps
-
-1. **Add an internal render-scale / performance mode.** Render the world into an offscreen `Bitmap` at e.g. 0.75× or 0.6× of the surface resolution, then `drawBitmap` it scaled up. On this device 0.6× would cut fragment work by ~64% and could plausibly move p50 from ~40 ms toward ~16–20 ms. Keep hitboxes in virtual units so gameplay is unchanged.
-2. **Cache static layers.** Arena backgrounds, gradients and non-animated decor should be drawn once into a Bitmap per arena/resize and blitted each frame, rather than re-issuing gradient/rect ops every frame.
-3. **Trim per-frame Canvas work.** Reduce `save/restore` nesting, avoid re-creating `Paint`/shader state, batch particle draws, and consider a lower-detail ragdoll/particle mode when frame time exceeds a threshold.
-4. **Profile with Perfetto/atrace** on this device to confirm whether the bottleneck is `Choreographer#doFrame` (CPU) or `RenderThread`/GPU completion. The existing `DEVICE-VALIDATION.md` has the commands.
-5. **Re-test with a shorter 4P Party run** after the above. The 30-minute two-OEM gate can stay as a later release check; a 5–10 minute run is enough to see whether the render-scale change worked.
-6. **Gameplay variety.** The tester reported the run was “boring”. Independently of performance, adding pacing/variety (dynamic events, mode rotation, escalating hazards, shorter objective rounds) would make validation runs less tedious and improve the game itself.
+- v0.3.33 introduced adaptive offscreen scaling and skill buffering. Its effect on this phone was not measured.
+- v0.4.0 added combat-feel work without changing CPU strength or combat balance. The player subsequently reported lag after four matches, without a recording; that is meaningful feedback but does not identify the bottleneck.
+- v0.4.1 reduces Surface rendering and combat-effect work and adapts faster. It still needs a real-device check; a short subjective test is useful, and a diagnostic recording is optional with no minimum length. See [`../IMPLEMENTATION-0.4.1.md`](../IMPLEMENTATION-0.4.1.md).
 
 ## Verdict
 
-The **diagnostics pipeline is a success**: a real Android 9 device produced a complete, parseable report without ADB and the agent retrieved it from `main`. The **game performance on this device is the failure**: ~23 fps, 100% dropped frames, p95 ~61 ms. No crash, GC, audio or lifecycle defect appeared in this 13.8-minute 1P run. The next engineering priority should be render-cost reduction (resolution scaling + static-layer caching), followed by a repeat soak.
+The Android 9 diagnostics export worked without ADB. The v0.3.32 run showed roughly **23 submitted game-loop frames/s**, with every measured work interval above budget and loop p95 about 61 ms. It did not identify the cause or measure actual display presentations. Later versions have not yet been measured on this device.

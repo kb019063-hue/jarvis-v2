@@ -14,8 +14,10 @@ import java.util.Arrays;
  * The headless harness can prove logic and Canvas call sequences, but it cannot
  * measure ART/GC, GPU raster cost, battery or thermal state. GameView feeds one
  * sample per rendered frame into this ring buffer; every five seconds the loop
- * logs p50/p95/p99 frame time, dropped-frame count, GC deltas and the platform
- * battery/thermal snapshot. No object is allocated on the per-frame path.
+ * logs p50/p95/p99 loop work time, budget overruns (named `dropped` in the
+ * existing schema), GC deltas and the platform battery/thermal snapshot. The
+ * duration includes Surface lock/post waits; it is not a display-present or
+ * GPU profiler. No object is allocated on the per-frame path.
  *
  * This is deliberately platform-API-light: battery, thermal and GC values are
  * read reflectively so the class also compiles against the headless stubs.

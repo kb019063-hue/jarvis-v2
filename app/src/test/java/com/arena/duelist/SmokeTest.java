@@ -4897,15 +4897,15 @@ public class SmokeTest {
         assertEquals("AUTO is the default", Profile.QUALITY_AUTO, game.profile.quality);
         assertEquals("AUTO starts at native resolution", 1f, game.debugRenderScale(), 0.001f);
 
-        for (int i = 0; i < 90; i++) {
-            game.noteFrameTime(35_000_000L); // 35 ms of real work per frame
+        for (int i = 0; i < 30; i++) {
+            game.noteFrameTime(35_000_000L); // includes any Surface wait
         }
-        assertEquals("sustained slow frames lower the internal scale",
-                0.88f, game.debugRenderScale(), 0.001f);
+        assertEquals("sustained slow frames lower the internal scale promptly",
+                0.82f, game.debugRenderScale(), 0.001f);
 
         game.profile.quality = Profile.QUALITY_PERFORMANCE;
-        assertEquals("PERFORMANCE fixes the scale at 0.66",
-                0.66f, game.debugRenderScale(), 0.001f);
+        assertEquals("PERFORMANCE requests a 0.55 scale at this screen size",
+                0.55f, game.debugRenderScale(), 0.001f);
         game.draw(canvas); // must not throw with an offscreen bitmap target
         game.draw(canvas); // target is reused, not reallocated per frame
 

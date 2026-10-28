@@ -37,7 +37,7 @@ all probes green
 tools/headless/bootstrap.sh   # once per sandbox; fetches a JRE, javac and android.jar
 tools/headless/build.sh       # ~6 s
 tools/headless/probe Harness  # run one probe
-tools/headless/battery        # all 41 probes, ~85 s
+tools/headless/battery        # all 42 probes, ~75–85 s
 tools/headless/parity-baseline # same gameplay traces against shipped v0.3.33
 ```
 
@@ -115,9 +115,9 @@ defect got past the previous one.
 |---|---|---|
 | **STUBS** | `STUBS=36` | The `android.*` stand-ins compile. They are compiled with `-bootclasspath android.jar`, so their signatures are checked against the real API 29 rather than against themselves. |
 | **ANDROID_API_CHECK** | `ANDROID_API_CHECK=29` | The game compiles against **`android.jar` alone** — no stubs on the path. Every platform symbol it uses exists in API 29, the same check the SDK build does. This catches "it compiles against my stubs but not on a phone". |
-| **GAME** | `GAME=55` | The game compiles against the stubs. This is the build the probes run: same sources, silent platform. |
-| **HARNESS** | `HARNESS=103` | All 49 top-level probes in `tools/verify` compile against the game. |
-| **TESTCHECK** | `TESTCHECK=7` | The Robolectric sources in `app/src/test` still **compile** against the engine, using the JUnit/Robolectric annotations in `tools/headless/fakes`. |
+| **GAME** | `GAME=56` | The game compiles against the stubs. This is the build the probes run: same sources, silent platform. |
+| **HARNESS** | `HARNESS=106` | All 50 top-level probes in `tools/verify` compile against the game. |
+| **TESTCHECK** | `TESTCHECK=9` | The Robolectric sources in `app/src/test` still **compile** against the engine, using the JUnit/Robolectric annotations in `tools/headless/fakes`. |
 
 Stages 1, 3, 4 and 5 run every time; stage 2 is the one that fails if someone
 uses a newer API by accident.
@@ -165,7 +165,7 @@ Probes print `checks=N failures=M` (or `matches=`, `frames=`, `stalls=`) and
 
 ### What the probes cover
 
-49 top-level probes; `battery` runs 41 of them in regression-first order.
+50 top-level probes; `battery` runs 42 of them in regression-first order. The two native-pixel `RenderSurfaceTest` methods require Android/Robolectric rather than the no-pixel headless JUnitSuite.
 
 | Probe | Subject |
 |---|---|
@@ -180,8 +180,10 @@ Probes print `checks=N failures=M` (or `matches=`, `frames=`, `stalls=`) and
 | `AllocAudit` | allocation-budget gate: heap bytes per real title/duel/4P draw call, including HUD strings |
 | `ControlConfigAudit` | Config B is active only in 1P combat; football/local/party fall back to Config A |
 | `BurstRegressions` | once-per-round Burst Escape survives respawns and is re-armed at round/match boundaries |
-| `FrameHealthAudit` | on-device frame telemetry percentiles, dropped frames and report fields |
+| `FrameHealthAudit` | loop-work percentiles, over-budget counts and report fields |
 | `DiagnosticsAudit` | JSONL soak recorder: meta header, parsed reports, events and SAF export |
+| `QualityAudit` | adaptive tier response, recovery, small-screen floor and fixed modes |
+| `SurfacePerformanceAudit` | direct Surface scaling, fallback, resize/recreation, touch and lean hit effects |
 | `MultiTouchAudit` | four simultaneous pointers in 4P Party with random cancels/resizes |
 | `Fuzz` | four-pointer random input/state validation over 57,600 frames |
 | `TestMirror` | the invariants the Robolectric suite asserts, mirrored headlessly |
@@ -202,7 +204,8 @@ LayoutAudit 120/0    InputAudit 26/0    ModeAudit 59/0    GameplayRegressions 11
 Draw 2/0 (0.00 objects/frame)    TestMirror 23/0    WeaponHandling 13/0
 ShieldTests 4/0    ClockTests 7/0    CpuClimb 145/0    CpuHazardAudit 1/0
 DiagnosticsAudit 18/0    FrameHealthAudit 8/0    MultiTouchAudit 5/0
-RealismAudit 25/0    CombatFeelAudit 48/0    AllocAudit 4/0
+RealismAudit 25/0    CombatFeelAudit 49/0    QualityAudit 43/0
+SurfacePerformanceAudit 20/0    AllocAudit 4/0
 Countdown 186/0  Timing 10/0  Persist 36/0  Risky 139/0
 Zoom 0/5734     MapAudit 0    MenuGraph 0    ProbeFair SYMMETRIC
 Sweep matches=1080 stalls=0    ModeSweep checks=45 failures=0    Stall 0/1080

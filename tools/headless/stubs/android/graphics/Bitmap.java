@@ -7,6 +7,9 @@ public class Bitmap {
 
     public enum CompressFormat { PNG, JPEG }
 
+    /** Test-only failure injection for the live bitmap fallback. */
+    public static int CREATE_ATTEMPTS;
+    public static boolean FAIL_CREATION;
     private final int width;
     private final int height;
 
@@ -16,6 +19,8 @@ public class Bitmap {
     }
 
     public static Bitmap createBitmap(int w, int h, Config config) {
+        CREATE_ATTEMPTS++;
+        if (FAIL_CREATION) throw new OutOfMemoryError("injected bitmap failure");
         return new Bitmap(w, h);
     }
 
@@ -33,6 +38,8 @@ public class Bitmap {
 
     public int getWidth() { return width; }
     public int getHeight() { return height; }
+    /** No pixels are rasterised in the stub; native Robolectric checks pixels separately. */
+    public int getPixel(int x, int y) { return 0; }
     public boolean compress(CompressFormat format, int quality, java.io.OutputStream out) {
         if (out == null) return false;
         try {

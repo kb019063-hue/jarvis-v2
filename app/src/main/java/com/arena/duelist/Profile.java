@@ -31,8 +31,8 @@ public final class Profile {
     public static final int DIFFICULTY_COUNT = 5;
     public static final int HAIR_STYLE_COUNT = Fighter.HAIR_COUNT;
     /**
-     * Graphics quality. AUTO measures real frame cost and walks the render
-     * scale down until the frame budget is met; the other three are fixed so
+     * Graphics quality. AUTO uses posted loop durations to walk the render
+     * scale down under load; the other three are fixed so
      * a player can trade sharpness for smoothness (or vice versa) by choice.
      */
     public static final int QUALITY_AUTO = 0;
@@ -44,7 +44,7 @@ public final class Profile {
             "AUTO", "HIGH", "BALANCED", "PERFORMANCE"
     };
     /** Fixed internal render scale for the non-AUTO modes. */
-    public static final float[] QUALITY_SCALES = { 1f, 1f, 0.82f, 0.66f };
+    public static final float[] QUALITY_SCALES = { 1f, 1f, 0.82f, 0.55f };
     public static final String DEV_UNLOCK_CODE = "7777";
 
     public boolean fixedStick = false;

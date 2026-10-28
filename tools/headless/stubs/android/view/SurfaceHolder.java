@@ -15,6 +15,8 @@ public interface SurfaceHolder {
     Canvas lockCanvas();
     void unlockCanvasAndPost(Canvas canvas);
     void addCallback(Callback callback);
+    void setFixedSize(int width, int height);
+    void setSizeFromLayout();
     int getSurfaceWidth();
     int getSurfaceHeight();
 }

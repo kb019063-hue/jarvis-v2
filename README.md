@@ -437,15 +437,15 @@ See [the playability notes](docs/IMPLEMENTATION-0.3.1.md). This remains a test b
 
 ## Validation
 
-The repository currently contains **153 authored Robolectric test methods across three suites**, plus a separate headless verification battery. Coverage spans combat, all weapon skills, CPU navigation, every arena, match/football timing and scoring, persistence, menus, multi-touch, rendering, gameplay timing, and the on-device diagnostics recorder. New audit regressions cover Daily Bounty lobby restoration/restarts, maximum custom-map round-trips and invalid geometry, successful double-flick/held-nudge evades and cancellation, Tesla Arc shield-break bookkeeping, active/idle display policy, SoundPool load completion, TTS language fallback, jump height/buffering/coyote time, allocation-free HUD/title text, Config B's 1P-only scope, once-per-round Burst Escape, Crown Rush K.O. attribution, corrupt preference ordinals, four-pointer 4P multi-touch, on-device frame telemetry, JSONL report export, adaptive render scale and skill input buffering. See [`docs/DEVICE-VALIDATION.md`](docs/DEVICE-VALIDATION.md) for the physical-device soak protocol.
+The repository currently contains **155 authored Robolectric test methods across four suites**, plus a separate headless verification battery. Coverage spans combat, all weapon skills, CPU navigation, every arena, match/football timing and scoring, persistence, menus, multi-touch, rendering, gameplay timing, and the on-device diagnostics recorder. New audit regressions cover Daily Bounty lobby restoration/restarts, maximum custom-map round-trips and invalid geometry, successful double-flick/held-nudge evades and cancellation, Tesla Arc shield-break bookkeeping, active/idle display policy, SoundPool load completion, TTS language fallback, jump height/buffering/coyote time, allocation-free HUD/title text, Config B's 1P-only scope, once-per-round Burst Escape, Crown Rush K.O. attribution, corrupt preference ordinals, four-pointer 4P multi-touch, on-device frame telemetry, JSONL report export, adaptive render scale and skill input buffering. See [`docs/DEVICE-VALIDATION.md`](docs/DEVICE-VALIDATION.md) for the physical-device soak protocol.
 
 ### Device diagnostics recorder (no ADB required)
 
-`v0.3.32` adds an in-game **DIAGNOSTICS** button in Settings. Tap it, then **RECORD**, play a demanding match (a short 5–15 minute run is fine; 30 minutes is only a worst-case thermal soak), and tap **SAVE REPORT**. The app writes a `.jsonl` file to `Android/data/<package>/files/diagnostics/` — visible to file managers on Android 9 — and **SAVE REPORT** opens the system document picker so you can copy it to Downloads or Drive. The report contains device/build metadata, one row per 5-second `FrameHealth` window, and lifecycle/audio/touch/user-mark events. Commit that file under [`docs/device-reports/`](docs/device-reports/README.md) on `main` and tell the agent the path; the agent fetches `origin/main` and analyses it with `git show`. The older `adb logcat` / Perfetto path still works and is documented in [`DEVICE-VALIDATION.md`](docs/DEVICE-VALIDATION.md).
+`v0.3.32` adds an in-game **DIAGNOSTICS** button in Settings. Recording is optional and has no minimum length: tap **RECORD**, play for as long as comfortable, and tap **SAVE REPORT**. The app writes a `.jsonl` file to `Android/data/<package>/files/diagnostics/` — visible to file managers on Android 9 — and **SAVE REPORT** opens the system document picker so you can copy it to Downloads or Drive. The report contains device/build metadata, one row per 5-second `FrameHealth` window, and lifecycle/audio/touch/user-mark events. Commit that file under [`docs/device-reports/`](docs/device-reports/README.md) on `main` and tell the agent the path; the agent fetches `origin/main` and analyses it with `git show`. The older `adb logcat` / Perfetto path still works and is documented in [`DEVICE-VALIDATION.md`](docs/DEVICE-VALIDATION.md).
 
 ### Adaptive graphics quality & skill input buffering (0.3.33)
 
-The first real-device soak (a HUAWEI ANE-LX1 on Android 9) recorded ~23 fps and 100% dropped frames at 2280x1080; see [`docs/device-reports/ANE-LX1-20261026-analysis.md`](docs/device-reports/ANE-LX1-20261026-analysis.md). `v0.3.33` answers that with **Settings → GRAPHICS: AUTO**. AUTO measures real frame cost and lowers the internal render resolution through 1.00 / 0.88 / 0.76 / 0.66 until the budget is met; HIGH, BALANCED and PERFORMANCE are fixed choices. Everything is rasterised into a cached smaller bitmap and blitted up, so virtual coordinates, hitboxes and pointer maths are unchanged. At reduced scale the backdrop, hazard and particle budgets thin out too (city arena: 426 → 240 draw calls).
+The first real-device report (a HUAWEI ANE-LX1 on Android 9) recorded ~23 game-loop frames/s and 100% loop work intervals over budget at 2280x1080; see [`docs/device-reports/ANE-LX1-20261026-analysis.md`](docs/device-reports/ANE-LX1-20261026-analysis.md). `v0.3.33` introduced **Settings → GRAPHICS: AUTO**. In v0.4.1, AUTO responds faster and requests scales of 1.00 / 0.82 / 0.66 / 0.55; HIGH, BALANCED and PERFORMANCE are fixed choices. Android can composite a smaller Surface buffer directly, avoiding a full-screen software blit; the old bitmap path remains a fallback. A 360-pixel-height floor protects small-screen labels. Logical coordinates, hitboxes and pointer maths are unchanged. Reduced tiers also thin background detail and costly impact effects. Real-device performance remains unverified.
 
 The same release fixes the reported "special skill button sometimes doesn't activate". A human skill press is now buffered for 0.45 s across hitstun, mantles, respawn protection and the end of cooldown, and retried every frame; the button shows **QUEUED** or **COOLDOWN 2.3s** instead of failing silently. New `skill_*` and `quality_auto_*` events appear in the JSONL report so the next soak can verify the fix. Full detail: [`docs/IMPLEMENTATION-0.3.33.md`](docs/IMPLEMENTATION-0.3.33.md).
 
@@ -453,7 +453,7 @@ The same release fixes the reported "special skill button sometimes doesn't acti
 
 All 50 weapons now use eight visual weapon families with inertial follow-through, two-bone arms, weight transfer, tip trails and impact reactions. Hits add directional sparks, arcing damage numbers, material-pitched audio and a short cosmetic impact echo. K.O.s get contextual, tap-dismissible feedback rather than a slow-motion cutscene. Heat, combo breaks, last-stand breathing, near misses, surface marks, rare finishes and Quick Fight rivalry records are cosmetic; rewards fly to the HUD only when actually credited.
 
-**Settings → COMBAT FEEL** controls realism, enemy attack tells and reduced effects. Realism and tells default on; Reduce Effects defaults off. The new hold is visual only: melee contact windows, existing hit-stop, damage, HP, movement, cooldowns and CPU difficulty remain unchanged. Instant CPU skills receive a cast-time tell, not a new delay. Details and validation: [`docs/IMPLEMENTATION-0.4.0.md`](docs/IMPLEMENTATION-0.4.0.md). The v0.3.33 rendering improvements and v0.4.0's feel still need confirmation on the HUAWEI ANE-LX1; headless tests cannot measure its frame rate.
+**Settings → COMBAT FEEL** controls realism, enemy attack tells and reduced effects. Realism and tells default on; Reduce Effects defaults off. The new hold is visual only: melee contact windows, existing hit-stop, damage, HP, movement, cooldowns and CPU difficulty remain unchanged. Instant CPU skills receive a cast-time tell, not a new delay. Details: [`docs/IMPLEMENTATION-0.4.0.md`](docs/IMPLEMENTATION-0.4.0.md). The v0.4.1 performance follow-up is documented in [`docs/IMPLEMENTATION-0.4.1.md`](docs/IMPLEMENTATION-0.4.1.md); neither its frame rate nor its feel has been confirmed on the HUAWEI ANE-LX1.
 
 Android CI is configured to run `assembleDebug` and `testDebugUnitTest`, publish rendered screenshots, and upload an installable APK. A green build is not a substitute for physical-device gameplay testing; touch feel, OEM audio/TTS, sustained performance and full original-game parity remain separate validation tasks.
 
@@ -466,12 +466,12 @@ There are two build paths, and the fast one does not need Android at all.
 ```bash
 tools/headless/bootstrap.sh   # once per fresh checkout: fetches a JRE, javac and android.jar
 tools/headless/build.sh       # compile stubs, API check, game, probes and test sources
-tools/headless/battery        # 41 deterministic probes against the real engine
+tools/headless/battery        # 42 deterministic probes against the real engine
 tools/headless/parity-baseline # compare authoritative fights with v0.3.33
 ```
 
 The current run compiles the game with a 36-file `android.*` stub layer,
-checks it against the real API 29 `android.jar`, builds all 47 probe sources
+checks it against the real API 29 `android.jar`, builds all 50 top-level probe sources
 in `tools/verify`, and typechecks the Robolectric sources. The full battery took
 about 75 seconds in the audit sandbox. Screenshots can be rasterised without a device:
 
@@ -492,7 +492,7 @@ gradle assembleDebug
 gradle testDebugUnitTest
 ```
 
-No Gradle wrapper is committed. CI installs Gradle 8.7 and the SDK, then publishes `stick-duelist-<run>.apk`. The application metadata is currently `versionCode 38`, `versionName 0.4.0`.
+No Gradle wrapper is committed. CI installs Gradle 8.7 and the SDK, then publishes `stick-duelist-<run>.apk`. The application metadata is currently `versionCode 39`, `versionName 0.4.1`.
 
 ## Structure
 
