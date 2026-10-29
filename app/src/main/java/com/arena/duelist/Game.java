@@ -577,7 +577,9 @@ public final class Game {
     /** Avoid retrying a failed Bitmap allocation on every frame. */
     private int failedOffW, failedOffH;
     private float camX, camY;
-    private static final float ZOOM = 1.45f;
+    // Let close fights fill more of the view; HUD-safe fit still wins for
+    // jumps, split fighters and the upper joysticks in 3/4-human Party.
+    private static final float ZOOM = 2.0f;
     /** Camera zoom, eased between ZOOM and ZOOM_MIN as the fighters separate. */
     private float zoom = ZOOM;
     // Only used at very wide separations; close combat still caps at ZOOM.
@@ -7190,9 +7192,9 @@ public final class Game {
             zoomHold = Math.max(0f, zoomHold - dt);
             if (targetZoom < zoom - 0.005f) {
                 zoom += (targetZoom - zoom) * (1f - (float) Math.exp(-14f * dt));
-                zoomHold = 0.8f;
+                zoomHold = 0.45f;
             } else if (targetZoom > zoom + 0.04f && zoomHold <= 0f) {
-                zoom += (targetZoom - zoom) * (1f - (float) Math.exp(-1.8f * dt));
+                zoom += (targetZoom - zoom) * (1f - (float) Math.exp(-2.4f * dt));
             }
         } else {
             zoom = targetZoom;
@@ -7207,7 +7209,7 @@ public final class Game {
         float hardFit = Math.min(hardFitX, hardFitY);
         if (zoom > hardFit) {
             zoom = Math.max(0.10f, hardFit);
-            zoomHold = 0.8f;
+            zoomHold = 0.45f;
         }
 
         float targetX = (minX + maxX) * 0.5f - viewW / (2f * zoom);

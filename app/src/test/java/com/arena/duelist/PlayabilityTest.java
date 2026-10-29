@@ -183,6 +183,37 @@ public class PlayabilityTest {
         }
     }
 
+    @Test public void cameraZoomsInWhenFightersRegroup() {
+        Game g = boot(1, 0);
+        g.debugStartFight();
+        Fighter a = g.debugFighter(0), b = g.debugFighter(1);
+        float floor = Maps.ALL[0].platforms.get(0).r.top - Fighter.FEET;
+        a.reset(250f, floor); b.reset(1950f, floor);
+        a.spawnT = b.spawnT = 0f;
+        b.cpu = false;
+        g.tick(1f / 60f);
+        float wide = g.debugCamera()[2];
+        a.reset(1060f, floor); b.reset(1140f, floor);
+        a.spawnT = b.spawnT = 0f;
+        float previous = wide, maxStep = 0f;
+        for (int frame = 0; frame < 150; frame++) {
+            g.tick(1f / 60f);
+            float[] camera = g.debugCamera();
+            maxStep = Math.max(maxStep, Math.abs(camera[2] - previous));
+            previous = camera[2];
+            for (Fighter f : new Fighter[] { a, b }) {
+                float x = (f.x - camera[0]) * camera[2];
+                float head = (f.y - Fighter.HEAD - camera[1]) * camera[2];
+                float feet = (f.y + Fighter.FEET - camera[1]) * camera[2];
+                assertTrue("close fighters stay in the HUD-safe view",
+                        x > 8f && x < 1192f && head >= 90f && feet <= 390f);
+            }
+        }
+        assertTrue("the camera should visibly zoom in when fighters are close",
+                previous > 1.80f && previous > wide + 0.5f && previous <= 2f);
+        assertTrue("zoom-in should be smooth rather than an instant snap", maxStep < 0.065f);
+    }
+
     @Test public void cameraFollowsARealFallBeyondTheArenaFloor() {
         Game g = boot(1, 2); // Lava Core has a real drop at the side.
         g.debugStartFight();
