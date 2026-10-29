@@ -132,6 +132,14 @@ Rooftop Dusk, Neon Alley, Lava Core, Sky Temple, Frozen Lake, Bamboo Grove, Orbi
 - Sound effects and a voice announcer with independent switches; disabling Voice suppresses match and UI speech.
 - Persistent records and settings through `SharedPreferences`.
 
+## Characters and movement in 0.4.4
+
+**Customize → Character & Motion** keeps the original **Classic** fighter and adds three free selectable characters: **Everyday** (more upright and relaxed), **Trained** (centered and guarded), and **Ninja** (lower forward stance, compact steps and a deeper jump tuck). Each has its own procedural stance, run, jump and landing accents. The preview loops through stance, run and jump so the differences can be seen before a match. Characters work with the existing eight colors, headgear, back gear and all 50 weapons; changing a character does not replace the chosen wardrobe. The additional costume details are drawn with the same lightweight stick-figure style.
+
+P1 and P2 choices are saved separately and apply in all modes, including football and local objective modes. In 3–4 human Party, P3 uses P1's character choice and P4 uses P2's, consistent with the existing shared wardrobe ownership. CPU opponents, bosses and survival waves also receive character styles, without consuming the gameplay random stream or changing CPU decisions.
+
+This is **animation-first**: run/jump physics, input, combat hitboxes, attack windows, damage, weapon stats and difficulty remain unchanged. Cosmetic joint offsets are bounded around the simulated body; weapon hands remain at authoritative origins, active blade/parry segments stay aligned, and Hover Boots' attack feet stay physical. Existing ragdoll reactions take over when downed. The three character types are not gameplay classes or stat bonuses. Performance on a physical Android 9 device still requires the player's own test. See [`docs/IMPLEMENTATION-0.4.4.md`](docs/IMPLEMENTATION-0.4.4.md).
+
 ## Character Design, Fluid Motion & Matchup Lobby in 0.3.15
 
 0.3.13–0.3.15 redesign the pre-match matchup lobby after *Supreme Duelist Stickman* and overhaul character anatomy, martial-arts motion, secondary cloth physics, weapon grips, live stick-driven blade swinging, shields, movement and ballistics across the engine:

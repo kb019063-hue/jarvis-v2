@@ -209,6 +209,7 @@ public final class Game {
     private static final int A_COLOR_BASE = 300;
     private static final int A_HAIR_BASE = 400;
     static final int A_BACK_GEAR_BASE = 420;
+    static final int A_CHARACTER_BASE = 430;
     private static final int A_P2_WEAPON_BASE = 500;
     private static final int A_P2_WEAPON_EQUIP = 701;
     static final int A_TROPHIES_TOGGLE = 600;
@@ -625,6 +626,8 @@ public final class Game {
     private final RectF drawRect = new RectF();
     private final Path drawPath = new Path();
     private final Fighter previewFighter = new Fighter(0, "PREVIEW", 0, 0, false);
+    /** Separate animated showcase so its running/jumping state never leaks into the lobby. */
+    private final Fighter characterShowcase = new Fighter(0, "SHOWCASE", 0, 0, false);
     private final Fighter previewOpponent = new Fighter(1, "PREVIEW2", 0, 0, true);
     private final Fighter previewAlly = new Fighter(2, "PREVIEW3", 0, 0, true);
     private final Fighter previewFoe2 = new Fighter(3, "PREVIEW4", 0, 0, true);
@@ -1113,6 +1116,18 @@ public final class Game {
             profile.save();
             return;
         }
+        if (action >= A_CHARACTER_BASE && action < A_CHARACTER_BASE + CharacterMotion.COUNT) {
+            int chosen = action - A_CHARACTER_BASE;
+            if (styleTarget == 1) {
+                profile.p2Character = chosen;
+            } else {
+                profile.character = chosen;
+                fighters[0].character = chosen;
+            }
+            profile.save();
+            announce(CharacterMotion.NAMES[chosen]);
+            return;
+        }
 
         switch (action) {
             case A_QUICK:
@@ -1598,6 +1613,8 @@ public final class Game {
                 profile.starter = 0;
                 profile.backGear = 0;
                 profile.p2BackGear = 0;
+                profile.character = CharacterMotion.CLASSIC;
+                profile.p2Character = CharacterMotion.CLASSIC;
                 p1RandomWeapon = false;
                 p2WeaponChoice = -1;
                 for (int i = 0; i < Weapons.COUNT; i++) {
@@ -2049,6 +2066,7 @@ public final class Game {
         fighters[0].color = profile.skinColor;
         fighters[0].hair = profile.hairStyle;
         fighters[0].backGear = profile.backGear;
+        fighters[0].character = CharacterMotion.valid(profile.character);
         fighters[1].color = opponentColor();
         fighters[1].accent = 0xFFFF4D6D;
         fighters[0].accent = 0xFF4D9BFF;
@@ -2061,9 +2079,11 @@ public final class Game {
             if (!fighters[1].cpu) {
                 fighters[1].hair = profile.p2HairStyle;
                 fighters[1].backGear = profile.p2BackGear;
+                fighters[1].character = CharacterMotion.valid(profile.p2Character);
             } else {
                 fighters[1].hair = cpuArchetypeHair(p2Wep, arenaIndex);
                 fighters[1].backGear = cpuArchetypeBackGear(p2Wep, arenaIndex);
+                fighters[1].character = cpuCharacter(p2Wep, arenaIndex);
                 fighters[1].accent = cpuArchetypeAccent(p2Wep);
             }
         }
@@ -2182,6 +2202,7 @@ public final class Game {
         f2.giveWeapon(w2);
         f2.hair = cpuArchetypeHair(w2, arenaIndex + 2);
         f2.backGear = !f2.cpu ? profile.backGear : cpuArchetypeBackGear(w2, arenaIndex + 2);
+        f2.character = !f2.cpu ? CharacterMotion.valid(profile.character) : cpuCharacter(w2, arenaIndex + 2);
         f2.faceDirection(1);
 
         Fighter f3 = fighters[3];
@@ -2198,6 +2219,7 @@ public final class Game {
             f3.giveWeapon(w3);
             f3.hair = cpuArchetypeHair(w3, arenaIndex + 5);
             f3.backGear = !f3.cpu ? profile.p2BackGear : cpuArchetypeBackGear(w3, arenaIndex + 5);
+            f3.character = !f3.cpu ? CharacterMotion.valid(profile.p2Character) : cpuCharacter(w3, arenaIndex + 5);
             f3.faceDirection(-1);
         } else {
             f3.dead = true;
@@ -2232,6 +2254,13 @@ public final class Game {
                 }
             }
         }
+    }
+
+    /** Deterministic presentation choice: never consumes the gameplay RNG. */
+    private static int cpuCharacter(int weapon, int salt) {
+        if (weapon == Weapons.KUNAI || weapon == Weapons.BLINK_DAGGER
+                || weapon == Weapons.DUAL_SABERS) return CharacterMotion.NINJA;
+        return 1 + Math.floorMod(weapon * 11 + salt * 7, CharacterMotion.COUNT - 1);
     }
 
     private static int cpuArchetypeHair(int weapon, int salt) {
@@ -2332,6 +2361,7 @@ public final class Game {
                 : (idx == 4 ? 0xFFFFCF48 : BOSS_COLORS[idx]);
         boss.hair = BOSS_HAIRS[idx];
         boss.backGear = BOSS_BACK_GEAR[idx];
+        boss.character = idx == 2 ? CharacterMotion.NINJA : CharacterMotion.TRAINED;
         boss.name = BOSS_NAMES[idx];
         boss.cpu = true;
         boss.giveWeapon(BOSS_WEAPONS[idx]);
@@ -6885,6 +6915,7 @@ public final class Game {
         int w = rndWeapon();
         e.giveWeapon(w);
         e.hair = cpuArchetypeHair(w, wave);
+        e.character = cpuCharacter(w, wave);
         e.accent = cpuArchetypeAccent(w);
         e.faceDirection(e.x >= p.x ? -1 : 1);
         e.name = "WAVE " + wave;
@@ -9862,6 +9893,9 @@ public final class Game {
                 Fighter af = previewAlly;
                 af.color = PARTY_COLOR_3;
                 af.hair = 2;
+                af.character = partyHumans >= 3 ? CharacterMotion.valid(profile.character)
+                        : cpuCharacter(Weapons.TRIDENT, arenaIndex + 2);
+                af.updateCharacterPreview(1f / 60f);
                 af.accent = partyRule == 1 ? 0xFF4D9BFF : 0xFF51E5FF;
                 af.weapon = Weapons.TRIDENT;
                 af.reachScale = battleModifier == MOD_GIANT_GEAR ? 1.45f : 1f;
@@ -9884,6 +9918,8 @@ public final class Game {
             pf.color = profile.skinColor;
             pf.hair = profile.hairStyle;
             pf.backGear = profile.backGear;
+            pf.character = CharacterMotion.valid(profile.character);
+            pf.updateCharacterPreview(1f / 60f);
             pf.accent = 0xFF4D9BFF;
             pf.weapon = p1RandomWeapon ? cycleWep : profile.starter;
             pf.reachScale = battleModifier == MOD_GIANT_GEAR ? 1.45f : 1f;
@@ -9956,6 +9992,9 @@ public final class Game {
                 f4.color = PARTY_COLOR_4;
                 f4.hair = 5;
                 f4.backGear = 4;
+                f4.character = partyHumans >= 4 ? CharacterMotion.valid(profile.p2Character)
+                        : cpuCharacter(Weapons.PORTAL_GUN, arenaIndex + 5);
+                f4.updateCharacterPreview(1f / 60f);
                 f4.accent = 0xFFFF4D6D;
                 f4.weapon = Weapons.PORTAL_GUN;
                 f4.reachScale = battleModifier == MOD_GIANT_GEAR ? 1.45f : 1f;
@@ -9982,6 +10021,11 @@ public final class Game {
                     : (bossMode ? BOSS_HAIRS[0] : cpuArchetypeHair(shownOppWep, arenaIndex));
             of.backGear = (pendingMode == M_LOCAL || kooutLocal) ? profile.p2BackGear
                     : (bossMode ? BOSS_BACK_GEAR[0] : cpuArchetypeBackGear(shownOppWep, arenaIndex));
+            boolean humanPreview = pendingMode == M_LOCAL || kooutLocal
+                    || (pendingMode == M_PARTY && partyHumans >= 2);
+            of.character = humanPreview ? CharacterMotion.valid(profile.p2Character)
+                    : (bossMode ? CharacterMotion.TRAINED : cpuCharacter(shownOppWep, arenaIndex));
+            of.updateCharacterPreview(1f / 60f);
             of.accent = bossMode ? 0xFFFF6B4A
                     : ((pendingMode == M_LOCAL || kooutLocal) ? 0xFFFF4D6D : cpuArchetypeAccent(shownOppWep));
             of.weapon = shownOppWep;
@@ -11072,6 +11116,7 @@ public final class Game {
         int activeSkin = styleTarget == 1 ? profile.p2SkinColor : profile.skinColor;
         int activeHair = styleTarget == 1 ? profile.p2HairStyle : profile.hairStyle;
         int activeBackGear = styleTarget == 1 ? profile.p2BackGear : profile.backGear;
+        int activeCharacter = CharacterMotion.valid(styleTarget == 1 ? profile.p2Character : profile.character);
 
         g.size(14);
         g.text("BODY COLOR", 44, 102, 0xCCFFFFFF);
@@ -11092,7 +11137,7 @@ public final class Game {
 
         float hairTop = 132f + swatchRows * 48f + 8f;
         g.size(14);
-        g.text("HEADGEAR & STYLE", 44f, hairTop, 0xCCFFFFFF);
+        g.text("HEADGEAR", 44f, hairTop, 0xCCFFFFFF);
         int hairPerRow = 5;
         float hGap = 6f;
         float btnW = (availW - hGap * (hairPerRow - 1)) / hairPerRow;
@@ -11123,22 +11168,47 @@ public final class Game {
                     activeBackGear == i ? 0xFFFFD166 : 0xFF7B8CA8);
         }
 
-        // Live animated showcase fighter (zero per-frame allocations)
-        Fighter p = previewFighter;
+        int bgRows = (BACK_GEAR_NAMES.length + bgPerRow - 1) / bgPerRow;
+        float charTop = bgFirstY + bgRows * bgStepY + 14f;
+        g.size(14);
+        g.text("CHARACTER & MOTION", 44f, charTop, 0xFFB7E5FF);
+        float charY = charTop + 10f;
+        for (int i = 0; i < CharacterMotion.COUNT; i++) {
+            float x = 44f + i * (bgW + bgGap);
+            chip(g, x, charY, bgW, bgH, CharacterMotion.NAMES[i], A_CHARACTER_BASE + i,
+                    activeCharacter == i ? 0xFF51E5FF : 0xFF7B8CA8);
+        }
+        g.size(11f);
+        g.text("SAME STATS  ·  DISTINCT MOVEMENT", 44f, charY + bgH + 17f, 0x99DCE6FF);
+
+        // Loop through idle, running and jumping so differences are visible
+        // before a match. This separate fighter never touches the simulation.
+        Fighter p = characterShowcase;
         p.color = activeSkin;
         p.hair = activeHair;
         p.backGear = activeBackGear;
+        p.character = activeCharacter;
         p.accent = styleTarget == 1 ? 0xFFFF4D6D : 0xFF4D9BFF;
         p.weapon = styleTarget == 1 && p2WeaponChoice >= 0 ? p2WeaponChoice : profile.starter;
         p.spawnT = 0;
         p.anim = time;
         p.faceDirection(compact ? -1 : (styleTarget == 1 ? -1 : 1));
         p.x = compact ? viewW - 72f : Math.min(viewW - 135f, Math.max(660f, viewW - previewLaneW * 0.52f));
-        p.y = compact ? 344f : 318f;
-        p.onGround = true;
+        float baseY = compact ? 344f : 318f;
+        float demoT = time % 6.4f;
+        boolean demoRun = demoT >= 1.3f && demoT < 3.8f;
+        boolean demoJump = demoT >= 3.8f && demoT < 5.1f;
+        float jumpU = demoJump ? (demoT - 3.8f) / 1.3f : 0f;
+        p.vx = demoRun ? (p.facing * 230f) : (demoJump ? p.facing * 120f : 0f);
+        p.vy = demoJump ? (jumpU - 0.5f) * 900f : 0f;
+        p.walkPhase = time * 8f;
+        p.onGround = !demoJump;
+        p.landSquashT = demoT >= 5.1f && demoT < 5.3f ? 0.20f - (demoT - 5.1f) : 0f;
+        p.y = baseY - (demoJump ? (float) Math.sin(jumpU * Math.PI) * 18f : 0f);
+        p.updateCharacterPreview(1f / 60f);
         p.stepScarf(1f / 60f);
         float pScale = compact ? 1.55f : 2.05f;
-        drawLobbyPedestal(g, p.x, p.y + Fighter.FEET * pScale, pScale * 0.85f,
+        drawLobbyPedestal(g, p.x, baseY + Fighter.FEET * pScale, pScale * 0.85f,
                 p.accent, styleTarget == 1 ? "2P" : "1P");
         g.c.save();
         g.c.translate(p.x, p.y);
@@ -11147,13 +11217,12 @@ public final class Game {
         p.draw(g);
         g.c.restore();
         g.size(11.5f);
-        int hSafe = Math.max(0, Math.min(HAIR_NAMES.length - 1, activeHair));
-        int bgSafe = Math.max(0, Math.min(BACK_GEAR_NAMES.length - 1, activeBackGear));
         uiText2.clear().append(styleTarget == 1 ? "2P \u00b7 " : "1P \u00b7 ")
-                .append(HAIR_NAMES[hSafe]);
+                .append(CharacterMotion.NAMES[activeCharacter]);
         g.textCenter(uiText2, p.x, compact ? 436f : 426f, 0xDDFFFFFF);
         g.size(10.5f);
-        g.textCenter(BACK_GEAR_NAMES[bgSafe], p.x, compact ? 452f : 444f, 0xCCFFD166);
+        g.textCenter(demoRun ? "RUN" : (demoJump ? "JUMP" : "STANCE"),
+                p.x, compact ? 452f : 444f, 0xCCB7E5FF);
         c.restore();
     }
 

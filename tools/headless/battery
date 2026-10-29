@@ -43,6 +43,7 @@ run ArenaExpansionAudit
 run SurfacePerformanceAudit
 run SkillReliabilityAudit
 run RealismAudit
+run CharacterMotionAudit
 run CombatFeelAudit
 run MultiTouchAudit
 run TestMirror

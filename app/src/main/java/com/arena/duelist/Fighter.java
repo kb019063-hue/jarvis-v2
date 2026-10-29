@@ -317,8 +317,16 @@ public final class Fighter {
     public int color = 0xFF48E879;
     public int accent = 0xFFFF4D6D;
     public int hair;
+    /** Cosmetic character identity; independent of the existing wardrobe and gameplay. */
+    public int character = CharacterMotion.CLASSIC;
+    private final CharacterMotion.Rig characterRig = new CharacterMotion.Rig();
     /** Back-gear / wings style: 0 Scarf, 1 Cape, 2 Angel, 3 Demon, 4 Jetpack, 5 Katana, 6 Raijin, 7 None. */
     public int backGear;
+
+    /** Advance a menu showcase without advancing the gameplay simulation. */
+    void updateCharacterPreview(float dt) {
+        characterRig.update(this, dt);
+    }
     /** Cooldown after stepping through a stage portal pair so fighters never ping-pong infinitely. */
     public float portalCd;
 
@@ -1471,6 +1479,7 @@ public final class Fighter {
                 onGround = false;
             }
             updateBody(dt, arena, gravityOn);
+            characterRig.update(this, dt);
             stepScarf(dt);
             return;
         }
@@ -1641,6 +1650,7 @@ public final class Fighter {
         }
         prevRenderedAngle = curAng;
         updateFeel(dt, arena);
+        characterRig.update(this, dt);
         updateSlashTrail();
         stepScarf(dt);
     }
@@ -2410,6 +2420,7 @@ public final class Fighter {
         trailCount = 0;
         feelEchoT = feelEchoDuration = 0f;
         if (feelRig != null) feelRig.reset();
+        characterRig.reset();
         prevWeaponPoseValid = false;
         hurtT = 0;
         impulseT = 0f;
@@ -2494,6 +2505,7 @@ public final class Fighter {
         }
         float[] jx = visualJointsX(body.x);
         float[] jy = visualJointsY(body.y);
+        characterRig.apply(this, body.x, body.y, jx, jy, visualContactActive());
         drawSkeletonBase(g, jx, jy, bodyColor, outline);
         g.reset();
         drawSlashTrail(g, op);
@@ -2598,31 +2610,34 @@ public final class Fighter {
         if (ghost) {
             g.alpha(120);
         }
-        drawSkeletonBase(g, poseX, poseY, bodyColor, outline);
+        float[] jx = visualJointsX(poseX);
+        float[] jy = visualJointsY(poseY);
+        characterRig.apply(this, poseX, poseY, jx, jy, visualContactActive());
+        drawSkeletonBase(g, jx, jy, bodyColor, outline);
         g.reset();
         drawSlashTrail(g, op);
-        drawOffHandWeapon(g, poseX[Ragdoll.HAND_L], poseY[Ragdoll.HAND_L], op);
-        drawWeapon(g, poseX[Ragdoll.HAND_R], poseY[Ragdoll.HAND_R],
-                poseX[Ragdoll.HAND_L], poseY[Ragdoll.HAND_L], op);
+        drawOffHandWeapon(g, jx[Ragdoll.HAND_L], jy[Ragdoll.HAND_L], op);
+        drawWeapon(g, jx[Ragdoll.HAND_R], jy[Ragdoll.HAND_R],
+                jx[Ragdoll.HAND_L], jy[Ragdoll.HAND_L], op);
         if (ghost) {
             g.alpha(120);
         }
-        drawForegroundGrip(g, poseX, poseY, bodyColor, outline);
+        drawForegroundGrip(g, jx, jy, bodyColor, outline);
         if (shieldOn && shield > 0f) {
-            drawShield(g, (poseX[Ragdoll.CHEST] + poseX[Ragdoll.HIPS]) * 0.5f,
-                    (poseY[Ragdoll.CHEST] + poseY[Ragdoll.HIPS]) * 0.5f);
+            drawShield(g, (jx[Ragdoll.CHEST] + jx[Ragdoll.HIPS]) * 0.5f,
+                    (jy[Ragdoll.CHEST] + jy[Ragdoll.HIPS]) * 0.5f);
         }
         if (perfectGuardFlashT > 0f) {
             float u = perfectGuardFlashT / 0.32f;
             int pgA = (int)(u * 175f);
             float rad = 19f + (1f - Math.max(0f, u)) * 16f;
-            float cx2 = (poseX[Ragdoll.CHEST] + poseX[Ragdoll.HIPS]) * 0.5f;
-            float cy2 = (poseY[Ragdoll.CHEST] + poseY[Ragdoll.HIPS]) * 0.5f;
+            float cx2 = (jx[Ragdoll.CHEST] + jx[Ragdoll.HIPS]) * 0.5f;
+            float cy2 = (jy[Ragdoll.CHEST] + jy[Ragdoll.HIPS]) * 0.5f;
             g.circle(cx2, cy2, rad, Painter.withAlpha(0xFFFFE38A, pgA));
             g.circle(cx2, cy2, rad * 0.62f, Painter.withAlpha(0xFFFFFFFF, (int)(u * 110f)));
         }
         g.reset();
-        drawHealthBar(g, poseX[Ragdoll.HEAD], poseY[Ragdoll.HEAD]);
+        drawHealthBar(g, jx[Ragdoll.HEAD], jy[Ragdoll.HEAD]);
     }
 
     private void drawSkeletonBase(Painter g, float[] jx, float[] jy, int bodyColor, int outline) {
@@ -2693,6 +2708,23 @@ public final class Fighter {
         bone(g, jx[Ragdoll.ELBOW_L], jy[Ragdoll.ELBOW_L],
                 jx[Ragdoll.HAND_L], jy[Ragdoll.HAND_L], 2.7f, bodyColor, outline);
 
+        // A few lightweight costume details make the characters recognizable
+        // while keeping all eight independently selectable headgear styles.
+        int archetype = CharacterMotion.valid(character);
+        if (archetype == CharacterMotion.EVERYDAY) {
+            g.stroke(cx - 2.1f, cy + 3.2f, cx + 2.1f, cy + 3.2f, 1.5f,
+                    Painter.mix(bodyColor, 0xFFFFFFFF, 0.45f));
+        } else if (archetype == CharacterMotion.TRAINED) {
+            g.stroke(cx - sign * 3.1f, cy + 2f, midX + sign * 2.4f, midY + 1f,
+                    2.1f, Painter.mix(accent, 0xFFFFFFFF, 0.3f));
+            g.circle(cx - sign * 2.1f, cy + 1f, 2.3f, accent);
+        } else if (archetype == CharacterMotion.NINJA) {
+            g.stroke(cx - sign * 3.5f, cy + 1.4f, hipX + sign * 2.4f, hipY - 1f,
+                    3.1f, 0xFF283246);
+            g.stroke(cx - sign * 3.5f, cy + 1.4f, hipX + sign * 2.4f, hipY - 1f,
+                    1.2f, accent);
+        }
+
         boolean fierce = attacking || whipSwinging() || shieldOn;
         drawCharacterHeadAndGear(g, scratchPath,
                 jx[Ragdoll.HEAD], jy[Ragdoll.HEAD],
@@ -2701,6 +2733,12 @@ public final class Fighter {
                 dead || down, hurtT > 0.02f, fierce, 1f,
                 feel != null && feel.realism && !attacking && !shieldOn && hurtT <= 0f
                         && ((anim + id * 0.91f) % 4.7f) < 0.09f);
+        if (archetype == CharacterMotion.NINJA) {
+            float nx = jx[Ragdoll.HEAD], ny = jy[Ragdoll.HEAD];
+            // Lower-face mask: eyes, headgear and K.O. expression remain visible.
+            g.stroke(nx - 5.8f, ny + 4.6f, nx + 5.8f, ny + 4.6f, 4.2f, 0xFF283246);
+            g.stroke(nx - 3.5f, ny + 4.3f, nx + 3.5f, ny + 4.3f, 1.0f, accent);
+        }
     }
 
     private void drawBackGear(Painter g, float[] jx, float[] jy, int outline) {
@@ -2806,37 +2844,42 @@ public final class Fighter {
             }
             case 7: // Minimalist (only head ribbon if headgear has one)
                 if (hair == 2 || hair == 5 || hair == 7) {
-                    drawScarf(g, outline);
+                    drawScarf(g, outline, jx, jy);
                 }
                 break;
             default: // 0: Classic Verlet Scarf
-                drawScarf(g, outline);
+                drawScarf(g, outline, jx, jy);
                 break;
         }
     }
 
-    private void drawScarf(Painter g, int outline) {
-        if (!scarfInit) {
-            return;
-        }
+    private void drawScarf(Painter g, int outline, float[] jx, float[] jy) {
+        if (!scarfInit) return;
         boolean headRibbon = (hair == 2 || hair == 5 || hair == 7);
         int nodes = headRibbon ? SCARF_NODES : 4;
+        int anchor = headRibbon ? Ragdoll.HEAD : Ragdoll.CHEST;
+        float ax = jx[anchor] - (body == null ? poseX[anchor] : body.x[anchor]);
+        float ay = jy[anchor] - (body == null ? poseY[anchor] : body.y[anchor]);
         int ribbonCol = hair == 7 ? Painter.mix(accent, 0xFFFFD166, 0.35f) : accent;
         int tipCol = Painter.mix(ribbonCol, 0xFFFFFFFF, 0.28f);
         for (int k = 0; k < nodes - 1; k++) {
             float w = (headRibbon ? 3.2f : 2.5f) - k * 0.42f;
-            g.stroke(scarfX[k], scarfY[k], scarfX[k + 1], scarfY[k + 1],
-                    w + 1.8f, outline);
-            g.stroke(scarfX[k], scarfY[k], scarfX[k + 1], scarfY[k + 1],
-                    w, k == nodes - 2 ? tipCol : ribbonCol);
+            float a0 = 1f - k / (float) (nodes - 1);
+            float a1 = 1f - (k + 1f) / (nodes - 1);
+            float x0 = scarfX[k] + ax * a0, y0 = scarfY[k] + ay * a0;
+            float x1 = scarfX[k + 1] + ax * a1, y1 = scarfY[k + 1] + ay * a1;
+            g.stroke(x0, y0, x1, y1, w + 1.8f, outline);
+            g.stroke(x0, y0, x1, y1, w, k == nodes - 2 ? tipCol : ribbonCol);
         }
         if (hair == 2) {
-            // Twin shinobi headband streamer slightly offset above the primary tail.
+            // Keep both headband tails attached to the drawn (not physical) head.
             for (int k = 0; k < 3; k++) {
-                float ox0 = scarfX[k];
-                float oy0 = scarfY[k] - k * 1.4f;
-                float ox1 = scarfX[k + 1];
-                float oy1 = scarfY[k + 1] - (k + 1) * 1.6f;
+                float a0 = 1f - k / (float) (nodes - 1);
+                float a1 = 1f - (k + 1f) / (nodes - 1);
+                float ox0 = scarfX[k] + ax * a0;
+                float oy0 = scarfY[k] + ay * a0 - k * 1.4f;
+                float ox1 = scarfX[k + 1] + ax * a1;
+                float oy1 = scarfY[k + 1] + ay * a1 - (k + 1) * 1.6f;
                 g.stroke(ox0, oy0, ox1, oy1, 2.2f - k * 0.3f, ribbonCol);
             }
         }

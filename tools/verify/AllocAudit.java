@@ -85,6 +85,21 @@ public final class AllocAudit {
         call(g, "debugStartMatch", new Class<?>[] { int.class, int.class }, 6, 0);
         call(g, "debugStartFight", new Class<?>[] {});
         double party = measure("4P party HUD", g, c, 5000);
+        // Exercise all four new presentations simultaneously with active
+        // simulated bodies, rather than measuring only Classic spawn poses.
+        for (int i = 0; i < 5; i++) g.tick(1f / 60f);
+        Method getFighter = Game.class.getDeclaredMethod("debugFighter", int.class);
+        getFighter.setAccessible(true);
+        for (int i = 0; i < CharacterMotion.COUNT; i++) {
+            Fighter f = (Fighter) getFighter.invoke(g, i);
+            f.character = i;
+            f.spawnT = 0f;
+            for (int frame = 0; frame < 30; frame++) {
+                f.input(i % 2 == 0 ? 1f : -1f, 1f, 0f, false, false, false);
+                f.update(1f / 60f, Maps.ALL[0], true, true);
+            }
+        }
+        double characters = measure("4 character styles", g, c, 5000);
 
         // Force all new overlay paths live simultaneously (including numeric
         // particles and mutable labels); static HUD-only measurements could
@@ -109,6 +124,7 @@ public final class AllocAudit {
         budget("title", title, 32.0);
         budget("duel HUD", duel, 64.0);
         budget("4P party HUD", party, 128.0);
+        budget("4 character styles", characters, 128.0);
         budget("active feel FX", feel, 64.0);
         System.out.println("checks=" + checks + " failures=" + fails);
         if (fails > 0) System.exit(1);
