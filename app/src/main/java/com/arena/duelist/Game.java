@@ -298,15 +298,16 @@ public final class Game {
     private static final String[] GUIDE_MOVE = {
             "DRAG the joystick to move.",
             "Tap UP to hop; hold to jump.",
-            "Hold DOWN to shield.",
+            "Hold DOWN to shield, if on.",
             "Double-nudge to evade.",
             "Re-center after each dodge.",
             "In Config A, keep thumb down."
     };
     private static final String[] GUIDE_ATTACK = {
-            "B: tap/drag ATTACK to aim.",
-            "You can aim without moving.",
-            "Tap, hold or drag SKILL.",
+            "ATTACK: hand or target icon.",
+            "Tap/drag to aim while still.",
+            "SKILL: smaller gold-ring icon.",
+            "Tap, hold or drag to use it.",
             "Each weapon has a skill.",
             "Skill rings refill after use.",
             "DOWN on a pickup swaps it.",
