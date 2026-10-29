@@ -8,6 +8,7 @@ import java.lang.reflect.*;
  */
 public final class JUnitSuite {
     private static final String[] SUITES = {
+            "com.arena.duelist.CharacterMotionTest",
             "com.arena.duelist.FootballRegressionTest",
             "com.arena.duelist.PlayabilityTest",
             "com.arena.duelist.SmokeTest",

@@ -159,6 +159,26 @@ public class SmokeTest {
     }
 
     @Test
+    public void characterShowcaseAndMatchUseTheSelectedMotion() {
+        boot();
+        assertTrue(tapAction("A_STYLE"));
+        assertTrue(tapAction(Game.A_CHARACTER_BASE + CharacterMotion.NINJA));
+        step(130); // showcase is in its running loop
+        shot("27-character-ninja");
+        assertEquals(CharacterMotion.NINJA, game.profile.character);
+        assertTrue(tapAction(Game.A_CHARACTER_BASE + CharacterMotion.TRAINED));
+        step(3);
+        shot("28-character-trained");
+        assertTrue(tapAction(Game.A_CHARACTER_BASE + CharacterMotion.EVERYDAY));
+        step(3);
+        shot("29-character-everyday");
+        assertEquals(CharacterMotion.EVERYDAY, game.profile.character);
+        game.debugStartMatch(0, 0);
+        assertEquals(CharacterMotion.EVERYDAY, game.debugFighter(0).character);
+        assertTrue("the CPU also has a character identity", game.debugFighter(1).character > 0);
+    }
+
+    @Test
     public void localDuelAndSurvival() {
         boot();
         game.debugStartMatch(1, 5);
