@@ -89,7 +89,9 @@ jobs:
           arch: x86_64
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
-          script: tools/test-signing/check-upgrade-emulator.sh "$RUNNER_TEMP/duelist-first.apk" "$RUNNER_TEMP/duelist-next.apk" "$((100001 + GITHUB_RUN_NUMBER))"
+          script: |
+            tools/test-signing/check-upgrade-emulator.sh "$RUNNER_TEMP/duelist-first.apk" "$RUNNER_TEMP/duelist-next.apk" "$((100001 + GITHUB_RUN_NUMBER))"
+            tools/test-signing/check-controls-emulator.sh
 
       - name: Report compiler errors
         if: failure()

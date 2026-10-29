@@ -102,9 +102,9 @@ that interface by writing a text display list. `tools/verify/render_menu.py`
 turns the display list into a PNG with Pillow. The draw *code* under test is the
 production code; only the pixel push is replaced.
 
-This also means the usual advice ("just use the Android emulator") is not needed
-for verification. The emulator is for touching the game, the probes are for
-proving it.
+Headless probes exercise the simulation and menu hitboxes without an emulator.
+They do not replace Android runtime checks, real-device performance measurement,
+or a player's evaluation of feel. CI also uses an Android 9 emulator.
 
 ## What the five build stages prove
 
@@ -113,18 +113,18 @@ defect got past the previous one.
 
 | Stage | Output | What it proves |
 |---|---|---|
-| **STUBS** | `STUBS=36` | The `android.*` stand-ins compile. They are compiled with `-bootclasspath android.jar`, so their signatures are checked against the real API 29 rather than against themselves. |
+| **STUBS** | `STUBS=38` | The `android.*` stand-ins compile. They are compiled with `-bootclasspath android.jar`, so their signatures are checked against the real API 29 rather than against themselves. |
 | **ANDROID_API_CHECK** | `ANDROID_API_CHECK=29` | The game compiles against **`android.jar` alone** — no stubs on the path. Every platform symbol it uses exists in API 29, the same check the SDK build does. This catches "it compiles against my stubs but not on a phone". |
-| **GAME** | `GAME=56` | The game compiles against the stubs. This is the build the probes run: same sources, silent platform. |
-| **HARNESS** | `HARNESS=108` | All 52 top-level probes in `tools/verify` compile against the game. |
-| **TESTCHECK** | `TESTCHECK=9` | The Robolectric sources in `app/src/test` still **compile** against the engine, using the JUnit/Robolectric annotations in `tools/headless/fakes`. |
+| **GAME** | `GAME=60` | The game compiles against the stubs. This is the build the probes run: same sources, silent platform. |
+| **HARNESS** | `HARNESS=117` | All 54 top-level probes in `tools/verify` compile against the game. |
+| **TESTCHECK** | `TESTCHECK=13` | The Robolectric sources in `app/src/test` still **compile** against the engine, using the JUnit/Robolectric annotations in `tools/headless/fakes`. |
 
 Stages 1, 3, 4 and 5 run every time; stage 2 is the one that fails if someone
 uses a newer API by accident.
 
 ### The stub library
 
-`tools/headless/stubs/` — 36 small files. Their job is to be *real where the game
+`tools/headless/stubs/` — 38 small files. Their job is to be *real where the game
 reads state* and *silent where it talks to the device*:
 
 - **Real state:** `Canvas` (forwards to a sink), `Paint` (colour, alpha, stroke,
@@ -172,7 +172,7 @@ These representative traces are not an exhaustive proof of combat equivalence.
 
 ### What the probes cover
 
-52 top-level probes; `battery` runs 44 of them in regression-first order. The four native-pixel `RenderSurfaceTest` methods require Android/Robolectric rather than the no-pixel headless JUnitSuite.
+The regression-first `battery` includes the `PaceAudit` alongside the other headless probes. The four native-pixel `RenderSurfaceTest` methods require Android/Robolectric rather than the no-pixel headless JUnitSuite.
 
 | Probe | Subject |
 |---|---|
@@ -180,6 +180,7 @@ These representative traces are not an exhaustive proof of combat equivalence.
 | `PickerFlow` | the whole menu → weapon picker → arena → match flow, buy rules, BACK chain |
 | `MenuGraph` | every screen and every legal transition between them |
 | `LayoutAudit` | every hitbox on screen and non-overlapping at 10 window shapes |
+| `PaceAudit` | character and pace touch paths, fixed-step timing, a real JVM game thread, and concurrent surface callbacks |
 | `InputAudit` | taps, drags, repeat purchases, edge taps |
 | `ModeAudit` | mode state machines, scores and reward accounting |
 | `GameplayRegressions` | Crown Rush K.O. forfeiture/attribution, Arms Race timeout scoring, one-commit match rewards |

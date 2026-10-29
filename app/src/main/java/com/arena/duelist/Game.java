@@ -206,6 +206,9 @@ public final class Game {
     static final int A_CTRL_CFG_B = 271;
     /** Cycles AUTO -> HIGH -> BALANCED -> PERFORMANCE in Settings. */
     static final int A_QUALITY = 272;
+    static final int A_P1_CHARACTER_NEXT = 273;
+    static final int A_P2_CHARACTER_NEXT = 274;
+    static final int A_MATCH_PACE = 275;
     private static final int A_COLOR_BASE = 300;
     private static final int A_HAIR_BASE = 400;
     static final int A_BACK_GEAR_BASE = 420;
@@ -421,6 +424,7 @@ public final class Game {
 
     private final Context ctx;
     private final Host host;
+    private final String versionLabel;
     public final Profile profile;
 
     private final Particles fx = new Particles();
@@ -667,6 +671,7 @@ public final class Game {
     public Game(Context ctx, Host host) {
         this.ctx = ctx;
         this.host = host;
+        versionLabel = "Stick Duelist v" + AppVersion.name(ctx) + "  ·  built in Arena Agent Mode";
         for (int i = 0; i < barrels.length; i++) {
             barrels[i] = new Barrel();
         }
@@ -1309,6 +1314,22 @@ public final class Game {
                 profile.p2SkinColor = nextSkinColor(profile.p2SkinColor);
                 profile.save();
                 break;
+            case A_P1_CHARACTER_NEXT:
+                profile.character = (CharacterMotion.valid(profile.character) + 1) % CharacterMotion.COUNT;
+                fighters[0].character = profile.character;
+                profile.save();
+                announce("1P " + CharacterMotion.NAMES[profile.character]);
+                break;
+            case A_P2_CHARACTER_NEXT:
+                profile.p2Character = (CharacterMotion.valid(profile.p2Character) + 1) % CharacterMotion.COUNT;
+                profile.save();
+                announce("2P " + CharacterMotion.NAMES[profile.p2Character]);
+                break;
+            case A_MATCH_PACE:
+                profile.matchPace = (Profile.validPace(profile.matchPace) + 1) % Profile.PACE_COUNT;
+                profile.save();
+                announce("Speed " + Profile.PACE_LABELS[profile.matchPace]);
+                break;
             case A_P1_HAIR_NEXT:
                 profile.hairStyle = (profile.hairStyle + 1) % Fighter.HAIR_COUNT;
                 fighters[0].hair = profile.hairStyle;
@@ -1772,6 +1793,12 @@ public final class Game {
         return screen == S_PLAY && !paused;
     }
 
+    /** Menus stay real-time; only an unpaused match uses the chosen pace. */
+    synchronized int loopPacePercent() {
+        return screen == S_PLAY && !paused
+                ? Profile.PACE_PERCENT[Profile.validPace(profile.matchPace)] : 100;
+    }
+
     /** Mirrors persisted preferences into the pure-Java feel engine. */
     private void syncFeelSettings() {
         feel.realism = profile.feelRealism;
@@ -1910,7 +1937,7 @@ public final class Game {
     }
 
     private int opponentColor() {
-        if (isLocal()) {
+        if (isLocal() || (mode == M_PARTY && partyHumans >= 2)) {
             return localOpponentColor();
         }
         return profile.skinColor == CPU_COLOR ? 0xFFFF6B8A : CPU_COLOR;
@@ -2385,11 +2412,9 @@ public final class Game {
 
     private void stepMatch(float dt) {
         spawnRagdolls();
-        // Match clocks run on wall time, not on simulated frames. They used to
-        // be decremented inside stepFight/stepFootball, which hit-stop skips:
-        // every blow that landed froze the clock for a few frames, so a "90 s"
-        // round actually ran longer and by more at low frame rates (measured:
-        // 0.3 s to 0.9 s of drift over 10 s of fighting between 30 and 144 fps).
+        // Match clocks use the same selected simulation pace as combat, even
+        // during hit-stop. NORMAL tracks elapsed time; SLOW/SLOWER deliberately
+        // stretch both the action and its clocks equally in real-world seconds.
         if (phase == PH_FIGHT) {
             if (isFootball()) {
                 matchClock = Math.max(0f, matchClock - dt);
@@ -8921,9 +8946,17 @@ public final class Game {
         float bs = wide ? 46f : 42f;
         float bx0 = wide ? 28f : 20f;
         menuIcon(g, bx0, by, bs, ICON_GEAR, 0xFFB9C2D6, A_SETTINGS);
-        menuIcon(g, bx0 + bs + 8f, by, bs, ICON_PERSON, 0xFFFFC46B, A_STYLE);
-        menuIcon(g, bx0 + (bs + 8f) * 2f, by, bs, ICON_QUESTION, 0xFFB9C2D6, A_HOW);
-        float trophyX = bx0 + (bs + 8f) * 3f;
+        float charX = bx0 + bs + 8f;
+        float charW = wide ? 148f : 128f;
+        g.rrect(charX, by, charW, bs, 10f, 0x5538BDF8);
+        g.rrectStroke(charX, by, charW, bs, 10f, 1.8f, 0xCC51E5FF);
+        drawGlyph(g, ICON_PERSON, charX + 20f, by + bs * 0.5f, bs * 0.34f, 0xFFFFD166);
+        g.size(wide ? 13.5f : 12f);
+        g.text("CHARACTERS", charX + 37f, by + bs * 0.5f + 4.5f, 0xFFFFFFFF);
+        addBtn(charX, by, charW, bs, A_STYLE);
+        float helpX = charX + charW + 8f;
+        menuIcon(g, helpX, by, bs, ICON_QUESTION, 0xFFB9C2D6, A_HOW);
+        float trophyX = helpX + bs + 8f;
         menuIcon(g, trophyX, by, bs, ICON_TROPHY, 0xFFFFD166, A_TROPHIES_TOGGLE);
         int readyBounties = profile.claimableBounties(currentEpochDay());
         if (readyBounties > 0) {
@@ -9732,6 +9765,7 @@ public final class Game {
         return modeTitle(m) + " | " + rule + " | humans=" + partyHumans
                 + " | fighters=" + activeFighterCount + " | arena=" + arena
                 + " | mod=" + MODIFIER_NAMES[mod]
+                + " | pace=" + Profile.PACE_LABELS[Profile.validPace(profile.matchPace)]
                 + " | cfg=" + (profile.controlConfig == Profile.CTRL_CONFIG_A ? "A" : "B")
                 + " | sound=" + profile.sound + " | voice=" + profile.voice;
     }
@@ -9860,6 +9894,9 @@ public final class Game {
         float fightH = 58f;
         drawFightCta(g, mapX, fightY, mapW, fightH,
                 pendingMode == M_LOCAL ? "START DUEL" : "FIGHT!", A_START_MATCH);
+        uiText.clear().append("SPEED · ")
+                .append(Profile.PACE_LABELS[Profile.validPace(profile.matchPace)]).append("  >");
+        drawSkinOrDiffPill(g, mapX, 477f, mapW, 36f, uiText, 0xFF51E5FF, A_MATCH_PACE);
 
         // ---- Left Side: 1P Stickman + Left Weapon Box beside character -----
         float slotW = wide ? 92f : 68f;
@@ -9939,18 +9976,20 @@ public final class Game {
         }
 
         float pillW = wide ? 136f : 144f;
-        float pillH = 40f;
+        float pillH = 34f;
         float p1PillX = wide ? Math.max(18f, Math.min(centerColLeft - pillW - 10f, p1X - pillW * 0.5f)) : 16f;
         if (!p1WeaponsOpen) {
             if (pendingMode == M_PARTY) {
-                drawSkinOrDiffPill(g, p1PillX, 420f, pillW, pillH,
+                drawSkinOrDiffPill(g, p1PillX, 405f, pillW, pillH,
                         PARTY_RULE_LABELS[partyRule], 0xFFC77DFF, A_PARTY_RULE);
-                drawDynamicPill(g, p1PillX, 468f, pillW, 38f, "1P \u00b7 ", skinName(profile.skinColor), profile.skinColor, A_P1_SKIN_NEXT);
+                drawDynamicPill(g, p1PillX, 444f, pillW, pillH, "1P \u00b7 ", skinName(profile.skinColor), profile.skinColor, A_P1_SKIN_NEXT);
             } else {
-                drawDynamicPill(g, p1PillX, 420f, pillW, pillH, "1P \u00b7 ", skinName(profile.skinColor), profile.skinColor, A_P1_SKIN_NEXT);
+                drawDynamicPill(g, p1PillX, 405f, pillW, pillH, "1P \u00b7 ", skinName(profile.skinColor), profile.skinColor, A_P1_SKIN_NEXT);
                 int hIdx = Math.max(0, Math.min(HAIR_NAMES.length - 1, profile.hairStyle));
-                drawDynamicPill(g, p1PillX, 468f, pillW, 38f, "STYLE \u00b7 ", HAIR_NAMES[hIdx], 0xFF4D9BFF, A_P1_HAIR_NEXT);
+                drawDynamicPill(g, p1PillX, 444f, pillW, pillH, "GEAR \u00b7 ", HAIR_NAMES[hIdx], 0xFF4D9BFF, A_P1_HAIR_NEXT);
             }
+            drawDynamicPill(g, p1PillX, 483f, pillW, pillH, "CHARACTER \u00b7 ",
+                    CharacterMotion.NAMES[CharacterMotion.valid(profile.character)], 0xFF51E5FF, A_P1_CHARACTER_NEXT);
         }
 
         // ---- Right Side: CPU / 2P / Boss Stickman + Right Weapon Box -------
@@ -9958,15 +9997,17 @@ public final class Game {
         boolean bossMode = pendingMode == M_BOSS;
         int rightWep = bossMode ? BOSS_WEAPONS[0] : p2WeaponChoice;
 
-        boolean kooutLocal = (pendingMode == M_KOOUT && kooutHumans == 2)
+        boolean objectiveLocal = (pendingMode == M_KOOUT && kooutHumans == 2)
                 || (pendingMode == M_CROWN && crownHumans == 2)
                 || (pendingMode == M_BOMBTAG && bombTagHumans == 2)
                 || (pendingMode == M_GUNGAME && gunGameHumans == 2);
+        boolean p2Human = pendingMode == M_LOCAL || objectiveLocal
+                || (pendingMode == M_PARTY && partyHumans >= 2);
         if (!p2WeaponsOpen) {
             drawWeaponSlotCard(g, rSlotX, slotY, slotW, slotH,
-                    (pendingMode == M_LOCAL || kooutLocal) ? "2P WEAPON" : (bossMode ? "BOSS GEAR" : "CPU WEAPON"),
+                    p2Human ? "2P WEAPON" : (bossMode ? "BOSS GEAR" : "CPU WEAPON"),
                     rightWep, false, A_TOGGLE_P2_WEAPONS,
-                    (pendingMode == M_LOCAL || kooutLocal) ? 0xFF4CC35A : 0xFFFF6B8A);
+                    p2Human ? 0xFF4CC35A : 0xFFFF6B8A);
         }
 
         float p2BaseRight = p2WeaponsOpen ? p2DrawerBounds.left - 10f : (rSlotX - 8f);
@@ -9975,9 +10016,9 @@ public final class Game {
                 : (viewW - 124f);
         float p2Y = p1Y;
         int rightColor = bossMode ? BOSS_COLORS[0]
-                : ((pendingMode == M_LOCAL || kooutLocal) ? localOpponentColor()
+                : (p2Human ? localOpponentColor()
                 : (profile.skinColor == CPU_COLOR ? 0xFFFF6B8A : CPU_COLOR));
-        String rightTag = (pendingMode == M_LOCAL || kooutLocal) ? "2P" : (bossMode ? "IRONCLAD" : "CPU");
+        String rightTag = p2Human ? "2P" : (bossMode ? "IRONCLAD" : "CPU");
 
         if (!p2WeaponsOpen || wide) {
             float mainP2X = (pendingMode == M_PARTY && partyRule != 2 && wide && !p2WeaponsOpen)
@@ -10017,17 +10058,15 @@ public final class Game {
             Fighter of = previewOpponent;
             int shownOppWep = rightWep >= 0 ? rightWep : cycleWep;
             of.color = rightColor;
-            of.hair = (pendingMode == M_LOCAL || kooutLocal) ? profile.p2HairStyle
+            of.hair = p2Human ? profile.p2HairStyle
                     : (bossMode ? BOSS_HAIRS[0] : cpuArchetypeHair(shownOppWep, arenaIndex));
-            of.backGear = (pendingMode == M_LOCAL || kooutLocal) ? profile.p2BackGear
+            of.backGear = p2Human ? profile.p2BackGear
                     : (bossMode ? BOSS_BACK_GEAR[0] : cpuArchetypeBackGear(shownOppWep, arenaIndex));
-            boolean humanPreview = pendingMode == M_LOCAL || kooutLocal
-                    || (pendingMode == M_PARTY && partyHumans >= 2);
-            of.character = humanPreview ? CharacterMotion.valid(profile.p2Character)
+            of.character = p2Human ? CharacterMotion.valid(profile.p2Character)
                     : (bossMode ? CharacterMotion.TRAINED : cpuCharacter(shownOppWep, arenaIndex));
             of.updateCharacterPreview(1f / 60f);
             of.accent = bossMode ? 0xFFFF6B4A
-                    : ((pendingMode == M_LOCAL || kooutLocal) ? 0xFFFF4D6D : cpuArchetypeAccent(shownOppWep));
+                    : (p2Human ? 0xFFFF4D6D : cpuArchetypeAccent(shownOppWep));
             of.weapon = shownOppWep;
             of.reachScale = battleModifier == MOD_GIANT_GEAR ? 1.45f : 1f;
             of.spawnT = 0f;
@@ -10050,53 +10089,57 @@ public final class Game {
                 : (viewW - 16f - pillW);
         if (!p2WeaponsOpen) {
             if (pendingMode == M_LOCAL) {
-                drawDynamicPill(g, p2PillX, 420f, pillW, pillH, "2P \u00b7 ", skinName(localOpponentColor()), localOpponentColor(), A_P2_SKIN_NEXT);
+                drawDynamicPill(g, p2PillX, 405f, pillW, pillH, "2P \u00b7 ", skinName(localOpponentColor()), localOpponentColor(), A_P2_SKIN_NEXT);
                 int p2h = Math.max(0, Math.min(HAIR_NAMES.length - 1, profile.p2HairStyle));
-                drawDynamicPill(g, p2PillX, 468f, pillW, 38f, "STYLE \u00b7 ", HAIR_NAMES[p2h], 0xFFFF6B8A, A_P2_HAIR_NEXT);
+                drawDynamicPill(g, p2PillX, 444f, pillW, pillH, "GEAR \u00b7 ", HAIR_NAMES[p2h], 0xFFFF6B8A, A_P2_HAIR_NEXT);
             } else if (pendingMode == M_KOOUT) {
-                drawSkinOrDiffPill(g, p2PillX, 420f, pillW, pillH,
+                drawSkinOrDiffPill(g, p2PillX, 405f, pillW, pillH,
                         KOOUT_HUMAN_LABELS[kooutHumans], 0xFFFF3864, A_KOOUT_HUMANS);
                 if (kooutHumans == 2) {
-                    drawDynamicPill(g, p2PillX, 468f, pillW, 38f, "2P \u00b7 ", skinName(localOpponentColor()), localOpponentColor(), A_P2_SKIN_NEXT);
+                    drawDynamicPill(g, p2PillX, 444f, pillW, pillH, "2P \u00b7 ", skinName(localOpponentColor()), localOpponentColor(), A_P2_SKIN_NEXT);
                 } else {
                     int diffIdx = Math.max(0, Math.min(DIFF_NAMES.length - 1, profile.difficulty));
-                    drawDynamicPill(g, p2PillX, 468f, pillW, 38f, "CPU \u00b7 ", DIFF_NAMES[diffIdx], DIFF_COLORS[diffIdx], A_DIFF);
+                    drawDynamicPill(g, p2PillX, 444f, pillW, pillH, "CPU \u00b7 ", DIFF_NAMES[diffIdx], DIFF_COLORS[diffIdx], A_DIFF);
                 }
             } else if (pendingMode == M_CROWN) {
-                drawSkinOrDiffPill(g, p2PillX, 420f, pillW, pillH,
+                drawSkinOrDiffPill(g, p2PillX, 405f, pillW, pillH,
                         CROWN_HUMAN_LABELS[crownHumans], 0xFFFFD166, A_CROWN_HUMANS);
                 if (crownHumans == 2) {
-                    drawDynamicPill(g, p2PillX, 468f, pillW, 38f, "2P \u00b7 ", skinName(localOpponentColor()), localOpponentColor(), A_P2_SKIN_NEXT);
+                    drawDynamicPill(g, p2PillX, 444f, pillW, pillH, "2P \u00b7 ", skinName(localOpponentColor()), localOpponentColor(), A_P2_SKIN_NEXT);
                 } else {
                     int diffIdx = Math.max(0, Math.min(DIFF_NAMES.length - 1, profile.difficulty));
-                    drawDynamicPill(g, p2PillX, 468f, pillW, 38f, "CPU \u00b7 ", DIFF_NAMES[diffIdx], DIFF_COLORS[diffIdx], A_DIFF);
+                    drawDynamicPill(g, p2PillX, 444f, pillW, pillH, "CPU \u00b7 ", DIFF_NAMES[diffIdx], DIFF_COLORS[diffIdx], A_DIFF);
                 }
             } else if (pendingMode == M_BOMBTAG) {
-                drawSkinOrDiffPill(g, p2PillX, 420f, pillW, pillH,
+                drawSkinOrDiffPill(g, p2PillX, 405f, pillW, pillH,
                         BOMBTAG_HUMAN_LABELS[bombTagHumans], 0xFFFF6B35, A_BOMBTAG_HUMANS);
                 if (bombTagHumans == 2) {
-                    drawDynamicPill(g, p2PillX, 468f, pillW, 38f, "2P \u00b7 ", skinName(localOpponentColor()), localOpponentColor(), A_P2_SKIN_NEXT);
+                    drawDynamicPill(g, p2PillX, 444f, pillW, pillH, "2P \u00b7 ", skinName(localOpponentColor()), localOpponentColor(), A_P2_SKIN_NEXT);
                 } else {
                     int diffIdx = Math.max(0, Math.min(DIFF_NAMES.length - 1, profile.difficulty));
-                    drawDynamicPill(g, p2PillX, 468f, pillW, 38f, "CPU \u00b7 ", DIFF_NAMES[diffIdx], DIFF_COLORS[diffIdx], A_DIFF);
+                    drawDynamicPill(g, p2PillX, 444f, pillW, pillH, "CPU \u00b7 ", DIFF_NAMES[diffIdx], DIFF_COLORS[diffIdx], A_DIFF);
                 }
             } else if (pendingMode == M_GUNGAME) {
-                drawSkinOrDiffPill(g, p2PillX, 420f, pillW, pillH,
+                drawSkinOrDiffPill(g, p2PillX, 405f, pillW, pillH,
                         GUNGAME_HUMAN_LABELS[gunGameHumans], 0xFF22D3EE, A_GUNGAME_HUMANS);
                 if (gunGameHumans == 2) {
-                    drawDynamicPill(g, p2PillX, 468f, pillW, 38f, "2P \u00b7 ", skinName(localOpponentColor()), localOpponentColor(), A_P2_SKIN_NEXT);
+                    drawDynamicPill(g, p2PillX, 444f, pillW, pillH, "2P \u00b7 ", skinName(localOpponentColor()), localOpponentColor(), A_P2_SKIN_NEXT);
                 } else {
                     int diffIdx = Math.max(0, Math.min(DIFF_NAMES.length - 1, profile.difficulty));
-                    drawDynamicPill(g, p2PillX, 468f, pillW, 38f, "CPU \u00b7 ", DIFF_NAMES[diffIdx], DIFF_COLORS[diffIdx], A_DIFF);
+                    drawDynamicPill(g, p2PillX, 444f, pillW, pillH, "CPU \u00b7 ", DIFF_NAMES[diffIdx], DIFF_COLORS[diffIdx], A_DIFF);
                 }
             } else if (pendingMode == M_PARTY) {
-                drawSkinOrDiffPill(g, p2PillX, 420f, pillW, pillH,
+                drawSkinOrDiffPill(g, p2PillX, 405f, pillW, pillH,
                         PARTY_HUMAN_LABELS[partyHumans], 0xFFFFD166, A_PARTY_HUMANS);
                 int diffIdx = Math.max(0, Math.min(DIFF_NAMES.length - 1, profile.difficulty));
-                drawDynamicPill(g, p2PillX, 468f, pillW, 38f, "CPU \u00b7 ", DIFF_NAMES[diffIdx], DIFF_COLORS[diffIdx], A_DIFF);
+                drawDynamicPill(g, p2PillX, 444f, pillW, pillH, "CPU \u00b7 ", DIFF_NAMES[diffIdx], DIFF_COLORS[diffIdx], A_DIFF);
             } else {
                 int diffIdx = Math.max(0, Math.min(DIFF_NAMES.length - 1, profile.difficulty));
-                drawDynamicPill(g, p2PillX, 420f, pillW, pillH, "CPU \u00b7 ", DIFF_NAMES[diffIdx], DIFF_COLORS[diffIdx], A_DIFF);
+                drawDynamicPill(g, p2PillX, 405f, pillW, pillH, "CPU \u00b7 ", DIFF_NAMES[diffIdx], DIFF_COLORS[diffIdx], A_DIFF);
+            }
+            if (p2Human) {
+                drawDynamicPill(g, p2PillX, 483f, pillW, pillH, "CHARACTER \u00b7 ",
+                        CharacterMotion.NAMES[CharacterMotion.valid(profile.p2Character)], 0xFFFF6B8A, A_P2_CHARACTER_NEXT);
             }
         }
 
@@ -11104,7 +11147,7 @@ public final class Game {
         Canvas c = g.c;
         c.save();
         c.scale(scale, scale);
-        header(g, "CUSTOMIZE");
+        header(g, "CHARACTERS & STYLE");
 
         boolean compact = viewW < 880f;
         float previewLaneW = compact ? 148f : 260f;
@@ -11118,14 +11161,31 @@ public final class Game {
         int activeBackGear = styleTarget == 1 ? profile.p2BackGear : profile.backGear;
         int activeCharacter = CharacterMotion.valid(styleTarget == 1 ? profile.p2Character : profile.character);
 
-        g.size(14);
-        g.text("BODY COLOR", 44, 102, 0xCCFFFFFF);
+        float gap = 6f;
+        float charW = (availW - gap * 3f) / 4f;
+        float charH = compact ? 32f : 38f;
+        float charTop = 132f;
+        float charY = charTop + 10f;
+        g.size(14f);
+        g.text("CHOOSE A CHARACTER", 44f, charTop, 0xFFB7E5FF);
+        for (int i = 0; i < CharacterMotion.COUNT; i++) {
+            chip(g, 44f + i * (charW + gap), charY, charW, charH,
+                    CharacterMotion.NAMES[i], A_CHARACTER_BASE + i,
+                    activeCharacter == i ? 0xFF51E5FF : 0xFF7B8CA8);
+        }
+        g.size(11f);
+        g.text("TAP A NAME  ·  SAME STATS", 44f, charY + charH + 13f, 0xBBDCE6FF);
+
+        float colorTop = charY + charH + 33f;
+        float swatchY = colorTop + 31f;
+        g.size(14f);
+        g.text("BODY COLOR", 44f, colorTop, 0xCCFFFFFF);
         int swatchPerRow = availW >= 430f ? 8 : 4;
         float swStep = Math.min(62f, availW / swatchPerRow);
         float swR = compact ? 18f : 20f;
         for (int i = 0; i < SKINS.length; i++) {
             float x = 62f + (i % swatchPerRow) * swStep;
-            float y = 140f + (i / swatchPerRow) * 48f;
+            float y = swatchY + (i / swatchPerRow) * 48f;
             g.circle(x, y, swR, SKINS[i]);
             g.line.setColor(activeSkin == SKINS[i] ? 0xFFFFC46B : 0x33FFFFFF);
             g.line.setStrokeWidth(activeSkin == SKINS[i] ? 3.5f : 1.8f);
@@ -11135,17 +11195,16 @@ public final class Game {
         }
         int swatchRows = (SKINS.length + swatchPerRow - 1) / swatchPerRow;
 
-        float hairTop = 132f + swatchRows * 48f + 8f;
-        g.size(14);
+        float hairTop = swatchY + swatchRows * 48f;
+        g.size(14f);
         g.text("HEADGEAR", 44f, hairTop, 0xCCFFFFFF);
         int hairPerRow = 5;
-        float hGap = 6f;
-        float btnW = (availW - hGap * (hairPerRow - 1)) / hairPerRow;
+        float btnW = (availW - gap * (hairPerRow - 1)) / hairPerRow;
         float btnH = compact ? 32f : 38f;
-        float stepY = btnH + 6f;
+        float stepY = btnH + gap;
         float firstY = hairTop + 10f;
         for (int i = 0; i < HAIR_NAMES.length; i++) {
-            float x = 44f + (i % hairPerRow) * (btnW + hGap);
+            float x = 44f + (i % hairPerRow) * (btnW + gap);
             float y = firstY + (i / hairPerRow) * stepY;
             chip(g, x, y, btnW, btnH, HAIR_NAMES[i], A_HAIR_BASE + i,
                     activeHair == i ? 0xFFFFC46B : 0xFF8A93A8);
@@ -11153,33 +11212,19 @@ public final class Game {
 
         int hairRows = (HAIR_NAMES.length + hairPerRow - 1) / hairPerRow;
         float bgTop = firstY + hairRows * stepY + 14f;
-        g.size(14);
+        g.size(14f);
         g.text("WINGS & BACK GEAR", 44f, bgTop, 0xFFFFD166);
         int bgPerRow = 4;
-        float bgGap = 6f;
-        float bgW = (availW - bgGap * (bgPerRow - 1)) / bgPerRow;
+        float bgW = (availW - gap * (bgPerRow - 1)) / bgPerRow;
         float bgH = compact ? 32f : 38f;
-        float bgStepY = bgH + 6f;
+        float bgStepY = bgH + gap;
         float bgFirstY = bgTop + 10f;
         for (int i = 0; i < BACK_GEAR_NAMES.length; i++) {
-            float x = 44f + (i % bgPerRow) * (bgW + bgGap);
+            float x = 44f + (i % bgPerRow) * (bgW + gap);
             float y = bgFirstY + (i / bgPerRow) * bgStepY;
             chip(g, x, y, bgW, bgH, BACK_GEAR_NAMES[i], A_BACK_GEAR_BASE + i,
                     activeBackGear == i ? 0xFFFFD166 : 0xFF7B8CA8);
         }
-
-        int bgRows = (BACK_GEAR_NAMES.length + bgPerRow - 1) / bgPerRow;
-        float charTop = bgFirstY + bgRows * bgStepY + 14f;
-        g.size(14);
-        g.text("CHARACTER & MOTION", 44f, charTop, 0xFFB7E5FF);
-        float charY = charTop + 10f;
-        for (int i = 0; i < CharacterMotion.COUNT; i++) {
-            float x = 44f + i * (bgW + bgGap);
-            chip(g, x, charY, bgW, bgH, CharacterMotion.NAMES[i], A_CHARACTER_BASE + i,
-                    activeCharacter == i ? 0xFF51E5FF : 0xFF7B8CA8);
-        }
-        g.size(11f);
-        g.text("SAME STATS  ·  DISTINCT MOVEMENT", 44f, charY + bgH + 17f, 0x99DCE6FF);
 
         // Loop through idle, running and jumping so differences are visible
         // before a match. This separate fighter never touches the simulation.
@@ -11358,7 +11403,7 @@ public final class Game {
                     .append("  \u00b7  Best wave ").append(profile.bestWave)
                     .append("  \u00b7  Boss clears ").append(profile.bossClears);
             g.text(uiText, x, viewH - 30, 0x88FFFFFF);
-            g.text("Stick Duelist v0.4.0 \u00b7 built in Arena Agent Mode", x, viewH - 13, 0x66FFFFFF);
+            g.text(versionLabel, x, viewH - 13, 0x66FFFFFF);
         } else {
             // Footer buttons take most of this row in a square window. Keep
             // the important control-scope note below them instead of drawing
@@ -11471,7 +11516,7 @@ public final class Game {
         btn(g, mx + (mw - 160f) * 0.5f, my + mh - 54f, 160f, 38f,
                 "CLOSE", A_FEEL_CLOSE, 0xFF334155);
         g.size(9.5f);
-        g.textCenter("Weapon timing and hit windows are always unchanged.",
+        g.textCenter("These visual switches do not change match speed or hit windows.",
                 mx + mw * 0.5f, my + mh - 12f, 0x88CBD5E1);
     }
 
@@ -11641,17 +11686,19 @@ public final class Game {
         uiBtnCount = 0;
         float pw = 340;
         float px = (viewW - pw) / 2;
-        float py = 90;
-        g.rrect(px, py, pw, 360, 18, 0xFF141C2C);
-        g.rrectStroke(px, py, pw, 360, 18, 2, 0x33FFFFFF);
+        float py = 62;
+        g.rrect(px, py, pw, 416, 18, 0xFF141C2C);
+        g.rrectStroke(px, py, pw, 416, 18, 2, 0x33FFFFFF);
         g.size(26);
         g.textCenter("PAUSED", viewW / 2, py + 52, 0xFFFFFFFF);
         float bx = px + 30;
         float bw = pw - 60;
         btn(g, bx, py + 82, bw, 48, "RESUME", A_RESUME, 0xFF9BE86B);
-        btn(g, bx, py + 138, bw, 48, "RESTART", A_RESTART, 0xFF4D9BFF);
-        btn(g, bx, py + 194, bw, 48, isFootball() ? "RESET PITCH" : "CHANGE ARENA", A_MAPS_FROM_PAUSE, 0xFF7D8BFF);
-        btn(g, bx, py + 250, bw, 48, "QUIT TO MENU", A_QUIT, 0xFFFF6B8A);
+        uiText.clear().append("SPEED: ").append(Profile.PACE_LABELS[Profile.validPace(profile.matchPace)]).append("  >");
+        btn(g, bx, py + 138, bw, 48, uiText, A_MATCH_PACE, 0xFF38BDF8);
+        btn(g, bx, py + 194, bw, 48, "RESTART", A_RESTART, 0xFF4D9BFF);
+        btn(g, bx, py + 250, bw, 48, isFootball() ? "RESET PITCH" : "CHANGE ARENA", A_MAPS_FROM_PAUSE, 0xFF7D8BFF);
+        btn(g, bx, py + 306, bw, 48, "QUIT TO MENU", A_QUIT, 0xFFFF6B8A);
         c.restore();
     }
 

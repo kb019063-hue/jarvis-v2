@@ -44,6 +44,7 @@ run SurfacePerformanceAudit
 run SkillReliabilityAudit
 run RealismAudit
 run CharacterMotionAudit
+run PaceAudit
 run CombatFeelAudit
 run MultiTouchAudit
 run TestMirror

@@ -47,11 +47,25 @@ public final class Profile {
     };
     /** Fixed internal render scale for the non-AUTO modes. */
     public static final float[] QUALITY_SCALES = { 1f, 1f, 0.82f, 0.55f };
+
+    /** Match pacing is global to the simulation, not a fighter/CPU stat. */
+    public static final int PACE_NORMAL = 0;
+    public static final int PACE_SLOW = 1;
+    public static final int PACE_SLOWER = 2;
+    public static final int PACE_DEFAULT = PACE_SLOW;
+    public static final int PACE_COUNT = 3;
+    public static final int[] PACE_PERCENT = { 100, 80, 65 };
+    public static final String[] PACE_LABELS = { "NORMAL 100%", "SLOW 80%", "SLOWER 65%" };
+    public static int validPace(int value) {
+        return value >= 0 && value < PACE_COUNT ? value : PACE_DEFAULT;
+    }
+
     public static final String DEV_UNLOCK_CODE = "7777";
 
     public boolean fixedStick = false;
     public int controlConfig = CTRL_CONFIG_B;
     public int quality = QUALITY_AUTO;
+    public int matchPace = PACE_DEFAULT;
 
     /**
      * v0.4.0 combat feel. All three are cosmetic/readability only - none of
@@ -134,6 +148,7 @@ public final class Profile {
         fixedStick = sp.getBoolean("fixedstick", false);
         controlConfig = Math.max(0, Math.min(1, sp.getInt("ctrl_cfg", CTRL_CONFIG_B)));
         quality = Math.max(0, Math.min(QUALITY_COUNT - 1, sp.getInt("quality", QUALITY_AUTO)));
+        matchPace = validPace(sp.getInt("match_pace", PACE_DEFAULT));
         feelRealism = sp.getBoolean("feel_realism", true);
         feelReadAttacks = sp.getBoolean("feel_read", true);
         feelReduceEffects = sp.getBoolean("feel_reduce", false);
@@ -449,6 +464,7 @@ public final class Profile {
         e.putBoolean("fixedstick", fixedStick);
         e.putInt("ctrl_cfg", controlConfig);
         e.putInt("quality", quality);
+        e.putInt("match_pace", validPace(matchPace));
         e.putBoolean("feel_realism", feelRealism);
         e.putBoolean("feel_read", feelReadAttacks);
         e.putBoolean("feel_reduce", feelReduceEffects);

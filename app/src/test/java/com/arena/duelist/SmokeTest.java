@@ -179,6 +179,21 @@ public class SmokeTest {
     }
 
     @Test
+    public void characterAndPaceControlsAreVisibleInLobbyAndPause() {
+        boot();
+        assertTrue(tapAction("A_QUICK"));
+        assertTrue(tapAction(Game.A_P1_CHARACTER_NEXT));
+        shot("30-character-pace-lobby");
+        assertEquals(CharacterMotion.EVERYDAY, game.profile.character);
+        assertTrue(tapAction("A_START_MATCH"));
+        game.suspend();
+        shot("31-match-pace-pause");
+        assertTrue(tapAction(Game.A_MATCH_PACE));
+        assertEquals(Profile.PACE_SLOWER, game.profile.matchPace);
+        assertTrue(game.debugPaused());
+    }
+
+    @Test
     public void localDuelAndSurvival() {
         boot();
         game.debugStartMatch(1, 5);

@@ -3,12 +3,13 @@ import java.lang.reflect.*;
 
 /**
  * Executes every @Test method in the Robolectric/JUnit suites
- * (FootballRegressionTest, PlayabilityTest, SmokeTest) directly against the
+ * (including MatchPaceTest, FootballRegressionTest and SmokeTest) against the
  * headless stubs so offline builds run all unit assertions, not just javac.
  */
 public final class JUnitSuite {
     private static final String[] SUITES = {
             "com.arena.duelist.CharacterMotionTest",
+            "com.arena.duelist.MatchPaceTest",
             "com.arena.duelist.FootballRegressionTest",
             "com.arena.duelist.PlayabilityTest",
             "com.arena.duelist.SmokeTest",
