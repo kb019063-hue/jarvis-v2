@@ -6,6 +6,12 @@ A native Android 2D stick-fighting game inspired by Neron's Brother's *Supreme D
 
 **Install (latest test build):** download the APK from the [latest release](https://github.com/kb019063-hue/jarvis-v2/releases/latest) and side-load it on Android 7.0 or newer (allow unknown sources). Landscape, touch-only and offline. From v0.4.3 the debug APKs use a stable, deliberately public test signing key so later compatible builds can update in place. The first stable-key build cannot update an older build signed by a different key; uninstalling an old build erases its local data. Install these public-key test APKs only from this repository; they are not store-ready production packages. See [test signing](tools/test-signing/README.md) and the [current bug hunt and performance audit](docs/BUG-HUNT-CURRENT.md).
 
+## Arcade UI refresh (0.4.6)
+
+The title screen now shows full mode names, labelled Settings/Help/Rewards shortcuts and clearer mode cards. Settings have explicit ON/OFF switches; the guide is grouped into movement, controls, attacks and mode rules. The lobby's character choices and other tappable pills are easier to recognize. The match HUD separates fighters' names, weapon and ammunition from the central clock and score, and keeps its labels within their lanes on square as well as landscape screens.
+
+This is a presentation update: movement, attack inputs, match speed, CPU difficulty, weapons and balance are unchanged. Config B is still 1P combat only; Local Duel, 2–4 human Party, two-human objective modes and Football use Config A. One-human Party combat can use Config B. [Implementation and verification details](docs/IMPLEMENTATION-0.4.6.md).
+
 ## Characters and match speed (0.4.5)
 
 - Tap **CHARACTERS** on the bottom-left of the title screen, then tap **Classic**, **Everyday**, **Trained**, or **Ninja**. Use the **1P / 2P** buttons to choose whose character to change. Colors, headgear, back gear and weapons remain separate.
@@ -26,6 +32,7 @@ The Robolectric suite renders real game frames to PNG on every CI push; these ar
 | ![Countdown](docs/screenshots/02-quick-fight.png) | ![K.O.](docs/screenshots/03-hit-and-hud.png) |
 | ![Weapon picker](docs/screenshots/10-weapon-picker.png) | ![Arena picker](docs/screenshots/10b-arena-picker.png) |
 | ![Arsenal](docs/screenshots/11-arsenal.png) | ![Settings](docs/screenshots/13-settings.png) |
+| ![Square guide](docs/screenshots/33-arcade-guide-square.png) | ![Square match HUD](docs/screenshots/34-arcade-hud-square.png) |
 | ![Lava Core](docs/screenshots/08-lava-core.png) | ![How to play](docs/screenshots/15-how-to-play.png) |
 | ![Knockdown](docs/screenshots/18-knockdown.png) | ![Recovered](docs/screenshots/19-recovered.png) |
 | ![Football CPU](docs/screenshots/23-football-cpu.png) | ![Football local](docs/screenshots/24-football-local.png) |
@@ -512,7 +519,7 @@ gradle assembleDebug
 gradle testDebugUnitTest
 ```
 
-No Gradle wrapper is committed. CI installs Gradle 8.7 and the SDK, then publishes `stick-duelist-<run>.apk`. The current version is `0.4.3`; local debug builds default to `versionCode 41` and CI APKs use `100000 + GITHUB_RUN_NUMBER`. CI verifies two separately assembled APKs share the pinned public test-signing certificate and use increasing version codes.
+No Gradle wrapper is committed. CI installs Gradle 8.7 and the SDK, then publishes `stick-duelist-<run>.apk`. The current version is `0.4.6`; local debug builds default to `versionCode 44` and CI APKs use `100000 + GITHUB_RUN_NUMBER`. CI verifies two separately assembled APKs share the pinned public test-signing certificate and use increasing version codes.
 
 ## Structure
 

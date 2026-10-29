@@ -6,7 +6,7 @@ plugins {
 // cannot accidentally become Android version-code downgrades. Local builds use
 // the human-maintained version below; see tools/test-signing/README.md.
 def ciRunNumber = System.getenv('GITHUB_RUN_NUMBER')
-def testVersionCode = 43
+def testVersionCode = 44
 if (ciRunNumber != null && !ciRunNumber.isEmpty()) {
     if (!(ciRunNumber ==~ /[0-9]+/)) {
         throw new GradleException('GITHUB_RUN_NUMBER must be a positive integer')
@@ -27,7 +27,7 @@ android {
         minSdk 24
         targetSdk 34
         versionCode testVersionCode
-        versionName '0.4.5'
+        versionName '0.4.6'
     }
 
     // Deliberately PUBLIC debug-only key for the public sideloaded test APK.
