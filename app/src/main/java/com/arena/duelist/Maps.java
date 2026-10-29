@@ -11,6 +11,19 @@ public final class Maps {
     public static final int HAZ_LAVA = 1;
     public static final int HAZ_SPIKES = 2;
 
+    // Backdrop families are visual only; arena geometry remains independent.
+    static final int SCENE_CITY = 0;
+    static final int SCENE_FORGE = 1;
+    static final int SCENE_SKY = 2;
+    static final int SCENE_ICE = 3;
+    static final int SCENE_GROVE = 4;
+    static final int SCENE_SPACE = 5;
+    static final int SCENE_SHRINE = 6;
+    static final int SCENE_TECH = 7;
+    static final int SCENE_MIRAGE = 8;
+    static final int SCENE_STADIUM = 9;
+    private static final float ARENA_WING = 240f;
+
     public static final int CUSTOM_MAX_PLATFORMS = 17; // includes the guaranteed floor
     public static final int CUSTOM_MAX_HAZARDS = 6;
     public static final int CUSTOM_MAX_PADS = 4;
@@ -258,6 +271,7 @@ public final class Maps {
         public final String name;
         public int skyTop, skyBottom, ground, accent, deco;
         public int themeIdx;
+        int scenery = SCENE_SKY;
         public final RectF bounds;
         public final ArrayList<Platform> platforms = new ArrayList<Platform>();
         public final ArrayList<Hazard> hazards = new ArrayList<Hazard>();
@@ -287,6 +301,11 @@ public final class Maps {
             this.spawnBx = sbx;
             this.spawnAy = say;
             this.spawnBy = say;
+        }
+
+        Arena scenery(int value) {
+            scenery = value;
+            return this;
         }
 
         Arena add(float x, float y, float w, float h, int style) {
@@ -370,7 +389,7 @@ public final class Maps {
 
     public static final Arena FOOTBALL = new Arena("Football Stadium",
             0xFF163B54, 0xFF3C9364, 0xFF24583D, 0xFFB6F59C, 0xFF2A684A,
-            1400, 820, 400, 1000, 560).add(-90, 640, 1580, 180, 1);
+            1400, 820, 400, 1000, 560).add(-90, 640, 1580, 180, 1).scenery(SCENE_STADIUM);
 
     public static final Arena[] ALL = build();
 
@@ -383,6 +402,7 @@ public final class Maps {
                 THEME_PALETTES[1][3], THEME_PALETTES[1][4],
                 2200, 1000, 820, 1380, 790);
         a.themeIdx = 1;
+        a.scenery = SCENE_CITY;
         resetCustomArena(a, false);
         return a;
     }
@@ -396,6 +416,13 @@ public final class Maps {
         a.ground = p[2];
         a.accent = p[3];
         a.deco = p[4];
+        switch (t) {
+            case 0: case 1: a.scenery = SCENE_CITY; break;
+            case 2: a.scenery = SCENE_FORGE; break;
+            case 3: a.scenery = SCENE_ICE; break;
+            case 4: a.scenery = SCENE_TECH; break;
+            default: a.scenery = SCENE_SPACE; break;
+        }
     }
 
     /** Resets a custom arena to either a starter 3-tier blueprint or a clean base floor. */
@@ -677,17 +704,87 @@ public final class Maps {
         return out;
     }
 
+    /**
+     * Extend both sides without stretching the existing central fight space or
+     * invalidating saved custom maps. Each wing has a reachable ledge and a
+     * symmetric, themed interactive: no new hazard crosses the spawn route.
+     */
+    private static void expandArena(Arena a, int index) {
+        Platform floor = a.platforms.get(0);
+        float oldLeft = floor.r.left, oldRight = floor.r.right, top = floor.r.top;
+        a.bounds.left -= ARENA_WING;
+        a.bounds.right += ARENA_WING;
+        a.platforms.set(0, new Platform(floor.baseX - ARENA_WING, floor.baseY,
+                floor.w + 2f * ARENA_WING, floor.h, floor.style));
+        for (int i = 0; i < a.hazards.size(); i++) {
+            Hazard h = a.hazards.get(i);
+            float dx = h.r.right <= oldLeft + 1f ? -ARENA_WING
+                    : (h.r.left >= oldRight - 1f ? ARENA_WING : 0f);
+            if (dx != 0f) a.hazards.set(i, new Hazard(h.r.left + dx, h.r.top,
+                    h.r.width(), h.r.height(), h.type));
+        }
+        // Existing edge portals and bumpers must stay at the new edges. Leaving
+        // them in the middle of the added approach can trap CPU routes in a
+        // warp/bounce loop and puts a danger in what used to be the safe floor.
+        for (int i = 0; i < a.portals.size(); i++) {
+            PortalPair p = a.portals.get(i);
+            if (p.ax <= oldLeft + 100f && p.bx >= oldRight - 100f) {
+                a.portals.set(i, new PortalPair(p.ax - ARENA_WING, p.ay,
+                        p.bx + ARENA_WING, p.by, p.color));
+            }
+        }
+        for (int i = 0; i < a.bumpers.size(); i++) {
+            Bumper b = a.bumpers.get(i);
+            if (b.y > top - 180f && (b.x < oldLeft || b.x > oldRight)) {
+                float dx = b.x < oldLeft ? -ARENA_WING : ARENA_WING;
+                a.bumpers.set(i, new Bumper(b.x + dx, b.y, b.r, b.bounce, b.color));
+            }
+        }
+        // Four measured layouts, rather than stretching the old ledges:
+        // each wing is reachable in one jump and both sides are symmetric.
+        float wingWidth = 220f + (index % 4) * 20f;
+        float rise = 105f + (index % 3) * 15f;
+        float wingY = top - rise;
+        float left = oldLeft - 65f, right = oldRight + 65f;
+        float leftX = left - wingWidth * 0.5f, rightX = right - wingWidth * 0.5f;
+        int style = a.platforms.size() > 1 ? a.platforms.get(1).style : floor.style;
+        int feature = index % 6;
+        if (feature == 3) {
+            a.addMoving(leftX, wingY, wingWidth, 20f, style, 16f, 0f, 0.9f, 0f);
+            a.addMoving(rightX, wingY, wingWidth, 20f, style, 16f, 0f, 0.9f, 3.14159f);
+        } else {
+            a.add(leftX, wingY, wingWidth, 20f, style);
+            a.add(rightX, wingY, wingWidth, 20f, style);
+        }
+        switch (feature) {
+            case 0:
+                a.pad(left, top, 62f).pad(right, top, 62f);
+                break;
+            case 1:
+                a.belt(oldLeft - 205f, top, 120f, 115f)
+                        .belt(oldRight + 85f, top, 120f, -115f);
+                break;
+            case 2:
+                a.pylon(left, wingY, a.accent).pylon(right, wingY, a.accent);
+                break;
+            case 3:
+                // The paired moving ledges are the interactive feature here.
+                break;
+            case 4:
+                a.bumper(left, wingY - 85f, 22f, 500f, a.accent)
+                        .bumper(right, wingY - 85f, 22f, 500f, a.accent);
+                break;
+            default:
+                a.wind(oldLeft - 175f, top - 225f, 120f, 220f, 0f, -750f)
+                        .wind(oldRight + 55f, top - 225f, 120f, 220f, 0f, -750f);
+                break;
+        }
+    }
+
     private static Arena[] build() {
-        // Screens are 2.2-2.4x wider than they are tall, so arenas are too:
-        // that ratio is what lets the camera fit both fighters without showing
-        // a band of empty world above and below the map.
-        //
-        // Every arena is a three-tier climb. Steps between tiers are <= 140 px
-        // against a 177 px jump apex, and neighbouring ledges are always within
-        // one jump of each other, so there is no platform a player cannot reach.
-        // Hazards only ever flank the fighting floor, never cross it: a route
-        // that needs a hazard jump is a route the CPU cannot use.
-        return new Arena[] {
+        // Existing middle lanes remain intact. Expanded wings are added after
+        // construction, with accessible platforms and mirrored interactions.
+        Arena[] arenas = new Arena[] {
             new Arena("Rooftop Dusk", 0xFF2B1B4A, 0xFFF2885C, 0xFF3A2A3A, 0xFFE8A06B, 0xFF6B4A7A,
                     2200, 980, 836, 1364, 770)
                     .add(0, 800, 2200, 180, 0)
@@ -1029,6 +1126,21 @@ public final class Maps {
                     .pad(760, 860, 72).pad(1640, 860, 72)
                     .haz(0, 900, 180, 160, HAZ_LAVA).haz(2220, 900, 180, 160, HAZ_LAVA)
         };
+        int[] scenery = {
+            SCENE_CITY, SCENE_CITY, SCENE_FORGE, SCENE_SKY, SCENE_ICE,
+            SCENE_GROVE, SCENE_SPACE, SCENE_FORGE, SCENE_SHRINE, SCENE_SPACE,
+            SCENE_SKY, SCENE_TECH, SCENE_TECH, SCENE_SPACE, SCENE_CITY,
+            SCENE_SHRINE, SCENE_SPACE, SCENE_SKY, SCENE_TECH, SCENE_SKY,
+            SCENE_SPACE, SCENE_TECH, SCENE_FORGE, SCENE_SPACE, SCENE_SKY,
+            SCENE_GROVE, SCENE_SKY, SCENE_TECH, SCENE_TECH, SCENE_ICE,
+            SCENE_FORGE, SCENE_STADIUM, SCENE_SHRINE, SCENE_TECH, SCENE_MIRAGE,
+            SCENE_SPACE
+        };
+        for (int i = 0; i < arenas.length; i++) {
+            arenas[i].scenery = scenery[i];
+            expandArena(arenas[i], i);
+        }
+        return arenas;
     }
 
     private Maps() {

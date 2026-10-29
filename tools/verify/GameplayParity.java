@@ -4,11 +4,11 @@ import com.arena.duelist.*;
 import java.lang.reflect.*;
 
 /**
- * Deterministic authoritative combat trace shared by v0.3.33 and v0.4.0.
- * tools/headless/parity-baseline runs this SAME compiled probe against each
- * source tree in a fresh JVM and diffs the signatures. Cosmetics and dead-body
- * art are excluded; HP, timers, AI-driven movement, body hitboxes and shots
- * are included every frame. This intentionally does not reference CombatFeel.
+ * Deterministic authoritative combat trace. The --neutral option supplies the
+ * same wide, flat custom arena on both source trees so intentional changes to
+ * curated maps do not masquerade as combat-balance changes.
+ * Cosmetics and dead-body art are excluded; HP, timers, AI-driven movement,
+ * body hitboxes and shots are included every frame.
  */
 public final class GameplayParity {
     static final Class<?>[] NONE = new Class<?>[0];
@@ -30,7 +30,7 @@ public final class GameplayParity {
         void add(int v) { n ^= v; n *= 0x100000001b3L; }
         void add(float v) { add(Float.floatToIntBits(v)); }
     }
-    static void run(int pWeapon, int cpuWeapon, long seed) {
+    static void run(int pWeapon, int cpuWeapon, long seed, boolean neutral) {
         Game.Host host = new Game.Host() {
             public void announce(String s) { }
             public void setBright(boolean b) { }
@@ -48,7 +48,23 @@ public final class GameplayParity {
         call(g, "debugSuppressPickups", NONE);
         Fighter a = (Fighter) call(g, "debugFighter", new Class<?>[]{int.class}, 0);
         Fighter b = (Fighter) call(g, "debugFighter", new Class<?>[]{int.class}, 1);
-        float floor = Maps.ALL[0].platforms.get(0).r.top - Fighter.FEET;
+        Maps.Arena stage = Maps.ALL[0];
+        if (neutral) {
+            stage = Maps.createCustomArena();
+            Maps.resetCustomArena(stage, true);
+            // Keep the whole trace on level ground; this is a combat comparison,
+            // not a test of the deliberately changed arena boundaries.
+            stage.bounds.left = -10000f; stage.bounds.right = 12200f;
+            Maps.Platform neutralFloor = stage.platforms.get(0);
+            stage.platforms.set(0, new Maps.Platform(-10000f, neutralFloor.r.top, 22200f,
+                    neutralFloor.r.height(), neutralFloor.style));
+            try {
+                Field arena = Game.class.getDeclaredField("arena");
+                arena.setAccessible(true);
+                arena.set(g, stage);
+            } catch (Exception e) { throw new RuntimeException(e); }
+        }
+        float floor = stage.platforms.get(0).r.top - Fighter.FEET;
         a.reset(650f, floor); b.reset(770f, floor);
         a.giveWeapon(pWeapon); b.giveWeapon(cpuWeapon);
         a.health = a.maxHealth = 10000f; b.health = b.maxHealth = 10000f;
@@ -96,8 +112,9 @@ public final class GameplayParity {
                 + " shotFrames=" + shotFrames + " damage=" + damage);
     }
     public static void main(String[] args) {
-        run(Weapons.SWORD, Weapons.BOW, 873L);
-        run(Weapons.PISTOL, Weapons.HAMMER, 384L);
-        run(Weapons.SPEAR, Weapons.KATANA, 123L);
+        boolean neutral = args.length > 0 && "--neutral".equals(args[0]);
+        run(Weapons.SWORD, Weapons.BOW, 873L, neutral);
+        run(Weapons.PISTOL, Weapons.HAMMER, 384L, neutral);
+        run(Weapons.SPEAR, Weapons.KATANA, 123L, neutral);
     }
 }

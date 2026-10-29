@@ -144,6 +144,17 @@ public final class QualityAudit {
         return sink.ops;
     }
 
+    static int backdropOps(Game g) {
+        CountSink sink = new CountSink();
+        Canvas.SINK = sink;
+        try {
+            call(g, "drawBackdrop", new Class<?>[] { Painter.class }, new Painter(new Canvas()));
+        } finally {
+            Canvas.SINK = null;
+        }
+        return sink.ops;
+    }
+
     /** Snapshot of every live hitbox, for comparing full-res vs scaled draws. */
     @SuppressWarnings("unchecked")
     static String hitboxes(Game g) {
@@ -260,18 +271,18 @@ public final class QualityAudit {
                     "full=" + full + " low=" + lite);
             check("low-detail still draws a real scene", lite > 40, "ops=" + lite);
 
-            // The city backdrop emits ~260 primitives at full detail (29
-            // buildings x 9 rects). Halving that is the point of low detail.
+            // Measure the backdrop itself, not the many unchanged fighters,
+            // controls and platforms that also contribute to full-frame counts.
             Game cityHi = inMatch(2280, 1080);
             cityHi.profile.quality = Profile.QUALITY_HIGH;
             switchArena(cityHi, 1);
-            int cityFull = countOps(cityHi);
+            int cityFull = backdropOps(cityHi);
             Game cityLo = inMatch(2280, 1080);
             cityLo.profile.quality = Profile.QUALITY_PERFORMANCE;
             switchArena(cityLo, 1);
-            int cityLite = countOps(cityLo);
-            check("low detail halves decoration-heavy backdrop cost",
-                    cityLite < cityFull * 0.6f,
+            int cityLite = backdropOps(cityLo);
+            check("low detail halves the city backdrop's draw operations",
+                    cityLite < cityFull * 0.6f && cityFull <= 60,
                     "full=" + cityFull + " low=" + cityLite);
         }
 

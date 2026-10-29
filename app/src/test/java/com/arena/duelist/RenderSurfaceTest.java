@@ -74,6 +74,58 @@ public class RenderSurfaceTest {
     }
 
     @Test
+    public void distinctSceneryFamiliesRasterizeInBothQualityModes() throws Exception {
+        long previous = 0;
+        for (int map : new int[] { 0, 2, 3, 6 }) { // city, lava, sky, orbital
+            for (int quality : new int[] { Profile.QUALITY_HIGH, Profile.QUALITY_PERFORMANCE }) {
+                Game g = game();
+                g.debugStartMatch(1, map);
+                g.debugStartFight();
+                g.profile.quality = quality;
+                Bitmap bitmap = Bitmap.createBitmap(1200, 540, Bitmap.Config.ARGB_8888);
+                java.lang.reflect.Method method = Game.class.getDeclaredMethod("drawBackdrop", Painter.class);
+                method.setAccessible(true);
+                method.invoke(g, new Painter(new Canvas(bitmap)));
+                int painted = 0;
+                long signature = 17;
+                for (int y = 110; y < 370; y += 6) {
+                    for (int x = 0; x < 1200; x += 6) {
+                        int pixel = bitmap.getPixel(x, y);
+                        if ((pixel >>> 24) != 0) painted++;
+                        signature = 31 * signature + pixel;
+                    }
+                }
+                assertTrue("scenery is visible for map " + map + " quality " + quality, painted > 25);
+                if (quality == Profile.QUALITY_HIGH) {
+                    if (previous != 0) assertTrue("scenery families must look different", previous != signature);
+                    previous = signature;
+                }
+            }
+        }
+    }
+
+    @Test
+    public void expandedWingPadDrawsWhenOnCamera() throws Exception {
+        Game g = game();
+        g.debugStartMatch(1, 0);
+        g.debugStartFight();
+        Maps.JumpPad pad = Maps.ALL[0].pads.get(Maps.ALL[0].pads.size() - 2);
+        for (String name : new String[] { "camX", "camY", "zoom" }) {
+            java.lang.reflect.Field field = Game.class.getDeclaredField(name);
+            field.setAccessible(true);
+            field.setFloat(g, name.equals("camX") ? pad.x - 200f : name.equals("camY") ? pad.y - 250f : 1f);
+        }
+        Bitmap bitmap = Bitmap.createBitmap(1200, 540, Bitmap.Config.ARGB_8888);
+        Canvas canvas = new Canvas(bitmap);
+        canvas.translate(-(pad.x - 200f), -(pad.y - 250f));
+        java.lang.reflect.Method method = Game.class.getDeclaredMethod("drawArena", Painter.class);
+        method.setAccessible(true);
+        method.invoke(g, new Painter(canvas));
+        assertEquals("the culling pass must not erase a visible wing pad", 0xFF39ECFF,
+                bitmap.getPixel(200, 247));
+    }
+
+    @Test
     public void surfaceSizeTransitionsAndBitmapFallbackCoverEveryFrame() {
         Game g = game();
         g.profile.quality = Profile.QUALITY_PERFORMANCE;

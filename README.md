@@ -113,7 +113,7 @@ Basic ranged attacks consume their displayed ammo. Skills use their own cooldown
 
 ### Arenas (current roster: 36 curated stages)
 
-Rooftop Dusk, Neon Alley, Lava Core, Sky Temple, Frozen Lake, Bamboo Grove, Orbital Deck, Volcano Rim, Dojo Night and Chaos Pit are the 10 foundational arenas; the current curated roster has 36 stages. `Maps.java` is the source of truth for the complete list. Later stages add moving platforms, bumpers, portals, wind zones, skill pylons, laser gates and patrolling sawblades. The 0.3.9-era arenas were rebuilt around wide three-tier layouts; the full current roster is not limited to that original ten-map layout. The camera zooms to keep both fighters framed while respecting arena bounds.
+Rooftop Dusk, Neon Alley, Lava Core, Sky Temple, Frozen Lake, Bamboo Grove, Orbital Deck, Volcano Rim, Dojo Night and Chaos Pit are the 10 foundational arenas; the current curated roster has 36 stages. `Maps.java` is the source of truth for the complete list. In v0.4.2, all 36 gain wider wings with mirrored ledges and paired interactions, plus themed scenery. The camera tracks living fighters through jumps, edges and falls, including 3–4-player Party framing. Custom-map and football geometry stay unchanged. See [`docs/IMPLEMENTATION-0.4.2.md`](docs/IMPLEMENTATION-0.4.2.md).
 
 ### Modes
 
@@ -252,9 +252,9 @@ football termination, pause/resume input, purchase charging and persistence.
 Numbers and the four probe mistakes I made and corrected:
 [docs/IMPLEMENTATION-0.3.10.md](docs/IMPLEMENTATION-0.3.10.md).
 
-## Maps and camera in 0.3.9
+## Maps and camera in 0.3.9 (historical)
 
-The ten arenas were 1,300–1,500 px wide with three surfaces and two tiers, and
+The camera and arena bounds described here were superseded in v0.4.2; see the current arena section above. In 0.3.9, the ten arenas were 1,300–1,500 px wide with three surfaces and two tiers, and
 the camera could never zoom in because the whole map already fit on screen —
 so every match looked the same and the maps felt cramped. They are now
 1,900–2,400 px wide with **three tiers and 51 platforms**, and the camera frames
@@ -437,7 +437,7 @@ See [the playability notes](docs/IMPLEMENTATION-0.3.1.md). This remains a test b
 
 ## Validation
 
-The repository currently contains **155 authored Robolectric test methods across four suites**, plus a separate headless verification battery. Coverage spans combat, all weapon skills, CPU navigation, every arena, match/football timing and scoring, persistence, menus, multi-touch, rendering, gameplay timing, and the on-device diagnostics recorder. New audit regressions cover Daily Bounty lobby restoration/restarts, maximum custom-map round-trips and invalid geometry, successful double-flick/held-nudge evades and cancellation, Tesla Arc shield-break bookkeeping, active/idle display policy, SoundPool load completion, TTS language fallback, jump height/buffering/coyote time, allocation-free HUD/title text, Config B's 1P-only scope, once-per-round Burst Escape, Crown Rush K.O. attribution, corrupt preference ordinals, four-pointer 4P multi-touch, on-device frame telemetry, JSONL report export, adaptive render scale and skill input buffering. See [`docs/DEVICE-VALIDATION.md`](docs/DEVICE-VALIDATION.md) for the physical-device soak protocol.
+The repository currently contains **158 authored Robolectric test methods across four suites**, plus a separate headless verification battery. Coverage spans combat, all weapon skills, CPU navigation, every arena, match/football timing and scoring, persistence, menus, multi-touch, rendering, gameplay timing, and the on-device diagnostics recorder. New audit regressions cover Daily Bounty lobby restoration/restarts, maximum custom-map round-trips and invalid geometry, successful double-flick/held-nudge evades and cancellation, Tesla Arc shield-break bookkeeping, active/idle display policy, SoundPool load completion, TTS language fallback, jump height/buffering/coyote time, allocation-free HUD/title text, Config B's 1P-only scope, once-per-round Burst Escape, Crown Rush K.O. attribution, corrupt preference ordinals, four-pointer 4P multi-touch, on-device frame telemetry, JSONL report export, adaptive render scale and skill input buffering. See [`docs/DEVICE-VALIDATION.md`](docs/DEVICE-VALIDATION.md) for the physical-device soak protocol.
 
 ### Device diagnostics recorder (no ADB required)
 
@@ -445,7 +445,7 @@ The repository currently contains **155 authored Robolectric test methods across
 
 ### Adaptive graphics quality & skill input buffering (0.3.33)
 
-The first real-device report (a HUAWEI ANE-LX1 on Android 9) recorded ~23 game-loop frames/s and 100% loop work intervals over budget at 2280x1080; see [`docs/device-reports/ANE-LX1-20261026-analysis.md`](docs/device-reports/ANE-LX1-20261026-analysis.md). `v0.3.33` introduced **Settings → GRAPHICS: AUTO**. In v0.4.1, AUTO responds faster and requests scales of 1.00 / 0.82 / 0.66 / 0.55; HIGH, BALANCED and PERFORMANCE are fixed choices. Android can composite a smaller Surface buffer directly, avoiding a full-screen software blit; the old bitmap path remains a fallback. A 360-pixel-height floor protects small-screen labels. Logical coordinates, hitboxes and pointer maths are unchanged. Reduced tiers also thin background detail and costly impact effects. Real-device performance remains unverified.
+The first real-device report (a HUAWEI ANE-LX1 on Android 9) recorded ~23 game-loop frames/s and 100% loop work intervals over budget at 2280x1080; see [`docs/device-reports/ANE-LX1-20261026-analysis.md`](docs/device-reports/ANE-LX1-20261026-analysis.md). `v0.3.33` introduced **Settings → GRAPHICS: AUTO**. In v0.4.1, AUTO responds faster and requests scales of 1.00 / 0.82 / 0.66 / 0.55; HIGH, BALANCED and PERFORMANCE are fixed choices. Android can composite a smaller Surface buffer directly, avoiding a full-screen software blit; the old bitmap path remains a fallback. A 360-pixel-height floor protects small-screen labels. Logical coordinates, hitboxes and pointer maths are unchanged. Reduced tiers also thin background detail and costly impact effects. The player reports v0.4.1 feels smooth on AUTO; no later physical-device FPS measurement is available.
 
 The same release fixes the reported "special skill button sometimes doesn't activate". A human skill press is now buffered for 0.45 s across hitstun, mantles, respawn protection and the end of cooldown, and retried every frame; the button shows **QUEUED** or **COOLDOWN 2.3s** instead of failing silently. New `skill_*` and `quality_auto_*` events appear in the JSONL report so the next soak can verify the fix. Full detail: [`docs/IMPLEMENTATION-0.3.33.md`](docs/IMPLEMENTATION-0.3.33.md).
 
@@ -453,7 +453,11 @@ The same release fixes the reported "special skill button sometimes doesn't acti
 
 All 50 weapons now use eight visual weapon families with inertial follow-through, two-bone arms, weight transfer, tip trails and impact reactions. Hits add directional sparks, arcing damage numbers, material-pitched audio and a short cosmetic impact echo. K.O.s get contextual, tap-dismissible feedback rather than a slow-motion cutscene. Heat, combo breaks, last-stand breathing, near misses, surface marks, rare finishes and Quick Fight rivalry records are cosmetic; rewards fly to the HUD only when actually credited.
 
-**Settings → COMBAT FEEL** controls realism, enemy attack tells and reduced effects. Realism and tells default on; Reduce Effects defaults off. The new hold is visual only: melee contact windows, existing hit-stop, damage, HP, movement, cooldowns and CPU difficulty remain unchanged. Instant CPU skills receive a cast-time tell, not a new delay. Details: [`docs/IMPLEMENTATION-0.4.0.md`](docs/IMPLEMENTATION-0.4.0.md). The v0.4.1 performance follow-up is documented in [`docs/IMPLEMENTATION-0.4.1.md`](docs/IMPLEMENTATION-0.4.1.md); neither its frame rate nor its feel has been confirmed on the HUAWEI ANE-LX1.
+**Settings → COMBAT FEEL** controls realism, enemy attack tells and reduced effects. Realism and tells default on; Reduce Effects defaults off. The new hold is visual only: melee contact windows, existing hit-stop, damage, HP, movement, cooldowns and CPU difficulty remain unchanged. Instant CPU skills receive a cast-time tell, not a new delay. Details: [`docs/IMPLEMENTATION-0.4.0.md`](docs/IMPLEMENTATION-0.4.0.md). The v0.4.1 performance follow-up is documented in [`docs/IMPLEMENTATION-0.4.1.md`](docs/IMPLEMENTATION-0.4.1.md); the player later reported that AUTO feels smooth, without a new FPS recording.
+
+### Camera and arenas (0.4.2)
+
+The camera follows living fighters beyond arena edges and down pits, zooms out quickly when they separate and eases back in when they regroup. All 36 curated arenas gain symmetric wings, varied ledges, new paired interactions and low-cost themed scenery. The original central routes and combat/CPU constants remain; the larger maps can naturally change how a fight plays out. The editor and football keep their previous geometry. Details and validation limits: [`docs/IMPLEMENTATION-0.4.2.md`](docs/IMPLEMENTATION-0.4.2.md).
 
 Android CI is configured to run `assembleDebug` and `testDebugUnitTest`, publish rendered screenshots, and upload an installable APK. A green build is not a substitute for physical-device gameplay testing; touch feel, OEM audio/TTS, sustained performance and full original-game parity remain separate validation tasks.
 
@@ -466,14 +470,14 @@ There are two build paths, and the fast one does not need Android at all.
 ```bash
 tools/headless/bootstrap.sh   # once per fresh checkout: fetches a JRE, javac and android.jar
 tools/headless/build.sh       # compile stubs, API check, game, probes and test sources
-tools/headless/battery        # 42 deterministic probes against the real engine
-tools/headless/parity-baseline # compare authoritative fights with v0.3.33
+tools/headless/battery        # 44 deterministic probes against the real engine
+tools/headless/parity-baseline # combat traces on identical neutral ground vs v0.3.33
 ```
 
 The current run compiles the game with a 36-file `android.*` stub layer,
-checks it against the real API 29 `android.jar`, builds all 50 top-level probe sources
+checks it against the real API 29 `android.jar`, builds all 52 top-level probe sources
 in `tools/verify`, and typechecks the Robolectric sources. The full battery took
-about 75 seconds in the audit sandbox. Screenshots can be rasterised without a device:
+about 90 seconds in the audit sandbox. Screenshots can be rasterised without a device:
 
 ```bash
 tools/headless/probe Shots /tmp/shots 1600 720
@@ -492,7 +496,7 @@ gradle assembleDebug
 gradle testDebugUnitTest
 ```
 
-No Gradle wrapper is committed. CI installs Gradle 8.7 and the SDK, then publishes `stick-duelist-<run>.apk`. The application metadata is currently `versionCode 39`, `versionName 0.4.1`.
+No Gradle wrapper is committed. CI installs Gradle 8.7 and the SDK, then publishes `stick-duelist-<run>.apk`. The application metadata is currently `versionCode 40`, `versionName 0.4.2`.
 
 ## Structure
 
