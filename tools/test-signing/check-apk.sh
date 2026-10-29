@@ -36,6 +36,10 @@ CODE="$(printf '%s\n' "$BADGING" | sed -n "s/^package: .*versionCode='\([^']*\)'
 SIGNED="$("$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$APK")"
 CERT="$(printf '%s\n' "$SIGNED" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | tr '[:upper:]' '[:lower:]')"
 SIGNERS="$(printf '%s\n' "$SIGNED" | grep -c '^Signer #[0-9][0-9]* certificate SHA-256 digest:' || true)"
+# These are public certificate metadata, not private keys or credentials.
+echo "Observed APK application ID: $PACKAGE"
+echo "Observed APK versionCode: $CODE (expected $EXPECTED_CODE)"
+echo "Observed APK signer SHA-256: $CERT (expected $EXPECTED_CERT; signers=$SIGNERS)"
 if [ "$PACKAGE" != 'com.arena.duelist.debug' ]; then
     echo "unexpected APK application ID: $PACKAGE" >&2
     exit 1

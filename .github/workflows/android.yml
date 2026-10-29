@@ -55,16 +55,19 @@ jobs:
           set -euo pipefail
           APK=app/build/outputs/apk/debug/app-debug.apk
           FIRST="$RUNNER_TEMP/duelist-first.apk"
+          METADATA=app/build/outputs/apk/debug/output-metadata.json
           cp "$APK" "$FIRST"
-          tools/test-signing/check-apk.sh "$FIRST" "$GITHUB_RUN_NUMBER" | tee signing-verification.txt
+          cp "$METADATA" "$RUNNER_TEMP/duelist-first-metadata.json"
+          tools/test-signing/check-apk.sh "$FIRST" "$GITHUB_RUN_NUMBER" 2>&1 | tee signing-verification.txt
           NEXT_RUN=$((GITHUB_RUN_NUMBER + 1))
           if ! env GITHUB_RUN_NUMBER="$NEXT_RUN" gradle assembleDebug --no-daemon --console=plain > "$RUNNER_TEMP/update-build.log" 2>&1; then
             tail -n 100 "$RUNNER_TEMP/update-build.log"
             exit 1
           fi
-          tools/test-signing/check-apk.sh "$APK" "$NEXT_RUN" | tee -a signing-verification.txt
-          # Publish the actual run's APK, not the synthetic next-run build.
+          tools/test-signing/check-apk.sh "$APK" "$NEXT_RUN" 2>&1 | tee -a signing-verification.txt
+          # Publish the actual run's APK and metadata, not the synthetic build.
           cp "$FIRST" "$APK"
+          cp "$RUNNER_TEMP/duelist-first-metadata.json" "$METADATA"
           echo 'PASS: two separately assembled APKs have the same signer and increasing version codes' | tee -a signing-verification.txt
           cat signing-verification.txt >> "$GITHUB_STEP_SUMMARY"
 
@@ -84,6 +87,18 @@ jobs:
             echo '...'
             tail -n 90 build.log
             echo '```'
+            if [ -f signing-verification.txt ]; then
+              echo 'APK identity verification output:'
+              echo '```'
+              cat signing-verification.txt
+              echo '```'
+            fi
+            if [ -f "$RUNNER_TEMP/update-build.log" ]; then
+              echo 'Second APK build output (tail):'
+              echo '```'
+              tail -n 60 "$RUNNER_TEMP/update-build.log"
+              echo '```'
+            fi
           } > /tmp/body.md
           gh api -X POST "repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}/comments" \
             -f body="$(cat /tmp/body.md)" > /dev/null || echo "comment post failed"
