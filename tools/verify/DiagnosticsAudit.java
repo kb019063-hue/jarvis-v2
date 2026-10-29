@@ -50,7 +50,11 @@ public final class DiagnosticsAudit {
         File dir = new File(System.getProperty("java.io.tmpdir"),
                 "duelist-diag-audit-" + System.nanoTime());
         System.setProperty("duelist.external.dir", dir.getAbsolutePath());
-        Context ctx = new Context();
+        System.setProperty("duelist.test.version", "9.8.7");
+        System.setProperty("duelist.test.versionCode", "109876");
+        Context ctx = new Context() {
+            @Override public String getPackageName() { return "com.arena.duelist.debug"; }
+        };
         Diagnostics d = Diagnostics.get();
         d.attach(ctx);
 
@@ -83,6 +87,10 @@ public final class DiagnosticsAudit {
 
         String text = readAll(src);
         check("meta line present", text.contains("\"type\":\"meta\""), "");
+        check("real installed version and debug package are recorded",
+                text.contains("\"package\":\"com.arena.duelist.debug\"")
+                        && text.contains("\"versionName\":\"9.8.7\"")
+                        && text.contains("\"versionCode\":109876"), "");
         check("session recorded", text.contains("\"session\":\"AUDIT 4P FFA\""), "");
         check("device api recorded", text.contains("\"api\":29"), "");
         check("report line has p95", text.contains("\"p95\":17.9"), "");

@@ -6,6 +6,14 @@ A native Android 2D stick-fighting game inspired by Neron's Brother's *Supreme D
 
 **Install (latest test build):** download the APK from the [latest release](https://github.com/kb019063-hue/jarvis-v2/releases/latest) and side-load it on Android 7.0 or newer (allow unknown sources). Landscape, touch-only and offline. From v0.4.3 the debug APKs use a stable, deliberately public test signing key so later compatible builds can update in place. The first stable-key build cannot update an older build signed by a different key; uninstalling an old build erases its local data. Install these public-key test APKs only from this repository; they are not store-ready production packages. See [test signing](tools/test-signing/README.md) and the [current bug hunt and performance audit](docs/BUG-HUNT-CURRENT.md).
 
+## Characters and match speed (0.4.5)
+
+- Tap **CHARACTERS** on the bottom-left of the title screen, then tap **Classic**, **Everyday**, **Trained**, or **Ninja**. Use the **1P / 2P** buttons to choose whose character to change. Colors, headgear, back gear and weapons remain separate.
+- In a pre-match lobby, tap the **CHARACTER** pill beside a player to cycle their character; **GEAR** still cycles headgear. P2's character control appears in local matches after choosing two humans. Football starts directly, so pick its characters on the title screen first.
+- Tap **SPEED** in the lobby, or pause any match (including football) and tap **SPEED**. The new default **SLOW 80%** slows the entire match; **SLOWER 65%** slows it further; **NORMAL 100%** restores the previous pace. The choice is saved.
+
+This is whole-match pacing, not a CPU nerf: both players, the CPU, weapons, hazards, countdown and round clock advance together. Each physics update keeps the same 1/60 simulated-second step; damage, CPU logic, relative weapon balance and attack windows in simulation ticks are unchanged. In real time, a timed round lasts approximately 1.25× as long at 80% and 1.54× at 65% as at NORMAL, and attack/cooldown durations stretch by the same factor. At a steady 60 Hz or faster renderer, the game performs about 48 and 39 simulation updates per real second respectively, so motion smoothness depends on the device. Menus and pause remain at normal speed; input is processed on the next simulation update. Physical Android 9 feel and frame rate have not been measured. See [the 0.4.5 implementation and tests](docs/IMPLEMENTATION-0.4.5.md).
+
 <p align="center"><img src="assets/icon_512.png" width="180" alt="Stick Duelist icon"></p>
 
 ## Screenshots
@@ -66,7 +74,7 @@ More frames, including every arena and ragdoll states, are in [`docs/screenshots
 - Melee attacks add a small weapon-weighted step, align fists' hit distance with the drawn arm, and sample the swung weapon segment across the frame; this is still not a full continuous physics simulation.
 - Poise breaks, limp knockdowns, automatic recovery and brief recovery invulnerability.
 - Directional melee knockback, projectile combat, shields, hit-stop, shake, sparks, dust and damage text.
-- Fixed 60 Hz game simulation, timestep-aware ragdoll integration and second-based projectile lifetimes.
+- Fixed 1/60 simulated-second updates, timestep-aware ragdoll integration and simulation-time projectile lifetimes. Match speed can scale how often the updates run in real time.
 - CPU engagement at physical weapon range, ranged fire while repositioning, committed platform routes, hazard retreats and four attack cadences.
 - **Jumping has variable height and forgiving timing:** a quick up-tap makes a short hop; holding up for about 0.22 s gives the full route jump. Landing input is buffered for 0.12 s, and coyote time gives 0.12 s of grace after leaving a ledge. Diagonal-up takeoffs work, falls are faster than rises, and normal takeoffs have light dust/audio feedback.
 - Thin ledges are one-way platforms; a full jump clears the arenas' 170 px rises — every tier is a single 120–140 px step, so no ledge needs a precision jump.
@@ -132,13 +140,13 @@ Rooftop Dusk, Neon Alley, Lava Core, Sky Temple, Frozen Lake, Bamboo Grove, Orbi
 - Sound effects and a voice announcer with independent switches; disabling Voice suppresses match and UI speech.
 - Persistent records and settings through `SharedPreferences`.
 
-## Characters and movement in 0.4.4
+## Characters and movement
 
-**Customize → Character & Motion** keeps the original **Classic** fighter and adds three free selectable characters: **Everyday** (more upright and relaxed), **Trained** (centered and guarded), and **Ninja** (lower forward stance, compact steps and a deeper jump tuck). Each has its own procedural stance, run, jump and landing accents. The preview loops through stance, run and jump so the differences can be seen before a match. Characters work with the existing eight colors, headgear, back gear and all 50 weapons; changing a character does not replace the chosen wardrobe. The additional costume details are drawn with the same lightweight stick-figure style.
+**CHARACTERS → CHOOSE A CHARACTER** keeps the original **Classic** fighter and adds three free selectable characters: **Everyday** (more upright and relaxed), **Trained** (centered and guarded), and **Ninja** (lower forward stance, compact steps and a deeper jump tuck). Each has its own procedural stance, run, jump and landing accents. The preview loops through stance, run and jump so the differences can be seen before a match. Characters work with the existing eight colors, headgear, back gear and all 50 weapons; changing a character does not replace the chosen wardrobe. The additional costume details are drawn with the same lightweight stick-figure style.
 
-P1 and P2 choices are saved separately and apply in all modes, including football and local objective modes. In 3–4 human Party, P3 uses P1's character choice and P4 uses P2's, consistent with the existing shared wardrobe ownership. CPU opponents, bosses and survival waves also receive character styles, without consuming the gameplay random stream or changing CPU decisions.
+P1 and P2 choices are saved separately and apply in all modes, including football and local objective modes. In 3–4 human Party, P3 uses P1's character choice and back gear while P4 uses P2's; their Party colors and headgear use the existing default styling. CPU opponents, bosses and survival waves also receive character styles, without consuming the gameplay random stream or changing CPU decisions.
 
-This is **animation-first**: run/jump physics, input, combat hitboxes, attack windows, damage, weapon stats and difficulty remain unchanged. Cosmetic joint offsets are bounded around the simulated body; weapon hands remain at authoritative origins, active blade/parry segments stay aligned, and Hover Boots' attack feet stay physical. Existing ragdoll reactions take over when downed. The three character types are not gameplay classes or stat bonuses. Performance on a physical Android 9 device still requires the player's own test. See [`docs/IMPLEMENTATION-0.4.4.md`](docs/IMPLEMENTATION-0.4.4.md).
+The character styles are **animation-first**: choosing a character does not change run/jump physics, input, combat hitboxes, attack windows, damage, weapon stats or difficulty. The separate match SPEED option stretches their real-time durations equally. Cosmetic joint offsets are bounded around the simulated body; weapon hands remain at authoritative origins, active blade/parry segments stay aligned, and Hover Boots' attack feet stay physical. Existing ragdoll reactions take over when downed. The three character types are not gameplay classes or stat bonuses. Performance on a physical Android 9 device still requires the player's own test. See [`docs/IMPLEMENTATION-0.4.4.md`](docs/IMPLEMENTATION-0.4.4.md).
 
 ## Character Design, Fluid Motion & Matchup Lobby in 0.3.15
 

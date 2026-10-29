@@ -34,10 +34,6 @@ public final class Diagnostics implements FrameHealth.ReportSink {
 
     private static final String TAG = "StickDuelist/Diagnostics";
     private static final Diagnostics INSTANCE = new Diagnostics();
-    // Fallbacks for headless runs where BuildConfig is not generated. Keep in
-    // sync with app/build.gradle.
-    private static final String FALLBACK_VERSION_NAME = "0.4.0";
-    private static final int FALLBACK_VERSION_CODE = 38;
     private static final char[] HEX = "0123456789abcdef".toCharArray();
 
     public static Diagnostics get() {
@@ -411,23 +407,11 @@ public final class Diagnostics implements FrameHealth.ReportSink {
     }
 
     private static String buildVersionName(Context ctx) {
-        try {
-            Class<?> bc = Class.forName(packageName(ctx) + ".BuildConfig");
-            Object v = bc.getField("VERSION_NAME").get(null);
-            return v != null ? v.toString() : FALLBACK_VERSION_NAME;
-        } catch (Throwable t) {
-            return FALLBACK_VERSION_NAME;
-        }
+        return AppVersion.name(ctx);
     }
 
     private static int buildVersionCode(Context ctx) {
-        try {
-            Class<?> bc = Class.forName(packageName(ctx) + ".BuildConfig");
-            Object v = bc.getField("VERSION_CODE").get(null);
-            return v instanceof Number ? ((Number) v).intValue() : FALLBACK_VERSION_CODE;
-        } catch (Throwable t) {
-            return FALLBACK_VERSION_CODE;
-        }
+        return AppVersion.code(ctx);
     }
 
     private static String packageName(Context ctx) {

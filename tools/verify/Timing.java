@@ -3,13 +3,10 @@ import com.arena.duelist.*;
 import java.lang.reflect.*;
 
 /**
- * Does the simulation actually behave the same at different frame rates?
- *
- * The game advertises a fixed 60 Hz simulation, and its physics is driven by
- * whatever dt the surface hands it, clamped at 0.05 s. A phone that drops to
- * 30 fps, or a 120 Hz panel, must not change the outcome of a seeded match; if
- * it does, damage, jump height or knockback is being integrated per frame
- * rather than per second.
+ * Does the engine behave similarly when Game.tick is directly fed different
+ * dt values? This probes its legacy variable-dt tolerance in simulated time.
+ * The actual GameView loop uses fixed 1/60-s steps and can deliberately slow
+ * the entire match relative to wall time; PaceAudit tests that scheduling.
  */
 public final class Timing {
     static int checks = 0, fails = 0;
@@ -132,7 +129,7 @@ public final class Timing {
         for (int r = 0; r < rates.length; r++) System.out.printf("  %dfps %.2f", Math.round(1f / rates[r]), idle[r]);
         System.out.println();
 
-        // ---- 3. the round clock must advance in wall time, not frames ----
+        // ---- 3. the round clock follows the supplied simulated seconds ----
         // Fighters are made effectively immortal so the round cannot end early
         // and park on the result screen, which would stop the simulation.
         float[] round = new float[rates.length];
@@ -153,7 +150,7 @@ public final class Timing {
         System.out.println();
         float cmin = Math.min(Math.min(round[0], round[1]), Math.min(round[2], round[3]));
         float cmax = Math.max(Math.max(round[0], round[1]), Math.max(round[2], round[3]));
-        check("round clock tracks wall time (< 0.6 s spread)", cmax - cmin < 0.6f,
+        check("round clock tracks simulated time (< 0.6 s spread)", cmax - cmin < 0.6f,
                 String.format("%.1f .. %.1f", cmin, cmax));
 
         // ---- 4. extreme steps must not explode the simulation ----

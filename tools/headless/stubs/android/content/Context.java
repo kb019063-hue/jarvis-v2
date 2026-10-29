@@ -56,6 +56,10 @@ public class Context {
         return "com.arena.duelist";
     }
 
+    public android.content.pm.PackageManager getPackageManager() {
+        return new android.content.pm.PackageManager();
+    }
+
     public ContentResolver getContentResolver() {
         return new ContentResolver();
     }

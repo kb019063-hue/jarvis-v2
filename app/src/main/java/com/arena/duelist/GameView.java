@@ -16,15 +16,16 @@ public final class GameView extends SurfaceView implements SurfaceHolder.Callbac
     private static final long ACTIVE_FRAME_NS = 1_000_000_000L / 60L;
     private static final long IDLE_FRAME_NS = 1_000_000_000L / 30L;
     private static final float FIXED_DT = 1f / 60f;
-    private static final float MAX_ELAPSED = 0.10f;
+    private static final long MAX_ELAPSED_NS = 100_000_000L;
     // Seven fixed steps can consume the 100 ms elapsed cap plus one prior fraction.
     private static final int MAX_STEPS = 7;
 
-    private GameThread thread;
+    private final Object loopGuard = new Object();
+    private volatile GameThread thread;
     private final Game game;
     private final FrameHealth frameHealth;
     private volatile boolean running;
-    private boolean foreground;
+    private volatile boolean foreground;
     // UI-thread-only view dimensions and most recently requested Surface size.
     // A fixed buffer size is not the same thing as the touch/view dimensions.
     private int viewportW, viewportH;
@@ -102,18 +103,18 @@ public final class GameView extends SurfaceView implements SurfaceHolder.Callbac
     public void surfaceCreated(SurfaceHolder holder) {
         Diagnostics.get().mark("surface_created");
         updateSurfaceSize();
-        if (!foreground || running || !holder.getSurface().isValid()) {
-            return;
+        synchronized (loopGuard) {
+            if (!foreground || running || !holder.getSurface().isValid()) return;
+            if (thread != null && thread.isAlive()) {
+                // A slow surface unlock must finish before another loop can own it.
+                removeCallbacks(retryStart);
+                postDelayed(retryStart, 32);
+                return;
+            }
+            running = true;
+            thread = new GameThread(getHolder());
+            thread.start();
         }
-        if (thread != null && thread.isAlive()) {
-            // A slow surface unlock must finish before another loop can own it.
-            removeCallbacks(retryStart);
-            postDelayed(retryStart, 32);
-            return;
-        }
-        running = true;
-        thread = new GameThread(getHolder());
-        thread.start();
     }
 
     @Override
@@ -174,22 +175,28 @@ public final class GameView extends SurfaceView implements SurfaceHolder.Callbac
     }
 
     public void stopLoop() {
-        running = false;
-        GameThread t = thread;
-        removeCallbacks(retryStart);
+        GameThread t;
+        synchronized (loopGuard) {
+            running = false;
+            t = thread;
+            removeCallbacks(retryStart);
+            if (t != null) {
+                t.quit();
+                t.interrupt();
+            }
+        }
+        // Do not hold the guard while joining: a delayed Surface callback must
+        // be able to observe the stopped owner and schedule a safe retry.
         if (t != null) {
-            t.quit();
-            t.interrupt();
             try {
                 t.join(500);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             }
-            if (!t.isAlive()) {
-                thread = null;
-            } else {
-                Log.w("StickDuelist", "Waiting for previous surface loop to terminate");
+            synchronized (loopGuard) {
+                if (thread == t && !t.isAlive()) thread = null;
             }
+            if (t.isAlive()) Log.w("StickDuelist", "Waiting for previous surface loop to terminate");
         }
     }
 
@@ -243,6 +250,34 @@ public final class GameView extends SurfaceView implements SurfaceHolder.Callbac
         return activeMatch ? ACTIVE_FRAME_NS : IDLE_FRAME_NS;
     }
 
+    /**
+     * Wall-time budget for fixed 60 Hz simulation ticks. Percent scales the
+     * entire match equally; each tick still receives the original 1/60 second,
+     * so physics and hit windows keep their existing per-tick behavior. Integer
+     * credits prevent fractional drift and never grant future elapsed time.
+     */
+    static final class StepClock {
+        private static final long TICK_CREDITS = 100_000_000_000L; // ns * 100
+        private long lastNs;
+        private long credits;
+
+        StepClock(long nowNs) { lastNs = nowNs; }
+
+        int advance(long nowNs, int percent) {
+            long elapsed = nowNs - lastNs;
+            // Do not grant the same time twice if a source ever goes backwards.
+            if (elapsed <= 0L) return 0;
+            lastNs = nowNs;
+            elapsed = Math.min(elapsed, MAX_ELAPSED_NS);
+            int safePercent = Math.max(0, Math.min(100, percent));
+            credits += elapsed * 60L * safePercent;
+            int steps = (int) Math.min(MAX_STEPS, credits / TICK_CREDITS);
+            credits -= steps * TICK_CREDITS;
+            if (steps == MAX_STEPS && credits >= TICK_CREDITS) credits %= TICK_CREDITS;
+            return steps;
+        }
+    }
+
     private final class GameThread extends Thread {
 
         private final SurfaceHolder holder;
@@ -259,34 +294,23 @@ public final class GameView extends SurfaceView implements SurfaceHolder.Callbac
 
         @Override
         public void run() {
-            long last = System.nanoTime();
-            float accumulator = 0f;
+            StepClock clock = new StepClock(System.nanoTime());
             float lastScheduledScale = -1f;
-            while (alive && running) {
+            while (alive && running && thread == this) {
                 long now = System.nanoTime();
-                float elapsed = (now - last) / 1_000_000_000f;
-                last = now;
-                accumulator += Math.min(elapsed, MAX_ELAPSED);
-                int steps = 0;
-                while (alive && running && accumulator >= FIXED_DT && steps < MAX_STEPS) {
+                int steps = clock.advance(now, game.loopPacePercent());
+                for (int i = 0; i < steps && alive && running && thread == this; i++) {
                     game.tick(FIXED_DT);
-                    accumulator -= FIXED_DT;
-                    steps++;
-                }
-                if (steps == MAX_STEPS && accumulator >= FIXED_DT) {
-                    // Drop only whole overdue ticks after sustained overload; retain
-                    // the fractional remainder so one hitch does not reset phase.
-                    accumulator %= FIXED_DT;
                 }
 
-                if (!alive || !running) break;
+                if (!alive || !running || thread != this) break;
                 Canvas c = null;
                 boolean drawn = false, posted = false;
                 try {
                     c = holder.lockCanvas();
                     if (c != null) {
                         synchronized (holder) {
-                            if (alive && running) {
+                            if (alive && running && thread == this) {
                                 game.drawToSurface(c);
                                 drawn = true;
                             }
