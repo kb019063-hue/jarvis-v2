@@ -19,9 +19,9 @@ calls the phone executes.
 $ tools/headless/build.sh
 STUBS=36
 ANDROID_API_CHECK=29
-GAME=55
-HARNESS=103
-TESTCHECK=7
+GAME=56
+HARNESS=108
+TESTCHECK=9
 
 $ tools/headless/battery
 Harness          ok    checks=41 failures=0
@@ -37,8 +37,8 @@ all probes green
 tools/headless/bootstrap.sh   # once per sandbox; fetches a JRE, javac and android.jar
 tools/headless/build.sh       # ~6 s
 tools/headless/probe Harness  # run one probe
-tools/headless/battery        # all 42 probes, ~75–85 s
-tools/headless/parity-baseline # same gameplay traces against shipped v0.3.33
+tools/headless/battery        # all 44 probes, ~90 s
+tools/headless/parity-baseline # neutral-stage combat traces against shipped v0.3.33
 ```
 
 `bootstrap.sh` needs no arguments and no credentials. It downloads from three
@@ -116,7 +116,7 @@ defect got past the previous one.
 | **STUBS** | `STUBS=36` | The `android.*` stand-ins compile. They are compiled with `-bootclasspath android.jar`, so their signatures are checked against the real API 29 rather than against themselves. |
 | **ANDROID_API_CHECK** | `ANDROID_API_CHECK=29` | The game compiles against **`android.jar` alone** — no stubs on the path. Every platform symbol it uses exists in API 29, the same check the SDK build does. This catches "it compiles against my stubs but not on a phone". |
 | **GAME** | `GAME=56` | The game compiles against the stubs. This is the build the probes run: same sources, silent platform. |
-| **HARNESS** | `HARNESS=106` | All 50 top-level probes in `tools/verify` compile against the game. |
+| **HARNESS** | `HARNESS=108` | All 52 top-level probes in `tools/verify` compile against the game. |
 | **TESTCHECK** | `TESTCHECK=9` | The Robolectric sources in `app/src/test` still **compile** against the engine, using the JUnit/Robolectric annotations in `tools/headless/fakes`. |
 
 Stages 1, 3, 4 and 5 run every time; stage 2 is the one that fails if someone
@@ -163,9 +163,16 @@ Probes print `checks=N failures=M` (or `matches=`, `frames=`, `stalls=`) and
 `battery` greps that line, so a probe that starts failing shows up as a single
 `FAIL` row.
 
+`parity-baseline` compares the same seeded combat on a wide, flat custom stage
+in both versions, isolating combat rules from the intentional v0.4.2 arena
+expansion. Set `DUELIST_PARITY_BASE=<commit>` to compare another revision. To
+inspect actual City Rooftop changes instead, set `DUELIST_PARITY_STAGE=curated`;
+those traces are expected to differ when fighters reach the newly expanded edge.
+These representative traces are not an exhaustive proof of combat equivalence.
+
 ### What the probes cover
 
-50 top-level probes; `battery` runs 42 of them in regression-first order. The two native-pixel `RenderSurfaceTest` methods require Android/Robolectric rather than the no-pixel headless JUnitSuite.
+52 top-level probes; `battery` runs 44 of them in regression-first order. The four native-pixel `RenderSurfaceTest` methods require Android/Robolectric rather than the no-pixel headless JUnitSuite.
 
 | Probe | Subject |
 |---|---|
@@ -182,7 +189,9 @@ Probes print `checks=N failures=M` (or `matches=`, `frames=`, `stalls=`) and
 | `BurstRegressions` | once-per-round Burst Escape survives respawns and is re-armed at round/match boundaries |
 | `FrameHealthAudit` | loop-work percentiles, over-budget counts and report fields |
 | `DiagnosticsAudit` | JSONL soak recorder: meta header, parsed reports, events and SAF export |
-| `QualityAudit` | adaptive tier response, recovery, small-screen floor and fixed modes |
+| `QualityAudit` | adaptive tier response, backdrop operation counts, small-screen floor and fixed modes |
+| `SmartCameraAudit` | living fighters, falls, edge overscan, aspect ratios, smooth tracking and Party framing |
+| `ArenaExpansionAudit` | all 36 wings, mirrored features, functional interactions, custom/football geometry and draw culling |
 | `SurfacePerformanceAudit` | direct Surface scaling, fallback, resize/recreation, touch and lean hit effects |
 | `MultiTouchAudit` | four simultaneous pointers in 4P Party with random cancels/resizes |
 | `Fuzz` | four-pointer random input/state validation over 57,600 frames |
@@ -199,18 +208,19 @@ Expected numbers on a healthy tree — if you see these, the engine is the same 
 this documentation was written against:
 
 ```
-Harness 41/0    BugRegressions 90/0    JUnitSuite 153/0    PickerFlow 88/0
+Harness 41/0    BugRegressions 90/0    JUnitSuite 154/0    PickerFlow 88/0
 LayoutAudit 120/0    InputAudit 26/0    ModeAudit 59/0    GameplayRegressions 11/0
 Draw 2/0 (0.00 objects/frame)    TestMirror 23/0    WeaponHandling 13/0
-ShieldTests 4/0    ClockTests 7/0    CpuClimb 145/0    CpuHazardAudit 1/0
+ShieldTests 4/0    ClockTests 7/0    CpuClimb 217/0    CpuHazardAudit 1/0
 DiagnosticsAudit 18/0    FrameHealthAudit 8/0    MultiTouchAudit 5/0
 RealismAudit 25/0    CombatFeelAudit 49/0    QualityAudit 43/0
+SmartCameraAudit 11/0    ArenaExpansionAudit 14/0
 SurfacePerformanceAudit 20/0    AllocAudit 4/0
 Countdown 186/0  Timing 10/0  Persist 36/0  Risky 139/0
 Zoom 0/5734     MapAudit 0    MenuGraph 0    ProbeFair SYMMETRIC
 Sweep matches=1080 stalls=0    ModeSweep checks=45 failures=0    Stall 0/1080
 Clock football local ENDED after 124s
-Balance 4.7s .. 8.8s = 1.9x
+Balance 4.8s .. 9.0s = 1.9x
 Fuzz frames=57600 failures=0
 Soak checks=6 failures=0
 ```

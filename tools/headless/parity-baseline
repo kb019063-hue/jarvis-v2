@@ -1,10 +1,21 @@
 #!/usr/bin/env bash
 # Compare authoritative fight traces to the shipped v0.3.33 base (b08b325).
+# By default use an identical, very wide flat custom stage so intentional
+# changes to curated stage geometry do not count as combat-stat differences. Set
+# DUELIST_PARITY_STAGE=curated to inspect the original City Rooftop traces.
 # Run build.sh first. Nothing is checked out or modified in the working tree.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 TC="${DUELIST_TOOLCHAIN:-$HOME/.toolchain}"
 BASE="${DUELIST_PARITY_BASE:-b08b325cea9b32cd830974b5f32d40b3f6fcf3c6}"
+STAGE="${DUELIST_PARITY_STAGE:-neutral}"
+ARGS=()
+if [ "$STAGE" = neutral ]; then
+    ARGS=(--neutral)
+elif [ "$STAGE" != curated ]; then
+    echo 'DUELIST_PARITY_STAGE must be neutral or curated' >&2
+    exit 2
+fi
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 [ -d "$TC/harness" ] && [ -x "$TC/java/bin/java" ] || { echo 'build first: tools/headless/build.sh' >&2; exit 1; }
@@ -14,12 +25,12 @@ find "$TMP/src/app/src/main/java/com/arena/duelist" -name '*.java' > "$TMP/sourc
 "$TC/java/bin/java" -cp "$TC/tools.jar" com.sun.tools.javac.Main -nowarn -source 8 -target 8 \
     -bootclasspath "$TC/stubs/classes:$TC/android.jar" \
     -classpath "$TC/stubs/classes:$TC/android.jar" -d "$TMP/classes" @"$TMP/sources"
-"$TC/java/bin/java" -cp "$TC/stubs/classes:$TMP/classes:$TC/harness" GameplayParity > "$TMP/base.txt"
-"$TC/java/bin/java" -cp "$TC/stubs/classes:$TC/game:$TC/harness" GameplayParity > "$TMP/current.txt"
+"$TC/java/bin/java" -cp "$TC/stubs/classes:$TMP/classes:$TC/harness" GameplayParity "${ARGS[@]}" > "$TMP/base.txt"
+"$TC/java/bin/java" -cp "$TC/stubs/classes:$TC/game:$TC/harness" GameplayParity "${ARGS[@]}" > "$TMP/current.txt"
 if diff -u "$TMP/base.txt" "$TMP/current.txt"; then
     cat "$TMP/current.txt"
-    echo "PASS: authoritative traces match baseline $BASE"
+    echo "PASS: authoritative $STAGE-stage traces match baseline $BASE"
 else
-    echo "FAIL: authoritative traces differ from baseline $BASE" >&2
+    echo "FAIL: authoritative $STAGE-stage traces differ from baseline $BASE" >&2
     exit 1
 fi

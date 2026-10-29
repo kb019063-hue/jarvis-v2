@@ -1679,13 +1679,15 @@ public class SmokeTest {
     @Test
     public void ledgeClimbSavesFighterFromFallingIntoHazard() {
         boot();
-        // Lava Core (index 2): ground island starts at x=100, y=850; lava is 0..100, y=890.
+        // Lava Core: put the fighter just outside its current ground-island lip.
         game.debugStartMatch(0, 2);
         game.debugStartFight();
         Fighter p1 = game.debugFighter(0);
         Fighter cpu = game.debugFighter(1);
         cpu.cpu = false;
-        p1.reset(91f, 842f);
+        float floorLeft = Maps.ALL[2].platforms.get(0).r.left;
+        float floorTop = Maps.ALL[2].platforms.get(0).r.top;
+        p1.reset(floorLeft - 9f, floorTop - 8f);
         p1.spawnT = 0f;
         p1.onGround = false;
         p1.vx = 40f;
@@ -1707,7 +1709,7 @@ public class SmokeTest {
         assertFalse("fighter saved from lava death", p1.dead);
         assertEquals("zero lava damage taken", 100f, p1.health, 0.01f);
         assertTrue("fighter climbed onto ground island (x=" + p1.x + " y=" + p1.y + " g=" + p1.onGround + ")",
-                p1.onGround && p1.x >= 115f && p1.y <= 821f);
+                p1.onGround && p1.x >= floorLeft + 15f && p1.y <= floorTop - Fighter.FEET + 1f);
         game.pointerUp(1, 210f * k, 420f * k);
     }
 
@@ -3697,22 +3699,23 @@ public class SmokeTest {
         game.pointerCancel();
         assertEquals("pointerCancel clears buffered skill", 0f, p1.queuedSkillT, 0.001f);
 
-        // 4. Cliff-Edge Safety Brake: horizontal SWORD dash toward Lava Core's left drop (x=100) brakes on stage!
-        game.debugStartMatch(1, 2); // Lava Core: floor 100..2300 above lava!
+        // 4. Cliff-Edge Safety Brake: dash towards Lava Core's current left drop.
+        game.debugStartMatch(1, 2);
         game.debugStartFight();
         game.debugSuppressPickups();
         p1 = game.debugFighter(0);
         p2 = game.debugFighter(1);
         float lavaFloorY = Maps.ALL[2].platforms.get(0).r.top - Fighter.FEET;
-        p1.reset(175f, lavaFloorY);
+        float lavaFloorLeft = Maps.ALL[2].platforms.get(0).r.left;
+        p1.reset(lavaFloorLeft + 75f, lavaFloorY);
         p2.reset(1500f, lavaFloorY);
         p1.spawnT = p2.spawnT = 0f;
         p1.giveWeapon(Weapons.SWORD);
         p1.abilityT = 0f;
-        assertTrue(game.debugUseAbility(0, -1f, 0f)); // horizontal dash toward left lava cliff at x=100
+        assertTrue(game.debugUseAbility(0, -1f, 0f));
         step(25);
         assertTrue("cliff-edge safety brake keeps horizontal dash fighter alive on stage",
-                !p1.dead && p1.x >= 98f);
+                !p1.dead && p1.x >= lavaFloorLeft - 2f);
 
         // 5. Ranged Reload Synergy: firing a ranged Special Skill while reloading cuts reloadT!
         p1.giveWeapon(Weapons.PISTOL);

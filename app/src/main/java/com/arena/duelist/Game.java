@@ -580,7 +580,8 @@ public final class Game {
     private static final float ZOOM = 1.45f;
     /** Camera zoom, eased between ZOOM and ZOOM_MIN as the fighters separate. */
     private float zoom = ZOOM;
-    private static final float ZOOM_MIN = 0.40f;
+    // Only used at very wide separations; close combat still caps at ZOOM.
+    private static final float ZOOM_MIN = 0.20f;
     private boolean cameraReady;
     private float zoomHold;
     private float shake;
@@ -7126,16 +7127,21 @@ public final class Game {
         sfx(SoundFx.JUMP);
     }
 
-    /** Track live positions, never a corpse falling below the arena. */
+    /** Live fighters can go past the edge or below the floor before a K.O. */
     private float focusX(Fighter f) {
         float x = f.down && f.body != null ? f.body.x[Ragdoll.HIPS] : f.x;
-        return Math.max(arena.bounds.left, Math.min(arena.bounds.right, x));
+        return Math.max(arena.bounds.left - 120f, Math.min(arena.bounds.right + 120f, x));
     }
 
     private float focusY(Fighter f) {
         float y = f.down && f.body != null ? f.body.y[Ragdoll.HIPS] : f.y;
-        float floor = arena.platforms.get(0).r.top;
-        return Math.max(floor - 520f, Math.min(floor + 25f, y));
+        return Math.max(arena.bounds.top - 150f, Math.min(arena.bounds.bottom + 140f, y));
+    }
+
+    /** When the two constraints conflict, center instead of favoring one fighter. */
+    private static float cameraClamp(float value, float low, float high) {
+        if (low > high) return (low + high) * 0.5f;
+        return Math.max(low, Math.min(high, value));
     }
 
     private void updateCamera(float dt) {
@@ -7157,7 +7163,7 @@ public final class Game {
         int tracked = 0;
         for (int i = 0; i < activeFighterCount; i++) {
             Fighter f = fighters[i];
-            if (activeFighterCount > 2 && f.dead) continue;
+            if (f.dead) continue;
             float fxX = focusX(f);
             float fxY = focusY(f);
             rawMinX = Math.min(rawMinX, fxX);
@@ -7166,42 +7172,49 @@ public final class Game {
             rawMaxY = Math.max(rawMaxY, fxY);
             tracked++;
         }
-        if (tracked == 0) {
-            rawMinX = Math.min(focusX(fighters[0]), focusX(fighters[1]));
-            rawMaxX = Math.max(focusX(fighters[0]), focusX(fighters[1]));
-            rawMinY = Math.min(focusY(fighters[0]), focusY(fighters[1]));
-            rawMaxY = Math.max(focusY(fighters[0]), focusY(fighters[1]));
-        }
+        // Never let an out-of-world corpse pull the camera away from a fight.
+        if (tracked == 0) return;
+
         float minX = rawMinX - 70f;
-        float maxX = Math.max(rawMinX + 70f, rawMaxX + 70f);
+        float maxX = rawMaxX + 70f;
         float minY = rawMinY - Fighter.HEAD - 35f;
-        float maxY = Math.max(rawMinY + Fighter.FEET + 22f, rawMaxY + Fighter.FEET + 22f);
-        final float top = 105f, bottom = viewH - 180f;
+        float maxY = rawMaxY + Fighter.FEET + 22f;
+        // In 3/4-human Party the extra joysticks occupy the upper corners.
+        final float top = mode == M_PARTY && partyHumans >= 3 ? 210f : 105f;
+        final float bottom = viewH - 180f;
         float fit = Math.min((viewW - 96f) / (maxX - minX), (bottom - top) / (maxY - minY));
-        // Never zoom out further than it takes to hold the whole arena on screen:
-        // past that the frame is just empty world beyond the map, which is what
-        // made the old camera look like it was drifting away from the fight.
-        float arenaFit = Math.max(viewW / arena.bounds.width(), viewH / arena.bounds.height());
-        float targetZoom = Math.max(Math.max(ZOOM_MIN, arenaFit * 0.92f), Math.min(ZOOM, fit));
+        // Frame the fighters, not the arena rectangle. A map-based zoom floor
+        // cuts people off on wide stages, at edges and while falling.
+        float targetZoom = Math.max(ZOOM_MIN, Math.min(ZOOM, fit));
         if (cameraReady && dt > 0f) {
             zoomHold = Math.max(0f, zoomHold - dt);
             if (targetZoom < zoom - 0.005f) {
-                // Smooth fast zoom-out: keeps jumping fighters framed cleanly
-                // without snapping camera zoom discontinuously in 1 frame.
                 zoom += (targetZoom - zoom) * (1f - (float) Math.exp(-14f * dt));
                 zoomHold = 0.8f;
-            } else if (targetZoom > zoom + 0.12f && zoomHold <= 0f) {
-                zoom += (targetZoom - zoom) * (1f - (float) Math.exp(-2f * dt));
+            } else if (targetZoom > zoom + 0.04f && zoomHold <= 0f) {
+                zoom += (targetZoom - zoom) * (1f - (float) Math.exp(-1.8f * dt));
             }
         } else {
             zoom = targetZoom;
         }
+        // A warp or knockback can separate fighters faster than the eased zoom
+        // can respond. Guarantee that their bodies remain on screen immediately;
+        // normal movement still uses the gentler HUD-safe target above.
+        float hardFitX = (viewW - 48f) / (rawMaxX - rawMinX + 2f * (Fighter.HALF_W + 12f));
+        float hardTop = top - 10f, hardBottom = bottom + 20f;
+        float hardFitY = (hardBottom - hardTop)
+                / (rawMaxY - rawMinY + Fighter.HEAD + Fighter.FEET + 16f);
+        float hardFit = Math.min(hardFitX, hardFitY);
+        if (zoom > hardFit) {
+            zoom = Math.max(0.10f, hardFit);
+            zoomHold = 0.8f;
+        }
+
         float targetX = (minX + maxX) * 0.5f - viewW / (2f * zoom);
         float floor = arena.platforms.get(0).r.top;
-        float targetY = floor - (bottom - 20f) / zoom;
         float low = maxY - bottom / zoom;
         float high = minY - top / zoom;
-        targetY = Math.max(low, Math.min(high, targetY));
+        float targetY = cameraClamp(floor - (bottom - 20f) / zoom, low, high);
         if (!cameraReady || dt <= 0f) {
             camX = targetX;
             camY = targetY;
@@ -7209,29 +7222,37 @@ public final class Game {
             float k = 1f - (float) Math.exp(-6f * dt);
             camX += (targetX - camX) * k;
             camY += (targetY - camY) * k;
-            // Soft follow inside a hard visibility envelope, clear of HUD/sticks.
-            camX = Math.max(maxX - (viewW - 48f) / zoom,
-                    Math.min(minX - 48f / zoom, camX));
-            camY = Math.max(low, Math.min(high, camY));
         }
-        // Panning is bounded by the arena itself: when the view is narrower than
-        // the map the camera stops at the wall instead of sliding off the edge,
-        // and when the view is wider it centres. This is what keeps the frame
-        // full of map instead of full of sky.
+
+        // Keep useful edge context, but permit enough overscan to follow a live
+        // fighter just beyond the wall or down a pit. Visibility wins over the
+        // arena clamp; it cannot win if the viewport is mathematically too small.
         float viewWorldW = viewW / zoom;
         float viewWorldH = viewH / zoom;
-        float minCamX = arena.bounds.left;
-        float maxCamX = arena.bounds.right - viewWorldW;
-        camX = maxCamX >= minCamX
-                ? Math.max(minCamX, Math.min(maxCamX, camX))
-                : (arena.bounds.left + arena.bounds.right - viewWorldW) * 0.5f;
-        // Vertically the view may hang below the floor (that band is where the
-        // touch controls live) and rise above the arena, but not by an unbounded
-        // amount: the old clamp pushed the floor down past the controls on a
-        // narrow screen, which is exactly the framing this pass is fixing.
-        float minCamY = arena.bounds.top - 150f;
-        float maxCamY = arena.bounds.bottom + 250f - viewWorldH;
-        camY = Math.max(minCamY, Math.min(camY, Math.max(maxCamY, minCamY)));
+        float overscan = 90f / zoom;
+        float minCamX = arena.bounds.left - overscan;
+        float maxCamX = arena.bounds.right + overscan - viewWorldW;
+        camX = cameraClamp(camX, minCamX, maxCamX);
+        float minCamY = Math.min(arena.bounds.top - 150f, high);
+        float maxCamY = Math.max(arena.bounds.bottom + 250f - viewWorldH, low);
+        camY = cameraClamp(camY, minCamY, maxCamY);
+
+        float left = maxX - (viewW - 48f) / zoom;
+        float right = minX - 48f / zoom;
+        if (left <= right) {
+            camX = cameraClamp(camX, left, right);
+        } else {
+            camX = cameraClamp(camX,
+                    rawMaxX + Fighter.HALF_W - (viewW - 16f) / zoom,
+                    rawMinX - Fighter.HALF_W - 16f / zoom);
+        }
+        if (low <= high) {
+            camY = cameraClamp(camY, low, high);
+        } else {
+            camY = cameraClamp(camY,
+                    rawMaxY + Fighter.FEET - hardBottom / zoom,
+                    rawMinY - Fighter.HEAD - hardTop / zoom);
+        }
         cameraReady = true;
     }
 
@@ -7485,11 +7506,10 @@ public final class Game {
         // sky
         g.gradient(0, 0, viewW, viewH, arena.skyTop, arena.skyBottom);
 
-        c.save();
-        c.scale(zoom * 0.55f, zoom * 0.55f);
-        c.translate(-camX * 0.35f + shx * 0.4f, -camY * 0.2f + shy * 0.4f);
+        // Screen-space scenery with a small camera-driven parallax offset.
+        // The previous world-scaled backdrop often ended up under the floor,
+        // leaving most arenas looking like an empty gradient.
         drawBackdrop(g);
-        c.restore();
 
         c.save();
         c.scale(renderZoom, renderZoom);
@@ -7548,61 +7568,109 @@ public final class Game {
         g.reset();
     }
 
+    /**
+     * Distinct, quiet silhouettes behind the action. Draw in viewport space so
+     * scenery is visible at both close and wide zoom, and scroll it slowly as
+     * the camera pans. Opaque palette mixes and a bounded, sparser low-detail
+     * loop keep the software Canvas work modest on slower phones.
+     */
     private void drawBackdrop(Painter g) {
-        float baseY = arena.bounds.bottom;
-        int deco = arena.deco;
-        // Backdrops used to be built to a fixed 1,400 px assumption: seven hills
-        // stopped at x = 1,490, so on a 2,400-wide arena the right third of the
-        // map had bare sky behind it. They now repeat to the arena's own width.
-        float span = arena.bounds.width() + 240f;
-        // Low-detail mode draws each element twice as wide but half as often,
-        // and drops the innermost highlights. Coverage stays the same; the
-        // number of rasterised primitives roughly halves.
-        float k = lowDetail() ? 2f : 1f;
-        if (arenaIndex == 1) {
-            int count = Math.max(2, Math.round(span / (92f * k)));
-            int windows = lowDetail() ? 2 : 4;
-            for (int i = 0; i < count; i++) {
-                float x = i * 92f * k - 60f;
-                float hgt = 130f + ((i * 73) % 210);
-                g.rect(x, baseY - hgt - 40, 66 * k, hgt, Painter.withAlpha(deco, 150));
-                for (int win = 0; win < windows; win++) {
-                    g.rect(x + 12, baseY - hgt - 20 + win * 34 * k, 8, 10, 0x33FFE38A);
-                    if (!lowDetail()) {
-                        g.rect(x + 34, baseY - hgt - 20 + win * 34, 8, 10, 0x22FFE38A);
-                    }
+        boolean lean = lowDetail();
+        int style = arena.scenery;
+        float horizon = viewH * 0.70f;
+        int far = Painter.mix(arena.skyBottom, arena.skyTop, 0.38f);
+        int near = Painter.mix(arena.skyBottom, arena.deco, 0.48f);
+        int light = Painter.mix(arena.skyBottom, arena.accent, 0.40f);
+        float scroll = camX * 0.09f;
+        float step = lean ? 320f : 220f;
+        int first = (int) Math.floor((scroll - step) / step);
+        int last = (int) Math.ceil((scroll + viewW + step) / step);
+
+        if (style == Maps.SCENE_SPACE) {
+            float px = viewW * 0.76f, py = viewH * 0.28f;
+            g.circle(px, py, 54f, far);
+            g.circle(px - 12f, py - 8f, 42f, near);
+            int stars = lean ? 18 : 32;
+            for (int i = 0; i < stars; i++) {
+                float x = ((i * 197f + arenaIndex * 31f - scroll * 0.30f) % (viewW + 40f) + viewW + 40f) % (viewW + 40f) - 20f;
+                float y = 100f + ((i * 79 + arenaIndex * 23) % 210);
+                g.circle(x, y, (i % 5 == 0) ? 2f : 1f, light);
+            }
+            return;
+        }
+        if (style == Maps.SCENE_FORGE || style == Maps.SCENE_MIRAGE
+                || style == Maps.SCENE_SHRINE || style == Maps.SCENE_CITY) {
+            g.circle(viewW * 0.79f, viewH * 0.27f, 43f,
+                    Painter.mix(arena.skyBottom, arena.accent, 0.30f));
+        }
+        for (int i = first; i <= last; i++) {
+            float x = i * step - scroll;
+            int seed = Math.abs(i * 53 + arenaIndex * 17);
+            float height = 115f + seed % 80;
+            Path path = drawPath;
+            if (style == Maps.SCENE_CITY || style == Maps.SCENE_TECH) {
+                float width = step * 0.70f;
+                float y = horizon - height;
+                g.rect(x, y, width, height, near);
+                g.rect(x + width * 0.18f, y - 12f, width * 0.64f, 12f, far);
+                if (!lean) {
+                    g.rect(x + 18f, y + 30f, 7f, 16f, light);
+                    g.rect(x + width - 26f, y + 54f, 7f, 16f, light);
+                    if (style == Maps.SCENE_TECH) g.rect(x + 14f, horizon - 24f, width - 28f, 4f, light);
                 }
-            }
-        } else if (arenaIndex == 5) {
-            int count = Math.max(2, Math.round(span / (105f * k)));
-            for (int i = 0; i < count; i++) {
-                float x = i * 105f * k - 40f + (i % 3) * 14;
-                g.rect(x, baseY - 360, 15 * k, 360, 0xFF2E5A32);
-                g.rect(x + 3, baseY - 360, 5, 360, 0xFF4E8A46);
-                g.circle(x + 7, baseY - 366, 40, 0xFF2E5A32);
-                g.circle(x + 4, baseY - 372, 26, 0xFF3E7440);
-            }
-        } else if (arenaIndex == 6) {
-            int count = Math.max(lowDetail() ? 20 : 40, Math.round(span / (40f * k)));
-            for (int i = 0; i < count; i++) {
-                float x = (i * 137f) % span;
-                float y = 80 + ((i * 91) % 420);
-                g.circle(x, y, 2.2f, 0x88FFFFFF);
-            }
-        } else {
-            int count = Math.max(2, Math.round(span / (230f * k)));
-            for (int i = 0; i < count; i++) {
-                float x = i * 230f * k - 120f;
-                float hgt = 190 + ((i * 53) % 140);
-                Path hill = drawPath;
-                hill.reset();
-                hill.moveTo(x, baseY);
-                hill.lineTo(x + 150 * k, baseY - hgt);
-                hill.lineTo(x + 320 * k, baseY);
-                hill.close();
-                g.path(hill, Painter.withAlpha(deco, 55));
+            } else if (style == Maps.SCENE_FORGE || style == Maps.SCENE_ICE
+                    || style == Maps.SCENE_MIRAGE) {
+                path.reset();
+                path.moveTo(x - 20f, horizon);
+                path.lineTo(x + step * 0.45f, horizon - height);
+                path.lineTo(x + step * 1.05f, horizon);
+                path.close();
+                g.path(path, near);
+                if (!lean) {
+                    g.stroke(x + step * 0.45f, horizon - height,
+                            x + step * 0.61f, horizon - height * 0.60f, 3f, light);
+                }
+            } else if (style == Maps.SCENE_GROVE) {
+                float cx = x + step * 0.46f;
+                g.rect(cx - 6f, horizon - height, 12f, height, near);
+                g.circle(cx, horizon - height + 10f, 43f, near);
+                g.circle(cx - 27f, horizon - height + 35f, 30f, near);
+                if (!lean) g.stroke(cx - 4f, horizon - 55f, cx + 4f, horizon - 55f, 2f, light);
+            } else if (style == Maps.SCENE_SHRINE) {
+                float cx = x + step * 0.48f, roofY = horizon - height * 0.70f;
+                g.rect(cx - 48f, roofY, 9f, horizon - roofY, near);
+                g.rect(cx + 39f, roofY, 9f, horizon - roofY, near);
+                g.rect(cx - 62f, roofY, 124f, 10f, near);
+                path.reset();
+                path.moveTo(cx - 78f, roofY);
+                path.lineTo(cx - 62f, roofY - 18f);
+                path.lineTo(cx + 62f, roofY - 18f);
+                path.lineTo(cx + 78f, roofY);
+                path.close();
+                g.path(path, near);
+                if (!lean) g.rect(cx - 16f, roofY + 26f, 32f, 5f, light);
+            } else if (style == Maps.SCENE_SKY) {
+                float cx = x + step * 0.48f;
+                g.oval(cx, horizon - 38f, step * 0.44f, 17f, far);
+                g.rect(cx - 50f, horizon - height * 0.65f, 10f, height * 0.48f, near);
+                g.rect(cx + 40f, horizon - height * 0.65f, 10f, height * 0.48f, near);
+                g.rect(cx - 63f, horizon - height * 0.65f, 126f, 8f, near);
+                if (!lean) g.oval(cx + 34f, horizon - height - 15f, 45f, 10f, light);
+            } else { // Stadium: distant stands and floodlight masts.
+                g.rect(x, horizon - height * 0.55f, step * 0.88f, height * 0.55f, near);
+                g.rect(x + 8f, horizon - height * 0.55f + 20f, step * 0.72f, 4f, light);
+                if (!lean) g.rect(x + 8f, horizon - height * 0.55f + 36f, step * 0.72f, 4f, light);
             }
         }
+    }
+
+    /** Conservative camera-space rejection for drawing only, never simulation. */
+    private boolean worldVisible(float left, float top, float right, float bottom) {
+        float z = Math.max(0.10f, zoom);
+        // Padding covers shake, tilt, glows, and the brief impact zoom punch.
+        float margin = 100f + 80f / z;
+        return right >= camX - margin && left <= camX + viewW / z + margin
+                && bottom >= camY - margin && top <= camY + viewH / z + margin;
     }
 
     private void drawArena(Painter g) {
@@ -7610,6 +7678,7 @@ public final class Game {
         for (int i = 0; i < arena.hazards.size(); i++) {
             Maps.Hazard hz = arena.hazards.get(i);
             RectF hr = hz.r;
+            if (!worldVisible(hr.left, hr.top, hr.right, hr.bottom)) continue;
             boolean nearDanger = false;
             for (int fIdx = 0; fIdx < 2; fIdx++) {
                 Fighter ft = fighters[fIdx];
@@ -7682,6 +7751,7 @@ public final class Game {
         for (int i = 0; i < arena.platforms.size(); i++) {
             Maps.Platform p = arena.platforms.get(i);
             RectF r = p.r;
+            if (!worldVisible(r.left, r.top, r.right, r.bottom)) continue;
             int top = arena.accent;
             int body = arena.ground;
             if (p.style == 1) {
@@ -7708,6 +7778,7 @@ public final class Game {
         // Motorized Conveyor Belts with scrolling hazard chevrons
         for (int i = 0; i < arena.conveyors.size(); i++) {
             Maps.Conveyor cv = arena.conveyors.get(i);
+            if (!worldVisible(cv.x, cv.y - 8f, cv.x + cv.w, cv.y + 8f)) continue;
             int dir = cv.speed >= 0f ? 1 : -1;
             g.rrect(cv.x, cv.y - 4f, cv.w, 10f, 4f, 0xFF1A202E);
             g.rrectStroke(cv.x, cv.y - 4f, cv.w, 10f, 4f, 1.5f, 0xCCFFB703);
@@ -7736,6 +7807,7 @@ public final class Game {
         for (int i = 0; i < arena.pads.size(); i++) {
             Maps.JumpPad pad = arena.pads.get(i);
             float hw = pad.w * 0.5f;
+            if (!worldVisible(pad.x - hw, pad.y - 48f, pad.x + hw, pad.y + 8f)) continue;
             float boost = i < padPulse.length ? padPulse[i] * 2.8f : 0f;
             float lift = 3f + 4f * pulse + boost * 8f;
             g.rrect(pad.x - hw, pad.y - 5f, pad.w, 9f, 4f, 0xFF1A2538);
@@ -7755,6 +7827,7 @@ public final class Game {
         for (int i = 0; i < arena.winds.size(); i++) {
             Maps.WindZone wz = arena.winds.get(i);
             RectF wr = wz.r;
+            if (!worldVisible(wr.left, wr.top, wr.right, wr.bottom)) continue;
             g.rrect(wr.left, wr.top, wr.width(), wr.height(), 10f, 0x1656E5FF);
             g.rrectStroke(wr.left, wr.top, wr.width(), wr.height(), 10f, 1.2f, 0x3372EFDD);
             float fMag = (float) Math.hypot(wz.vx, wz.vy) + 0.01f;
@@ -7771,13 +7844,17 @@ public final class Game {
         // Linked Twin Warp Portals with pulsing energy vortices
         for (int i = 0; i < arena.portals.size(); i++) {
             Maps.PortalPair pp = arena.portals.get(i);
-            drawPortalNode(g, pp.ax, pp.ay, pp.color, time * 2.8f + i);
-            drawPortalNode(g, pp.bx, pp.by, pp.color, -time * 2.8f - i);
+            if (worldVisible(pp.ax - 30f, pp.ay - 40f, pp.ax + 30f, pp.ay + 40f))
+                drawPortalNode(g, pp.ax, pp.ay, pp.color, time * 2.8f + i);
+            if (worldVisible(pp.bx - 30f, pp.by - 40f, pp.bx + 30f, pp.by + 40f))
+                drawPortalNode(g, pp.bx, pp.by, pp.color, -time * 2.8f - i);
         }
 
         // Suspended Circular Shock-Ring Bumpers
         for (int i = 0; i < arena.bumpers.size(); i++) {
             Maps.Bumper bm = arena.bumpers.get(i);
+            if (!worldVisible(bm.x - bm.r - 8f, bm.y - bm.r - 8f,
+                    bm.x + bm.r + 8f, bm.y + bm.r + 8f)) continue;
             float bp = 1f + 0.08f * (float) Math.sin(time * 6.5f + i * 1.4f);
             g.circle(bm.x, bm.y, (bm.r + 6f) * bp, Painter.withAlpha(bm.color, 55));
             g.circle(bm.x, bm.y, bm.r, 0xEE0F172A);
@@ -7792,6 +7869,7 @@ public final class Game {
         // Hyper-Charge Skill Pylons on contested stage decks
         for (int i = 0; i < arena.pylons.size(); i++) {
             Maps.SkillPylon sp = arena.pylons.get(i);
+            if (!worldVisible(sp.x - 20f, sp.y - 60f, sp.x + 20f, sp.y + 8f)) continue;
             boolean ready = sp.cooldown <= 0f;
             g.rrect(sp.x - 16f, sp.y - 8f, 32f, 8f, 3f, 0xFF1E293B);
             g.rrectStroke(sp.x - 16f, sp.y - 8f, 32f, 8f, 3f, 1.4f, sp.color);
@@ -7815,6 +7893,7 @@ public final class Game {
         // Cycling Plasma Laser Gates (SAFE -> CHARGING warning -> ACTIVE beam)
         for (int i = 0; i < arena.lasers.size(); i++) {
             Maps.LaserGate lg = arena.lasers.get(i);
+            if (!worldVisible(lg.x - 24f, lg.y1 - 24f, lg.x + 24f, lg.y2 + 24f)) continue;
             int st = lg.stateAt(arena.worldTime);
             float prog = lg.stateProgress(arena.worldTime);
             g.rrect(lg.x - 11f, lg.y1 - 6f, 22f, 10f, 3f, 0xFF1E293B);
@@ -7851,6 +7930,9 @@ public final class Game {
             float y1 = sw.baseY - sw.ampY;
             float x2 = sw.baseX + sw.ampX;
             float y2 = sw.baseY + sw.ampY;
+            float pad = sw.r + 12f;
+            if (!worldVisible(Math.min(x1, x2) - pad, Math.min(y1, y2) - pad,
+                    Math.max(x1, x2) + pad, Math.max(y1, y2) + pad)) continue;
             float sx = sw.xAt(arena.worldTime);
             float sy = sw.yAt(arena.worldTime);
             g.stroke(x1, y1, x2, y2, 5.5f, 0xAA0F172A);
@@ -7898,7 +7980,7 @@ public final class Game {
         }
         for (int i = 0; i < barrels.length; i++) {
             Barrel b = barrels[i];
-            if (!b.active) continue;
+            if (!b.active || !worldVisible(b.x - 18f, b.y - 42f, b.x + 18f, b.y + 6f)) continue;
             boolean flash = b.flashT > 0f;
             int bodyCol = flash ? 0xFFFFF0C2 : (b.hp <= 10f ? 0xFFE63946 : 0xFFC1292E);
             int bandCol = flash ? 0xFFFFFFFF : 0xFF2B2D42;
@@ -7914,7 +7996,7 @@ public final class Game {
         }
         for (int i = 0; i < powerOrbs.length; i++) {
             PowerOrb orb = powerOrbs[i];
-            if (!orb.active) continue;
+            if (!orb.active || !worldVisible(orb.x - 20f, orb.y - 24f, orb.x + 20f, orb.y + 24f)) continue;
             float bob = (float) Math.sin(orb.t * 4.6f + i) * 3.5f;
             float oy = orb.y + bob;
             int outer = orb.kind == 0 ? 0x4438F29A : 0x44FFD166;
@@ -9244,44 +9326,67 @@ public final class Game {
             float pvH = Math.max(18f, ch - 24f);
             g.rrect(x + 6, y + 6, cw - 12, pvH, 6f, a.skyBottom);
             g.rrect(x + 6, y + 6, cw - 12, pvH * 0.52f, 6f, Painter.withAlpha(a.skyTop, 200));
-            for (int k = 0; k < a.platforms.size() && k < 6; k++) {
+            for (int k = 0; k < a.platforms.size(); k++) {
                 RectF r = a.platforms.get(k).r;
-                float px = x + 6 + (r.left / a.bounds.width()) * (cw - 12);
+                float px = x + 6 + ((r.left - a.bounds.left) / a.bounds.width()) * (cw - 12);
                 float pw = Math.max(6, (r.width() / a.bounds.width()) * (cw - 12));
                 float py = y + 6 + (r.top / a.bounds.height()) * pvH;
                 g.rect(px, py, Math.min(pw, cw - 12 - (px - x - 6)), 3.5f, a.accent);
             }
-            for (int pIdx = 0; pIdx < a.portals.size() && pIdx < 2; pIdx++) {
+            // Compact markers expose the new wing interactions in the picker,
+            // including pads, belts and updrafts which had no thumbnail before.
+            for (int pIdx = 0; pIdx < a.pads.size(); pIdx++) {
+                Maps.JumpPad pad = a.pads.get(pIdx);
+                float px = x + 6f + ((pad.x - a.bounds.left) / a.bounds.width()) * (cw - 12f);
+                float py = y + 6f + (pad.y / a.bounds.height()) * pvH;
+                g.stroke(px - 2f, py - 3f, px, py - 5f, 1.6f, 0xFF39ECFF);
+                g.stroke(px, py - 5f, px + 2f, py - 3f, 1.6f, 0xFF39ECFF);
+            }
+            for (int cIdx = 0; cIdx < a.conveyors.size(); cIdx++) {
+                Maps.Conveyor belt = a.conveyors.get(cIdx);
+                float bx = x + 6f + ((belt.x - a.bounds.left) / a.bounds.width()) * (cw - 12f);
+                float by = y + 6f + (belt.y / a.bounds.height()) * pvH;
+                float bw = Math.max(3f, belt.w / a.bounds.width() * (cw - 12f));
+                g.rect(bx, by - 2f, bw, 2f, 0xFFFFD166);
+            }
+            for (int wIdx = 0; wIdx < a.winds.size(); wIdx++) {
+                RectF wr = a.winds.get(wIdx).r;
+                float wx = x + 6f + ((wr.centerX() - a.bounds.left) / a.bounds.width()) * (cw - 12f);
+                float wy1 = y + 6f + (wr.top / a.bounds.height()) * pvH;
+                float wy2 = y + 6f + (wr.bottom / a.bounds.height()) * pvH;
+                g.stroke(wx, wy1, wx, wy2, 1.4f, 0xFF63D8DB);
+            }
+            for (int pIdx = 0; pIdx < a.portals.size(); pIdx++) {
                 Maps.PortalPair pp = a.portals.get(pIdx);
-                float pax = x + 6 + (pp.ax / a.bounds.width()) * (cw - 12);
+                float pax = x + 6 + ((pp.ax - a.bounds.left) / a.bounds.width()) * (cw - 12);
                 float pay = y + 6 + (pp.ay / a.bounds.height()) * pvH;
-                float pbx = x + 6 + (pp.bx / a.bounds.width()) * (cw - 12);
+                float pbx = x + 6 + ((pp.bx - a.bounds.left) / a.bounds.width()) * (cw - 12);
                 float pby = y + 6 + (pp.by / a.bounds.height()) * pvH;
                 g.circle(pax, pay, 3.0f, pp.color);
                 g.circle(pbx, pby, 3.0f, pp.color);
             }
-            for (int bIdx = 0; bIdx < a.bumpers.size() && bIdx < 3; bIdx++) {
+            for (int bIdx = 0; bIdx < a.bumpers.size(); bIdx++) {
                 Maps.Bumper bm = a.bumpers.get(bIdx);
-                float bx = x + 6 + (bm.x / a.bounds.width()) * (cw - 12);
+                float bx = x + 6 + ((bm.x - a.bounds.left) / a.bounds.width()) * (cw - 12);
                 float by = y + 6 + (bm.y / a.bounds.height()) * pvH;
                 g.circle(bx, by, 3.0f, bm.color);
             }
-            for (int kIdx = 0; kIdx < a.pylons.size() && kIdx < 3; kIdx++) {
+            for (int kIdx = 0; kIdx < a.pylons.size(); kIdx++) {
                 Maps.SkillPylon sp = a.pylons.get(kIdx);
-                float kx = x + 6 + (sp.x / a.bounds.width()) * (cw - 12);
+                float kx = x + 6 + ((sp.x - a.bounds.left) / a.bounds.width()) * (cw - 12);
                 float ky = y + 6 + (sp.y / a.bounds.height()) * pvH - 3f;
                 g.circle(kx, ky, 3.2f, sp.color);
             }
-            for (int lIdx = 0; lIdx < a.lasers.size() && lIdx < 3; lIdx++) {
+            for (int lIdx = 0; lIdx < a.lasers.size(); lIdx++) {
                 Maps.LaserGate lg = a.lasers.get(lIdx);
-                float lx = x + 6 + (lg.x / a.bounds.width()) * (cw - 12);
+                float lx = x + 6 + ((lg.x - a.bounds.left) / a.bounds.width()) * (cw - 12);
                 float ly1 = y + 6 + (lg.y1 / a.bounds.height()) * pvH;
                 float ly2 = y + 6 + (lg.y2 / a.bounds.height()) * pvH;
                 g.stroke(lx, ly1, lx, ly2, 2.0f, lg.color);
             }
-            for (int sIdx = 0; sIdx < a.saws.size() && sIdx < 3; sIdx++) {
+            for (int sIdx = 0; sIdx < a.saws.size(); sIdx++) {
                 Maps.SawBlade sw = a.saws.get(sIdx);
-                float sx = x + 6 + (sw.baseX / a.bounds.width()) * (cw - 12);
+                float sx = x + 6 + ((sw.baseX - a.bounds.left) / a.bounds.width()) * (cw - 12);
                 float sy = y + 6 + (sw.baseY / a.bounds.height()) * pvH;
                 g.circle(sx, sy, 3.2f, sw.color);
             }
@@ -10112,6 +10217,13 @@ public final class Game {
             float jy = pvY + Math.max(0f, (jp.y - a.bounds.top) / bh) * pvH - 2f;
             g.rect(jx, jy, jw, 3f, 0xFF51E5FF);
         }
+        for (int i = 0; i < a.conveyors.size(); i++) {
+            Maps.Conveyor belt = a.conveyors.get(i);
+            float bx = pvX + ((belt.x - a.bounds.left) / bw) * pvW;
+            float by = pvY + ((belt.y - a.bounds.top) / bh) * pvH;
+            float beltW = Math.max(4f, (belt.w / bw) * pvW);
+            g.rect(bx, by - 2f, beltW, 3f, 0xFFFFD166);
+        }
         for (int i = 0; i < a.winds.size(); i++) {
             RectF wr = a.winds.get(i).r;
             float wx = pvX + ((wr.left - a.bounds.left) / bw) * pvW;
@@ -10638,6 +10750,13 @@ public final class Game {
     }
 
     private static String arenaHazardTag(Maps.Arena a) {
+        boolean lava = false, water = false, spikes = false;
+        for (int i = 0; i < a.hazards.size(); i++) {
+            int t = a.hazards.get(i).type;
+            if (t == Maps.HAZ_LAVA) lava = true;
+            else if (t == Maps.HAZ_WATER) water = true;
+            else spikes = true;
+        }
         if (!a.saws.isEmpty() && !a.lasers.isEmpty()) return "SAWS + LASERS";
         if (!a.saws.isEmpty() && !a.portals.isEmpty()) return "SAWS + PORTALS";
         if (!a.saws.isEmpty()) return "PLASMA SAWS";
@@ -10646,25 +10765,26 @@ public final class Game {
         if (!a.lasers.isEmpty()) return "PLASMA LASERS";
         if (!a.pylons.isEmpty() && !a.portals.isEmpty()) return "PYLONS + PORTALS";
         if (!a.pylons.isEmpty() && !a.bumpers.isEmpty()) return "PYLONS + BUMPERS";
+        if (!a.pylons.isEmpty() && lava && spikes) return "LAVA + SPIKES + PYLONS";
+        if (!a.pylons.isEmpty() && lava) return "LAVA + PYLONS";
+        if (!a.pylons.isEmpty() && water) return "WATER + PYLONS";
+        if (!a.pylons.isEmpty() && spikes) return "SPIKES + PYLONS";
         if (!a.pylons.isEmpty()) return "SKILL PYLONS";
         if (!a.portals.isEmpty() && !a.bumpers.isEmpty()) return "PORTALS + BUMPERS";
         if (!a.bumpers.isEmpty()) return "SHOCK BUMPERS";
         if (!a.portals.isEmpty() && !a.winds.isEmpty()) return "PORTALS + GALE";
         if (!a.portals.isEmpty()) return "WARP PORTALS";
         if (!a.winds.isEmpty()) return "WIND TUNNEL";
-        boolean lava = false, water = false, spikes = false;
-        for (int i = 0; i < a.hazards.size(); i++) {
-            int t = a.hazards.get(i).type;
-            if (t == Maps.HAZ_LAVA) lava = true;
-            else if (t == Maps.HAZ_WATER) water = true;
-            else spikes = true;
-        }
         boolean pads = !a.pads.isEmpty();
         if (lava && spikes) return pads ? "LAVA + SPIKES + PADS" : "LAVA + SPIKES";
         if (lava) return pads ? "LAVA HAZARD + PADS" : "LAVA HAZARD";
         if (water) return pads ? "WATER HAZARD + PADS" : "WATER HAZARD";
         if (spikes) return pads ? "SPIKE TRAP + PADS" : "SPIKE TRAP";
+        if (!a.conveyors.isEmpty()) return pads ? "BELTS + PADS" : "CONVEYOR BELTS";
         if (pads) return "JUMP PADS";
+        for (int i = 0; i < a.platforms.size(); i++) {
+            if (a.platforms.get(i).isMoving()) return "MOVING LEDGES";
+        }
         return a.platforms.size() > 3 ? "MULTI-LEDGE" : "PURE DUEL";
     }
 

@@ -183,6 +183,37 @@ public class PlayabilityTest {
         }
     }
 
+    @Test public void cameraFollowsARealFallBeyondTheArenaFloor() {
+        Game g = boot(1, 2); // Lava Core has a real drop at the side.
+        g.debugStartFight();
+        g.profile.instantKO = false;
+        Maps.Arena arena = Maps.ALL[2];
+        float floor = arena.platforms.get(0).r.top;
+        float edge = arena.platforms.get(0).r.left;
+        Fighter falling = g.debugFighter(0), other = g.debugFighter(1);
+        falling.reset(edge - 50f, floor - 70f);
+        other.reset(edge + 160f, floor - Fighter.FEET);
+        falling.spawnT = other.spawnT = 0f;
+        falling.onGround = false;
+        falling.vy = 0f;
+        falling.health = falling.maxHealth = 5000f;
+        other.cpu = false;
+        float initialY = falling.y;
+        int seen = 0;
+        for (int frame = 0; frame < 100 && !falling.dead; frame++) {
+            g.tick(1f / 60f);
+            if (falling.dead) break;
+            float[] c = g.debugCamera();
+            float x = (falling.x - c[0]) * c[2];
+            float head = (falling.y - Fighter.HEAD - c[1]) * c[2];
+            float feet = (falling.y + Fighter.FEET - c[1]) * c[2];
+            assertTrue("live falling fighter must remain visible", x >= 4f && x <= 1196f
+                    && head >= 80f && feet <= 400f);
+            seen++;
+        }
+        assertTrue("exercise a genuine fall rather than a still pose", seen > 12 && falling.y > initialY + 100f);
+    }
+
     @Test public void cpuComesDownFromSideLedgesToFinishTheFight() {
         // Regression: the CPU used to walk out onto a side ledge, then pace
         // above the opponent forever because a drop to the floor did not count

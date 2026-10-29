@@ -250,8 +250,10 @@ public final class Shots {
         Fighter lcP1 = (Fighter) invoke(lc, "debugFighter", new Class<?>[] { int.class }, 0);
         Fighter lcCpu = (Fighter) invoke(lc, "debugFighter", new Class<?>[] { int.class }, 1);
         lcCpu.cpu = false;
-        lcP1.reset(92f, 842f);
-        lcCpu.reset(360f, 820f);
+        float lavaLip = Maps.ALL[2].platforms.get(0).r.left;
+        float lavaTop = Maps.ALL[2].platforms.get(0).r.top;
+        lcP1.reset(lavaLip - 8f, lavaTop - 8f);
+        lcCpu.reset(lavaLip + 260f, lavaTop - Fighter.FEET);
         lcP1.spawnT = lcCpu.spawnT = 0f;
         lcP1.onGround = false;
         lcP1.vx = 40f;
