@@ -14,9 +14,15 @@ cat > "$TMP/sdk/build-tools/34.0.0/apksigner" <<'MOCK'
 #!/usr/bin/env bash
 if [ "${MOCK_INVALID:-0}" = 1 ]; then exit 1; fi
 printf 'Verified using v2 scheme (APK Signature Scheme v2): %s\n' "${MOCK_V2:-true}"
-printf 'Signer #1 certificate SHA-256 digest: %s\n' "$MOCK_CERT"
 if [ "${MOCK_TWO_SIGNERS:-0}" = 1 ]; then
-    printf 'Signer #2 certificate SHA-256 digest: %s\n' "$MOCK_CERT"
+    printf 'Number of signers: 2\n'
+else
+    printf 'Number of signers: 1\n'
+fi
+if [ "${MOCK_OLD_FORMAT:-0}" = 1 ]; then
+    printf 'Signer #1 certificate SHA-256 digest: %s\n' "$MOCK_CERT"
+else
+    printf 'V2 Signer: certificate SHA-256 digest: %s\n' "$MOCK_CERT"
 fi
 MOCK
 chmod +x "$TMP/sdk/build-tools/34.0.0/"{aapt,apksigner}
@@ -38,7 +44,10 @@ expect_reject() {
     fi
     echo "PASS $1"
 }
-expect_accept 'valid package, signer, version and v2 scheme accepted'
+expect_accept 'valid package, signer, version and v2 scheme accepted (new build-tools)'
+export MOCK_OLD_FORMAT=1
+expect_accept 'valid signer accepted with older build-tools output'
+unset MOCK_OLD_FORMAT
 export MOCK_PACKAGE=com.example.wrong
 expect_reject 'wrong application ID rejected'
 unset MOCK_PACKAGE

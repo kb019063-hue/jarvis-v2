@@ -36,8 +36,12 @@ CODE="$(printf '%s\n' "$BADGING" | sed -n "s/^package: .*versionCode='\([^']*\)'
 SIGNED="$("$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$APK")"
 echo 'APK signature verification details:'
 printf '%s\n' "$SIGNED"
-CERT="$(printf '%s\n' "$SIGNED" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | tr '[:upper:]' '[:lower:]')"
-SIGNERS="$(printf '%s\n' "$SIGNED" | grep -c '^Signer #[0-9][0-9]* certificate SHA-256 digest:' || true)"
+# Android build-tools versions print either "Signer #1 certificate ..."
+# or "V2 Signer: certificate ..." for the same single APK signer.
+CERT="$(printf '%s\n' "$SIGNED" | sed -n \
+    -e 's/^Signer #1 certificate SHA-256 digest: //p' \
+    -e 's/^V2 Signer: certificate SHA-256 digest: //p' | head -1 | tr '[:upper:]' '[:lower:]')"
+SIGNERS="$(printf '%s\n' "$SIGNED" | sed -n 's/^Number of signers: //p' | head -1)"
 # These are public certificate metadata, not private keys or credentials.
 echo "Observed APK application ID: $PACKAGE"
 echo "Observed APK versionCode: $CODE (expected $EXPECTED_CODE)"
