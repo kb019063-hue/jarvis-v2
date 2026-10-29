@@ -47,8 +47,11 @@ public final class SmartCameraAudit {
             put(fighter(g, 0), 950, floor); put(fighter(g, 1), 1150, floor);
             camera(g, 0f);
             float[] close = view(g);
-            check("close combat stays readable without excessive zoom",
-                    close[2] >= 1.20f && close[2] <= 1.45f, "zoom=" + close[2]);
+            check("close combat zooms in while keeping both fighters readable",
+                    close[2] >= 1.85f && close[2] <= 2.0f
+                            && visible(fighter(g, 0), close, 1200f, 8f, 90f, 390f)
+                            && visible(fighter(g, 1), close, 1200f, 8f, 90f, 390f),
+                    "zoom=" + close[2]);
             // Compare view centres in world space: camY is the top edge and
             // can move up while zooming out even though the view follows down.
             float before = close[1] + 270f / close[2];
@@ -63,7 +66,31 @@ public final class SmartCameraAudit {
                     && visible(fighter(g, 1), fallen, 1200f, 8f, 90f, 390f),
                     "zoom=" + fallen[2]);
         }
-        int edgeFails = 0, splitFails = 0, jumpFails = 0;
+        {
+            // A previously wide fight must noticeably zoom in when fighters
+            // regroup, not just start close when the camera is reset.
+            Game g = match(1600, 0);
+            Maps.Arena a = Maps.ALL[0];
+            float floor = a.platforms.get(0).r.top - Fighter.FEET;
+            Fighter p = fighter(g, 0), q = fighter(g, 1);
+            put(p, 250f, floor); put(q, 1950f, floor);
+            camera(g, 0f);
+            float spread = view(g)[2], previous = spread, maxStep = 0f;
+            put(p, 1060f, floor); put(q, 1140f, floor);
+            boolean clear = true;
+            for (int i = 0; i < 150; i++) {
+                camera(g, 1f / 60f);
+                float[] c = view(g);
+                maxStep = Math.max(maxStep, Math.abs(c[2] - previous));
+                previous = c[2];
+                clear &= visible(p, c, 1200f, 8f, 90f, 390f)
+                        && visible(q, c, 1200f, 8f, 90f, 390f);
+            }
+            check("regrouping smoothly zooms in after a wide fight",
+                    previous > 1.80f && previous > spread + 0.5f && maxStep < 0.065f && clear,
+                    "wide=" + spread + " close=" + previous + " maxStep=" + maxStep);
+        }
+        int closeFails = 0, edgeFails = 0, splitFails = 0, jumpFails = 0;
         String firstEdge = "", firstSplit = "", firstJump = "";
         for (int w : new int[] { 960, 1280, 1600, 2160 }) {
             float vw = w * 540f / 720f;
@@ -72,6 +99,13 @@ public final class SmartCameraAudit {
                 Game g = match(w, m);
                 Fighter p = fighter(g, 0), q = fighter(g, 1);
                 float floor = a.platforms.get(0).r.top - Fighter.FEET;
+                float center = a.bounds.centerX();
+                put(p, center - 50f, floor); put(q, center + 50f, floor);
+                camera(g, 0f);
+                float[] close = view(g);
+                if (close[2] < 1.80f || close[2] > 2.0f
+                        || !visible(p, close, vw, 8f, 90f, 390f)
+                        || !visible(q, close, vw, 8f, 90f, 390f)) closeFails++;
                 for (int side : new int[] { -1, 1 }) {
                     float edge = side < 0 ? a.bounds.left : a.bounds.right;
                     put(p, edge + side * 25f, floor + 70f);
@@ -104,6 +138,8 @@ public final class SmartCameraAudit {
                 }
             }
         }
+        check("close fighters zoom in across 36 arenas and four view shapes", closeFails == 0,
+                "failures=" + closeFails);
         check("fighters beyond both arena edges remain visible", edgeFails == 0,
                 "failures=" + edgeFails + " " + firstEdge);
         check("separated fighters fit across 36 arenas and four view shapes", splitFails == 0,

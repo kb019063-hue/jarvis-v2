@@ -80,6 +80,21 @@ public class SmokeTest {
         }
     }
 
+    @Test
+    public void closeCombatCameraProducesReadableFrame() {
+        boot();
+        game.debugStartMatch(1, 0);
+        game.debugStartFight();
+        Fighter a = game.debugFighter(0), b = game.debugFighter(1);
+        float floor = Maps.ALL[0].platforms.get(0).r.top - Fighter.FEET;
+        a.reset(1060f, floor); b.reset(1140f, floor);
+        a.spawnT = b.spawnT = 0f;
+        b.cpu = false;
+        for (int i = 0; i < 150; i++) game.tick(1f / 60f);
+        assertTrue("close fighters should get the tighter camera", game.debugCamera()[2] > 1.8f);
+        shot("26-close-combat-camera");
+    }
+
     private int shotsWritten;
 
     private void shot(String name) {

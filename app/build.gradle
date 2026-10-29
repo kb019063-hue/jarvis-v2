@@ -2,6 +2,22 @@ plugins {
     id 'com.android.application'
 }
 
+// GitHub Actions run numbers increase for each fresh build, so public test APKs
+// cannot accidentally become Android version-code downgrades. Local builds use
+// the human-maintained version below; see tools/test-signing/README.md.
+def ciRunNumber = System.getenv('GITHUB_RUN_NUMBER')
+def testVersionCode = 41
+if (ciRunNumber != null && !ciRunNumber.isEmpty()) {
+    if (!(ciRunNumber ==~ /[0-9]+/)) {
+        throw new GradleException('GITHUB_RUN_NUMBER must be a positive integer')
+    }
+    long run = Long.parseLong(ciRunNumber)
+    if (run < 1L || run > 2_099_899_999L) {
+        throw new GradleException('GITHUB_RUN_NUMBER is outside Android versionCode range')
+    }
+    testVersionCode = (int) (100_000L + run)
+}
+
 android {
     namespace 'com.arena.duelist'
     compileSdk 34
@@ -10,13 +26,27 @@ android {
         applicationId 'com.arena.duelist'
         minSdk 24
         targetSdk 34
-        versionCode 40
-        versionName '0.4.2'
+        versionCode testVersionCode
+        versionName '0.4.3'
+    }
+
+    // Deliberately PUBLIC debug-only key for the public sideloaded test APK.
+    // Never use it for a production/store release. Keeping this file and alias
+    // stable is what allows Android to install an update without erasing saves.
+    signingConfigs {
+        debug {
+            storeFile rootProject.file('tools/test-signing/stick-duelist-debug.jks')
+            storePassword 'android'
+            keyAlias 'stickduelist-debug'
+            keyPassword 'android'
+            storeType 'JKS'
+        }
     }
 
     buildTypes {
         debug {
             applicationIdSuffix '.debug'
+            signingConfig signingConfigs.debug
         }
         release {
             minifyEnabled false

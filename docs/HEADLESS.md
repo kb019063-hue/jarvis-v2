@@ -208,13 +208,13 @@ Expected numbers on a healthy tree — if you see these, the engine is the same 
 this documentation was written against:
 
 ```
-Harness 41/0    BugRegressions 90/0    JUnitSuite 154/0    PickerFlow 88/0
+Harness 41/0    BugRegressions 90/0    JUnitSuite 156/0    PickerFlow 88/0
 LayoutAudit 120/0    InputAudit 26/0    ModeAudit 59/0    GameplayRegressions 11/0
 Draw 2/0 (0.00 objects/frame)    TestMirror 23/0    WeaponHandling 13/0
 ShieldTests 4/0    ClockTests 7/0    CpuClimb 217/0    CpuHazardAudit 1/0
 DiagnosticsAudit 18/0    FrameHealthAudit 8/0    MultiTouchAudit 5/0
 RealismAudit 25/0    CombatFeelAudit 49/0    QualityAudit 43/0
-SmartCameraAudit 11/0    ArenaExpansionAudit 14/0
+SmartCameraAudit 13/0    ArenaExpansionAudit 14/0
 SurfacePerformanceAudit 20/0    AllocAudit 4/0
 Countdown 186/0  Timing 10/0  Persist 36/0  Risky 139/0
 Zoom 0/5734     MapAudit 0    MenuGraph 0    ProbeFair SYMMETRIC
