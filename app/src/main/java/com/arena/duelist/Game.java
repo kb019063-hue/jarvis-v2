@@ -9975,7 +9975,7 @@ public final class Game {
             c.restore();
         }
 
-        float pillW = wide ? 136f : 144f;
+        float pillW = wide ? 170f : 144f;
         float pillH = 34f;
         float p1PillX = wide ? Math.max(18f, Math.min(centerColLeft - pillW - 10f, p1X - pillW * 0.5f)) : 16f;
         if (!p1WeaponsOpen) {
