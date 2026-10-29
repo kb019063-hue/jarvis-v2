@@ -34,6 +34,8 @@ BADGING="$("$BUILD_TOOLS/aapt" dump badging "$APK")"
 PACKAGE="$(printf '%s\n' "$BADGING" | sed -n "s/^package: name='\([^']*\)'.*/\1/p" | head -1)"
 CODE="$(printf '%s\n' "$BADGING" | sed -n "s/^package: .*versionCode='\([^']*\)'.*/\1/p" | head -1)"
 SIGNED="$("$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$APK")"
+echo 'APK signature verification details:'
+printf '%s\n' "$SIGNED"
 CERT="$(printf '%s\n' "$SIGNED" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | tr '[:upper:]' '[:lower:]')"
 SIGNERS="$(printf '%s\n' "$SIGNED" | grep -c '^Signer #[0-9][0-9]* certificate SHA-256 digest:' || true)"
 # These are public certificate metadata, not private keys or credentials.
