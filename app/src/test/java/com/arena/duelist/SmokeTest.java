@@ -159,6 +159,25 @@ public class SmokeTest {
     }
 
     @Test
+    public void arcadeUiAlsoRendersAtSquareAspectRatio() {
+        boot();
+        game.resize(720, 720);
+        bmp = Bitmap.createBitmap(720, 720, Bitmap.Config.ARGB_8888);
+        canvas = new Canvas(bmp);
+        shot("32-arcade-title-square");
+        assertTrue(tapAction("A_HOW"));
+        shot("33-arcade-guide-square");
+        game.backPressed();
+        game.debugStartMatch(0, 0);
+        game.debugStartFight();
+        game.debugFighter(0).giveWeapon(Weapons.SWORD);
+        game.debugFighter(1).giveWeapon(Weapons.BOW);
+        for (int i = 0; i < 30; i++) game.tick(1f / 60f);
+        shot("34-arcade-hud-square");
+        assertEquals(3, shotsWritten);
+    }
+
+    @Test
     public void characterShowcaseAndMatchUseTheSelectedMotion() {
         boot();
         assertTrue(tapAction("A_STYLE"));

@@ -14,18 +14,23 @@ WIDTH="${SIZE%x*}"; HEIGHT="${SIZE#*x}"
 if ((WIDTH<HEIGHT)); then TMP="$WIDTH"; WIDTH="$HEIGHT"; HEIGHT="$TMP"; fi
 # Game's canvas has 540 virtual height units. Convert the center of each
 # dynamically placed button back to pixels, accounting for a compact layout.
-read -r CHAR_X CHAR_Y FIRST_X FIRST_Y PLAYER_Y <<< "$(awk -v w="$WIDTH" -v h="$HEIGHT" 'BEGIN {
+read -r CHAR_X CHAR_Y FIRST_X FIRST_Y PLAYER_Y SETTINGS_X HELP_X <<< "$(awk -v w="$WIDTH" -v h="$HEIGHT" 'BEGIN {
     s=h/540; vw=w/s; wide=(vw>=820); compact=(vw<880);
     charX=wide?156:134; charY=wide?497:487;
+    settingsX=wide?51:41; helpX=wide?261:227;
     avail=vw-44-(compact?148:260)-18; if(avail<260) avail=260;
     firstX=44+(avail-18)/8; firstY=142+(compact?16:19);
     playerY=wide?183:138;
-    printf "%d %d %d %d %d",charX*s,charY*s,firstX*s,firstY*s,playerY*s;
+    printf "%d %d %d %d %d %d %d",charX*s,charY*s,firstX*s,firstY*s,playerY*s,settingsX*s,helpX*s;
 }')"
 CENTER=$((WIDTH/2))
 SPEED_Y=$((HEIGHT*495/540))
 FIGHT_Y=$((HEIGHT*439/540))
 PAUSE_SPEED_Y=$((HEIGHT*224/540))
+RULE_X=$((HEIGHT*80/540))
+GRAVITY_Y=$((HEIGHT*125/540))
+PAUSE_X=$((WIDTH-HEIGHT*40/540))
+PAUSE_Y=$((HEIGHT*108/540))
 
 tap() { adb shell input tap "$1" "$2"; sleep 1; }
 expect_pref() {
@@ -42,6 +47,16 @@ expect_pref() {
 # The preceding upgrade check seeded P1=NINJA (3), pace=SLOWER (2).
 adb shell am start -W -n "$PKG/com.arena.duelist.MainActivity" >/dev/null
 sleep 4
+tap "$HELP_X" "$CHAR_Y"                 # HOW TO PLAY
+adb shell input keyevent KEYCODE_BACK
+sleep 1
+tap "$SETTINGS_X" "$CHAR_Y"             # labelled SETTINGS gear
+tap "$RULE_X" "$GRAVITY_Y"              # Gravity: ON -> OFF
+expect_pref gravity false
+tap "$RULE_X" "$GRAVITY_Y"              # restore the original rule
+expect_pref gravity true
+adb shell input keyevent KEYCODE_BACK
+sleep 1
 tap "$CHAR_X" "$CHAR_Y"                 # clearly labelled CHARACTERS
 tap "$FIRST_X" "$FIRST_Y"               # CLASSIC
 expect_pref character 0
@@ -51,9 +66,8 @@ tap "$CENTER" "$PLAYER_Y"               # 1 PLAYER
 tap "$CENTER" "$SPEED_Y"                # SLOWER -> NORMAL
 expect_pref match_pace 0
 tap "$CENTER" "$FIGHT_Y"                # start match
-adb shell input keyevent KEYCODE_BACK      # pause
-sleep 1
+tap "$PAUSE_X" "$PAUSE_Y"               # in-match pause icon
 tap "$CENTER" "$PAUSE_SPEED_Y"          # NORMAL -> SLOW
 expect_pref match_pace 1
 adb shell am force-stop "$PKG"
-echo "PASS: Android 9 touchscreen changed character, lobby pace and paused match pace"
+echo "PASS: Android 9 touchscreen opened help/settings, toggled Gravity, changed character and pace, and used the HUD pause icon"
