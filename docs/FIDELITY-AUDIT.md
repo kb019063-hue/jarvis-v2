@@ -24,7 +24,7 @@ This remains an original offline game inspired by *Supreme Duelist Stickman*, no
 | Local players | 1–4 depending on mode; no network play |
 | Progression | Coins, XP/ranks, mastery, 12 achievements, daily login and Daily Bounty |
 | Rendering | Software Canvas/Surface path, direct reduced Surface buffers where available, bitmap fallback, AUTO/HIGH/BALANCED/PERFORMANCE quality |
-| Tests | 179 authored Robolectric methods in 7 suites; 175 run in the headless mirror; 54 top-level probe sources, 46 in the battery |
+| Tests | 181 authored Robolectric methods in 7 suites; 177 run in the headless mirror; 54 top-level probe sources, 46 in the battery |
 
 ## Findings fixed by this audit
 
@@ -40,9 +40,9 @@ This remains an original offline game inspired by *Supreme Duelist Stickman*, no
 | Low (repository hygiene) | Root file `2091997` was byte-identical to the named HUAWEI JSONL report and had no useful extension or label. | The duplicate was removed; `docs/device-reports/ANE-LX1-20261026-2324.jsonl` remains the source of truth. |
 | Low (documentation drift) | Current docs still reported v0.4.0, 41–44 probes, 153–160 tests and old build-stage counts. | Current audit, README and headless/verification counts were updated to v0.4.6 and the measured results below. Historical implementation notes remain intentionally historical. |
 
-## Open findings and risks
+## Follow-up status of previously open findings
 
-### High — current device performance is unmeasured
+### High — current device performance is unmeasured (external validation still open)
 
 The only committed device report is v0.3.32 on a HUAWEI ANE-LX1 at 2280×1080:
 
@@ -53,54 +53,35 @@ The only committed device report is v0.3.32 on a HUAWEI ANE-LX1 at 2280×1080:
 
 That report combines simulation, Canvas raster work, Surface buffer waits and posting; it cannot identify one bottleneck. AUTO quality, reduced Surface buffers, lean effects, expanded arenas, character motion and later combat feel all shipped afterward. A subjective report that AUTO feels smoother is useful but is not a replacement for current telemetry.
 
-**Recommendation:** record short v0.4.6 sessions on the HUAWEI at AUTO and PERFORMANCE, plus one 4P/particle-heavy scene. Compare p50/p95/p99, submitted frames/s, quality-tier transitions and post-resume recovery. Add timing buckets around simulation, `lockCanvas`, scene draw and `unlockCanvasAndPost` so the next report can attribute cost.
+**Follow-up:** the code-side evidence gap is now instrumented: every report includes simulation/input, `lockCanvas`, Canvas draw, `unlockCanvasAndPost` and residual averages/maxima. The protocol now requests matched AUTO and PERFORMANCE sessions plus one 4P/particle-heavy scene. No physical phone is attached to this environment, so the HUAWEI run itself remains an explicit external release gate; no improved FPS is claimed.
 
-### High — the API-24 minimum is not gated
+### High — the API-24 minimum was not gated (fixed in follow-up)
 
-The headless Android check compiles against API 29. That catches fake stub symbols and API-30+ use, but it allows an unguarded API-25..29 call even though `minSdk` is 24. CI compiles against API 34 and does not run `lintDebug`, so it has the same minimum-SDK blind spot.
+CI now runs `lintDebug` in the required Gradle job with `minSdk 24` and `abortOnError`, so unguarded `NewApi` errors fail the APK-producing job. The API-28 in-place-update emulator remains as a separate runtime check; an API-24 emulator is still optional rather than being misrepresented as executed.
 
-**Recommendation:** add `gradle lintDebug` to CI and fail on `NewApi`; keep explicit runtime guards for API-dependent calls. An API-24 emulator smoke is optional but useful for lifecycle/audio startup.
+### Medium — projectile event ordering was not fully temporal (fixed in follow-up)
 
-### Medium — projectile event ordering is not fully temporal
+Projectile segments now select one earliest swept event across platforms, portals, bumpers, barrels, fighter bodies and eligible blade deflections. Barrel and fighter scans choose minimum time of impact rather than array order; a blade wins a geometric tie with its defender but cannot reach through an earlier wall. Piercing and outward tethered projectiles resume from first contact on the next tick instead of restoring the skipped segment endpoint. Robolectric/headless-mirror regressions cover reversed near/far barrel array order and wall-before-body/body-before-wall geometry. Barrel melee also uses per-fighter swing serials, eliminating reusable-tag suppression/repeat behavior while attacks overlap.
 
-Fighter-vs-wall collision chooses the earliest swept contact, but two adjacent paths still use list/control-flow order:
+### Medium — startup sound synthesis ran synchronously (fixed in follow-up)
 
-- blade deflection is skipped whenever the same frame's projectile segment intersects any platform, even if the blade is encountered first;
-- barrel contact is processed before fighter damage without comparing the barrel's contact time to `hitT`, and the first barrel in the fixed array wins rather than the nearest contact.
+The seven deterministic WAVs are now packaged in `res/raw`. `SoundFx.init()` only starts asynchronous SoundPool resource loads; it no longer synthesizes, opens cache files, calls `fsync` or renames files. The headless SoundPool regression asserts that startup never requests the cache directory while preserving asynchronous load-success/failure gating. Physical cold-start latency remains part of the external Android 9 check.
 
-This can produce rare near-wall or fighter/barrel outcomes that depend on object ordering instead of geometry, especially for fast shots or low frame rates.
+### Medium — synchronous profile commits remained broad (fixed in follow-up)
 
-**Recommendation:** compute one earliest-event record per projectile segment (platform, blade, fighter, barrel, portal/bumper as applicable), resolve it, then consume any remaining segment for piercing/returning projectiles. Add low-FPS regression cases with reversed fighter/barrel and blade/wall order.
+`Profile` now exposes explicit `saveAsync()` and `saveDurable()` policies. Cosmetic/settings/equip changes, editor debounce flushes and active Survival/Boss coin awards use `apply()`; purchases, claims, completed match rewards, slot switches, reset, suspension and explicit exits retain one ordered durable commit. Every durable write emits `profile_commit_ms_<n>` (and failure if applicable) into an active diagnostics recording, and headless persistence checks prove routine saves do not increment the synchronous commit count.
 
-### Medium — startup sound synthesis runs synchronously
+### Medium — strongest headless gates were not in CI (fixed in follow-up)
 
-On a fresh install, `MainActivity.onCreate()` calls `SoundFx.init()`, which synthesizes seven PCM samples, writes temporary WAV files, calls `FileDescriptor.sync()` for each, renames them and starts SoundPool loads. This is on the UI thread. The files total only tens of kilobytes, but seven synchronous fsyncs can be slow on old flash and the current tests do not measure startup time.
+The APK job now bootstraps the pinned headless toolchain and runs the complete 46-probe battery before signing/Gradle work, then runs `lintDebug` with assembly and Robolectric. Sweep, fuzz, balance, stall, API-lint, signing and Android-update failures therefore block the same required job.
 
-**Recommendation:** prepackage the tiny deterministic WAVs in `res/raw`, or generate them on one background worker with lifecycle-safe cancellation and publish the SoundPool only when ready. Add cold-start timing on the Android 9 phone before choosing the more complex asynchronous path.
+### Low — GitHub Actions runtime deprecation (fixed in follow-up)
 
-### Medium — synchronous profile commits remain broad
+Checkout v5, setup-java v5, setup-gradle v5, upload-artifact v6 and android-emulator-runner v2 now resolve to Node-24-compatible implementations. Every action reference is pinned to the reviewed full commit SHA, with the major version retained in a comment for maintenance.
 
-The worst duplicate/editor writes were fixed, but many menu toggles, achievement claims, Survival/Boss wave rewards and match completion still call a full synchronous `SharedPreferences.commit()`. A commit at a result/menu boundary is reasonable for durability; commits during active gameplay can still create a frame spike on slow storage.
+### Low — architecture limits future optimization (contention fixed; size remains)
 
-**Recommendation:** introduce a profile dirty-write coordinator. Use `apply()` or a coalesced background save for cosmetic/settings changes, and retain synchronous commit for purchases, claims, completed match rewards, app suspension and explicit exits. Measure commit duration through diagnostics before changing durability semantics.
-
-### Medium — strongest headless gates are not in CI
-
-GitHub CI assembles the APK and runs Robolectric, signing, update and emulator checks, but it does not run the 46-probe headless battery or Android lint. That means sweep/fuzz/balance/stall regressions can merge despite the local battery being healthy.
-
-**Recommendation:** run the deterministic short probes on every PR and the full ~100-second battery on PRs or nightly. Pinning bootstrap artifacts makes this reproducible. Add `lintDebug` in the normal Gradle job.
-
-### Low — GitHub Actions runtime deprecation
-
-The green branch run warned that `actions/checkout@v4`, `actions/upload-artifact@v4` and `gradle/actions/setup-gradle@v4` target deprecated Node.js 20 and are being forced onto Node.js 24. This is not a current build failure, but it is avoidable future CI breakage.
-
-**Recommendation:** upgrade each action to its Node-24-compatible major after reviewing its migration notes, then pin full commit SHAs if stronger supply-chain control is desired.
-
-### Low — architecture limits future optimization
-
-`Game.java` is about 12.8K lines and `Fighter.java` about 3.9K. `Game` synchronizes tick, draw and input on one monitor. This is simple and safe, but a slow software draw can delay pointer handling, and the class size makes gameplay invariants difficult to review.
-
-**Recommendation:** do not split for style alone. First profile lock wait and frame phases. Then extract cohesive, test-covered systems such as projectile resolution, match modes, editor/persistence and menu rendering while retaining the single authoritative simulation thread.
+UI pointer callbacks now write to a bounded, allocation-free queue with its own short critical section. The game loop drains it before simulation, so rendering remains single-thread-authoritative but a slow synchronized draw cannot block the UI touch callback. Queue overflow safely collapses to cancel rather than leaving a stuck control, and a concurrency regression holds the `Game` monitor while proving touch returns promptly. Phase telemetry now measures the evidence needed for further extraction. `Game.java` remains large; splitting it without profiling remains intentionally out of scope.
 
 ## Verification performed
 
@@ -118,10 +99,14 @@ On 2026-10-30:
 - `tools/test-signing/self-test.sh` — all **8** package/version/certificate/v2-signature positive and negative cases passed.
 - The previously intermittent Harness signal did not recur in the deterministic final battery. Before seeding, it had passed 130 isolated reruns after the original one-off failure.
 
-The full Android Gradle build and Robolectric runtime were not rerun locally because this checkout has no Gradle wrapper/toolchain. Pull-request run `41027341295` subsequently passed compilation/tests, successive signed-APK verification and the Android 9 in-place-update check in 5 minutes 12 seconds. No current physical-device session was run.
+The full Android Gradle build and Robolectric runtime were not rerun locally because this checkout has no Gradle wrapper/toolchain. Pull-request run `41027341295` subsequently passed compilation/tests, successive signed-APK verification and the Android 9 in-place-update check in 5 minutes 12 seconds.
+
+### Follow-up remediation verification
+
+After the fixes above, `tools/headless/build.sh` passed with `STUBS=39`, `ANDROID_API_CHECK=29`, `GAME=62`, `HARNESS=118`, `TESTCHECK=17`. The complete 46-probe battery was green in about 77 seconds: `JUnitSuite` ran **177/177**, `BugRegressions` **92/92**, `Persist` **38/38**, `Fuzz` **57,600/0**, and Sweep/Stall remained **1,080/0** each. Android Gradle, `lintDebug`, APK signing and the API-28 update emulator are now required in CI and are recorded by the follow-up GitHub Actions run rather than claimed from this local sandbox. No current physical-device session was run.
 
 ## Gameplay and performance conclusion
 
-Automated gameplay health is strong: every curated arena resolves, all mode state machines terminate, football and clocks end, seeded CPU sweeps do not stall, input fuzz stays valid, and measured weapon TTK remains bounded. The audit does not justify claiming perfect balance, reference parity or 60 fps on phones. The next highest-value work is device measurement and collision-order regressions, not adding more effects or content.
+Automated gameplay health is strong: every curated arena resolves, all mode state machines terminate, football and clocks end, seeded CPU sweeps do not stall, input fuzz stays valid, measured weapon TTK remains bounded, and projectile contact ordering now has dedicated regressions. The audit still does not justify claiming perfect balance, reference parity or 60 fps on phones. The remaining highest-value step is matched physical-device measurement, not adding more effects or content.
 
 Historical `IMPLEMENTATION-*` and `BUG-HUNT-CURRENT.md` files describe their dated source snapshots and should not be read as current counts.

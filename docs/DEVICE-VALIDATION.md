@@ -1,18 +1,18 @@
 # On-device performance and fidelity validation
 
-**Status:** release-gate protocol. The headless battery cannot run on ART, rasterise with the GPU, drive real multi-touch, or exercise OEM TTS/SoundPool implementations. Since `v0.3.32` the APK also contains an **in-app diagnostics recorder** that writes an exportable JSON Lines report, so a human can run the soak without ADB and upload the result to `main`. The first real report has since been captured and analysed — see [`device-reports/ANE-LX1-20261026-analysis.md`](device-reports/ANE-LX1-20261026-analysis.md). This document is the procedure for the **confirmation soak**, not a claim that the 0.3.33 improvements are validated on hardware yet.
+**Status:** release-gate protocol. The headless battery cannot run on ART, rasterise with the GPU, drive real multi-touch, or exercise OEM TTS/SoundPool implementations. Since `v0.3.32` the APK also contains an **in-app diagnostics recorder** that writes an exportable JSON Lines report, so a human can run the soak without ADB and upload the result to `main`. The first real report has since been captured and analysed — see [`device-reports/ANE-LX1-20261026-analysis.md`](device-reports/ANE-LX1-20261026-analysis.md). This document is the procedure for the **current confirmation soak**, not a claim that v0.4.6-or-later performance has been validated on hardware.
 
 ## Runtime instrumentation
 
 Two classes cooperate:
 
-- `FrameHealth` runs inside `GameView` and samples every rendered frame into a preallocated ring buffer. Every five seconds it computes p50/p95/p99 frame time, dropped frames, ART GC deltas, battery percent and thermal status.
+- `FrameHealth` runs inside `GameView` and samples every rendered frame into a preallocated ring buffer. Every five seconds it computes p50/p95/p99 frame time; average and maximum time in simulation/input, `lockCanvas`, scene draw and `unlockCanvasAndPost`; dropped frames; ART GC deltas; battery percent; and thermal status.
 - `Diagnostics` is the optional file sink. It receives each `FrameHealth` snapshot through `FrameHealth.ReportSink`, adds lifecycle / touch / TTS / SoundPool / user-mark events, and writes one JSON object per line to a `.jsonl` file on a dedicated daemon thread. The render loop only offers preformatted strings to a queue, so the recorder does not add per-frame work.
 
 Logcat still receives the same line every five seconds under tag `StickDuelist/FrameHealth`:
 
 ```
-frames=300 p50=8.2ms p95=17.9ms p99=31.4ms dropped=12 gcCountDelta=2 gcTimeDelta=6 battery=78% thermal=0 api=33
+frames=300 p50=8.2ms p95=17.9ms p99=31.4ms simAvg=1.7ms lockAvg=0.2ms drawAvg=5.8ms postAvg=0.3ms otherAvg=0.2ms simMax=4.1ms lockMax=1.4ms drawMax=23.0ms postMax=2.1ms dropped=12 gcCountDelta=2 gcTimeDelta=6 battery=78% thermal=0 api=33
 ```
 
 Fields:
@@ -21,13 +21,18 @@ Fields:
 |---|---|
 | `frames` | Rendered frames in the five-second window. |
 | `p50` / `p95` / `p99` | Frame-time percentiles from the ring buffer. |
+| `simAvg` / `simMax` | Average/maximum fixed-step simulation, queued input and quality-accounting wall time. |
+| `lockAvg` / `lockMax` | Average/maximum time waiting for `SurfaceHolder.lockCanvas()`. |
+| `drawAvg` / `drawMax` | Average/maximum Canvas scene draw time, including the holder critical section. |
+| `postAvg` / `postMax` | Average/maximum `unlockCanvasAndPost()` wall time. |
+| `otherAvg` | Residual loop overhead not attributed to the four measured phases. |
 | `dropped` | Loop work intervals exceeding the active 60 Hz / idle 30 Hz target. This is not a display-presented-frame counter. |
 | `gcCountDelta` / `gcTimeDelta` | ART GC count/time deltas from `Debug.getRuntimeStat`; `-1` means unavailable on that runtime. |
 | `battery` | `BatteryManager.BATTERY_PROPERTY_CAPACITY`; `-1` means unavailable. |
 | `thermal` | `PowerManager.getCurrentThermalStatus()` on API 29+; `-2` means pre-29, `-1` unavailable. |
 | `api` | `Build.VERSION.SDK_INT`. |
 
-`FrameHealth.onFrame()` only writes into a preallocated `long[]`; `Diagnostics` writes at most once per five seconds plus rare events. The measured interval excludes the loop's explicit sleep but **includes Surface lock/post waits**, so it cannot distinguish CPU drawing, compositor waits, or presentation timing. `tools/verify/FrameHealthAudit` checks the percentile and over-budget calculations headlessly; `tools/verify/DiagnosticsAudit` checks the JSONL file, events and export.
+`FrameHealth.onFrame()` only updates preallocated arrays and primitive counters; `Diagnostics` writes at most once per five seconds plus rare events. The measured interval excludes the loop's explicit sleep. Phase buckets now distinguish simulation/input, Surface lock wait, CPU Canvas drawing and Surface post wait, while `otherAvg` captures residual loop overhead. They still cannot measure actual display presentation, GPU completion or compositor internals. `tools/verify/FrameHealthAudit` checks the percentile, phase-field and over-budget calculations headlessly; `tools/verify/DiagnosticsAudit` checks the JSONL file, events and export.
 
 ## Fast path: in-app recorder (no ADB, works on Android 9)
 
@@ -69,7 +74,7 @@ Example report (one object per line):
 ```json
 {"type":"meta","schema":1,"buildTag":"diag1","startedAt":"2026-10-26T20:31:00Z","package":"com.arena.duelist.debug","versionName":"0.3.33","versionCode":37,"manufacturer":"samsung","model":"SM-A505F","display":"PPR1.180610.011","release":"9","api":28,"refreshHz":60.0,"session":"PARTY ARENA | PARTY · 4P FFA | humans=4 | fighters=4 | arena=Saw Mill | mod=Standard Rules | cfg=A | sound=true | voice=true","file":"stick-duelist-soak-20261026-203100.jsonl"}
 {"type":"event","t":0,"name":"recording_started"}
-{"type":"report","t":5000,"frames":300,"p50":8.2,"p95":17.9,"p99":31.4,"dropped":12,"gcCountDelta":2,"gcTimeDelta":6,"battery":78,"thermal":0,"api":28}
+{"type":"report","t":5000,"frames":300,"p50":8.2,"p95":17.9,"p99":31.4,"simAvg":1.7,"lockAvg":0.2,"drawAvg":5.8,"postAvg":0.3,"otherAvg":0.2,"simMax":4.1,"lockMax":1.4,"drawMax":23.0,"postMax":2.1,"dropped":12,"gcCountDelta":2,"gcTimeDelta":6,"battery":78,"thermal":0,"api":28}
 {"type":"event","t":12034,"name":"action_cancel"}
 {"type":"event","t":152000,"name":"user_mark"}
 {"type":"event","t":161240,"name":"quality_auto_66"}
@@ -91,12 +96,15 @@ A 30-minute soak produces roughly 360 report rows plus events — well under 100
 | `skill_buffered` | A human skill press could not cast yet and was queued for up to 0.45 s. |
 | `skill_buffered_fire` | A queued press was delivered as soon as the fighter could act. |
 | `skill_denied_cooldown` | A press was refused because more than 0.45 s of cooldown remained. |
+| `profile_commit_ms_<n>` | A deliberate durable profile boundary took `<n>` milliseconds (purchases, claims, completed rewards, reset, suspension or explicit exit). Routine settings use `apply()` and do not emit this event. |
+| `profile_commit_failed` | Android rejected a durable preference commit. |
+| `input_queue_overflow` | The bounded UI-to-game input queue overflowed and safely collapsed to `ACTION_CANCEL`; this should not appear in a normal soak. |
 
 A high `skill_buffered` count with matching `skill_buffered_fire` provides evidence of buffered delivery. A `quality_auto_*` event followed by lower loop p50/p95 suggests improvement but does not by itself establish display frame rate or causation.
 
-## Optional confirmation of current v0.4.1
+## Required confirmation of current v0.4.6+
 
-The player reported lag after four matches on v0.4.0; no recording was made, so its frame rate and exact bottleneck are unknown. v0.4.1 changes the adaptive and Surface rendering paths, but its effect on the HUAWEI ANE-LX1 is **not yet verified**. A simple subjective playtest is useful on its own; recording is entirely optional and **has no minimum length**. Even one match can provide information.
+The player reported lag after four matches on v0.4.0; no recording was made, so its frame rate and exact bottleneck are unknown. Adaptive/Surface rendering improvements shipped afterward, but no v0.4.6-or-later report exists for the HUAWEI ANE-LX1. The code now records separate simulation, Surface-lock, Canvas-draw and Surface-post buckets, but **those fields contain no evidence until a physical-device report is captured**. A simple subjective playtest is useful on its own; recording has no minimum length, although matched AUTO and PERFORMANCE runs are the release-evidence target.
 
 If the player wants to capture a report: install the current APK, leave **Settings → GRAPHICS** on **AUTO**, tap **RECORD**, play for as long as comfortable, and **SAVE REPORT** to share the `.jsonl` manually. A single `quality_auto_*` event and lower loop p50/p95 can be useful clues, but the reported frame counts and over-budget field do not substitute for a display-present trace. Compare only like-for-like scenes and settings. For a meaningful battery trend, play unplugged; the first v0.3.32 report was charging.
 

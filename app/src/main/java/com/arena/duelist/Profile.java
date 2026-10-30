@@ -209,7 +209,7 @@ public final class Profile {
         weaponUnlocked[weapon] = true;
         evaluateAchievements();
         if (persist) {
-            save();
+            saveDurable();
         }
         return true;
     }
@@ -238,7 +238,7 @@ public final class Profile {
         int before = level();
         xp += delta;
         evaluateAchievements();
-        save();
+        saveDurable();
         return level() > before;
     }
 
@@ -337,7 +337,7 @@ public final class Profile {
         achClaimed |= (1 << idx);
         int reward = ACH_REWARDS[idx];
         coins += reward;
-        save();
+        saveDurable();
         return reward;
     }
 
@@ -360,7 +360,7 @@ public final class Profile {
         lastDailyDay = epochDay;
         int reward = 80 + dailyStreak * 25;
         coins += reward;
-        save();
+        saveDurable();
         return reward;
     }
 
@@ -390,7 +390,7 @@ public final class Profile {
             weaponUnlocked[i] = true;
         }
         evaluateAchievements();
-        save();
+        saveDurable();
     }
 
     private int rivalIndex(int weapon, int difficulty) {
@@ -443,7 +443,31 @@ public final class Profile {
         }
     }
 
+    /**
+     * Persists a user-visible transaction before returning. Use only at
+     * durability boundaries (purchases, rewards, reset, match completion and
+     * lifecycle suspension); routine settings use {@link #saveAsync()} so the
+     * render thread never waits for flash storage.
+     */
+    public void saveDurable() {
+        writeProfile(true);
+    }
+
+    /**
+     * Updates SharedPreferences memory immediately and schedules disk I/O.
+     * Android serializes apply() with later commits, so a subsequent durable
+     * boundary still flushes earlier cosmetic/settings changes in order.
+     */
+    public void saveAsync() {
+        writeProfile(false);
+    }
+
+    /** Kept as the durable API used by headless tools and compatibility tests. */
     public void save() {
+        saveDurable();
+    }
+
+    private void writeProfile(boolean durable) {
         SharedPreferences.Editor e = sp.edit();
         for (int i = 0; i < RIVAL_COUNT; i++) {
             if (clearRivalsOnSave) {
@@ -506,18 +530,31 @@ public final class Profile {
             e.putBoolean("w" + i, weaponUnlocked[i]);
             e.putInt("wm" + i, weaponMasteryXp[i]);
         }
-        if (e.commit()) {
+        boolean accepted;
+        if (durable) {
+            long startedNs = System.nanoTime();
+            accepted = e.commit();
+            long elapsedMs = Math.min(9999L,
+                    Math.max(0L, (System.nanoTime() - startedNs) / 1_000_000L));
+            Diagnostics.get().mark("profile_commit_ms_" + elapsedMs);
+            if (!accepted) Diagnostics.get().mark("profile_commit_failed");
+        } else {
+            e.apply();
+            accepted = true;
+        }
+        if (accepted) {
             clearRivalsOnSave = false;
             for (int i = 0; i < RIVAL_COUNT; i++) rivalDirty[i] = false;
         }
     }
 
+    /** Adds coins through the asynchronous routine-save policy. */
     public void addCoins(int n) {
         coins += n;
         if (coins < 0) {
             coins = 0;
         }
-        save();
+        saveAsync();
     }
 
     /**
@@ -539,7 +576,7 @@ public final class Profile {
             coins = 0;
         }
         evaluateAchievements();
-        save();
+        saveDurable();
         return level() > before;
     }
 }

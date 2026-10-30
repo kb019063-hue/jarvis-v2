@@ -10,6 +10,9 @@ import java.util.Map;
  */
 public class Context {
 
+    /** Headless diagnostic: packaged SoundFx startup must not touch cache files. */
+    public static int CACHE_DIR_CALL_COUNT;
+
     public static final int MODE_PRIVATE = 0;
     public static final String VIBRATOR_SERVICE = "vibrator";
     public static final String AUDIO_SERVICE = "audio";
@@ -29,8 +32,12 @@ public class Context {
         return prefs;
     }
 
-    /** A real temp directory: SoundFx writes its generated wav files here. */
+    public android.content.res.Resources getResources() {
+        return new android.content.res.Resources();
+    }
+
     public java.io.File getCacheDir() {
+        CACHE_DIR_CALL_COUNT++;
         java.io.File dir = new java.io.File(System.getProperty("java.io.tmpdir"), "duelist-cache");
         dir.mkdirs();
         return dir;

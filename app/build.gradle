@@ -58,6 +58,13 @@ android {
         targetCompatibility JavaVersion.VERSION_17
     }
 
+    lint {
+        // Required in CI: NewApi checks are evaluated against minSdk 24 and
+        // any lint error fails the same job that publishes the APK.
+        abortOnError true
+        checkReleaseBuilds true
+    }
+
     testOptions {
         unitTests {
             includeAndroidResources = true

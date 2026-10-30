@@ -103,6 +103,9 @@ public final class Fighter {
     public boolean attacking;
     public boolean firedThisSwing;
     public boolean hitThisSwing;
+    /** Monotonic attack identities let props distinguish overlapping fighters' swings. */
+    public int swingSerial;
+    public int whipSerial;
     public float swingBoost;
 
     public float aimX = 1f, aimY = 0f;
@@ -942,6 +945,8 @@ public final class Fighter {
     public void startAttack() {
         Weapons.Def d = Weapons.DEFS[weapon];
         attacking = true;
+        swingSerial++;
+        if (swingSerial == 0) swingSerial = 1;
         if (feel != null) {
             feel.onSwingStart(id, weapon, x, y, cpu);
         }
@@ -1029,6 +1034,10 @@ public final class Fighter {
         }
         float dir = facing >= 0 ? 1f : -1f;
         whipVel = dir * 16.5f;
+        if (whipSlashT <= 0f) {
+            whipSerial++;
+            if (whipSerial == 0) whipSerial = 1;
+        }
         whipSlashT = Math.max(whipSlashT, 0.20f);
     }
 
@@ -1357,6 +1366,10 @@ public final class Fighter {
                 whipVel = Math.max(-28f, Math.min(28f,
                         whipVel + (dAim / Math.max(dt, 0.008f)) * 0.42f * inertia));
                 if (Math.abs(dAim) > 0.14f || Math.abs(whipVel) > 5.0f) {
+                    if (whipSlashT <= 0f) {
+                        whipSerial++;
+                        if (whipSerial == 0) whipSerial = 1;
+                    }
                     whipSlashT = Math.max(whipSlashT, 0.18f);
                 }
             }

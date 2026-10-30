@@ -5095,6 +5095,112 @@ public class SmokeTest {
     }
 
     @Test
+    public void projectileContactsResolveByTimeOfImpactAcrossWallsBarrelsAndBodies() {
+        boot();
+        game.debugStartMatch(0, 0);
+        game.debugStartFight();
+        Fighter p1 = game.debugFighter(0);
+        Fighter p2 = game.debugFighter(1);
+        Maps.Arena empty = new Maps.Arena("Order", 0, 0, 0, 0, 0,
+                1000f, 700f, 100f, 900f, 560f);
+        game.debugSetArena(empty);
+        game.debugSuppressPickups();
+        p1.reset(100f, 500f);
+        p2.reset(900f, 500f);
+        p1.spawnT = p2.spawnT = 0f;
+        p1.iframes = p2.iframes = 0f;
+        p1.shieldOn = p2.shieldOn = false;
+
+        // Array slot zero is farther away than slot one. List order used to
+        // damage the far barrel even though the near barrel was hit first.
+        game.debugSpawnBarrel(0, 650f, 516f, 50f);
+        game.debugSpawnBarrel(1, 300f, 516f, 50f);
+        Projectile barrelShot = new Projectile(Weapons.PISTOL, 0,
+                100f, 494f, 1200f, 0f);
+        barrelShot.damage = 4f;
+        game.debugAddShot(barrelShot);
+        game.debugUpdateShots(0.60f);
+        assertEquals("near barrel takes the first swept hit", 46f,
+                game.debugBarrelHealth(1), 0.01f);
+        assertEquals("farther earlier array slot is untouched", 50f,
+                game.debugBarrelHealth(0), 0.01f);
+
+        // A platform before a fighter blocks the same fast segment.
+        Maps.Arena wallFirst = new Maps.Arena("Wall first", 0, 0, 0, 0, 0,
+                1000f, 700f, 100f, 900f, 560f);
+        wallFirst.add(310f, 390f, 20f, 220f, 0);
+        game.debugSetArena(wallFirst);
+        game.debugSuppressPickups();
+        p2.reset(520f, 500f);
+        p2.spawnT = p2.iframes = 0f;
+        float health = p2.health;
+        Projectile blocked = new Projectile(Weapons.PISTOL, 0,
+                100f, 494f, 1200f, 0f);
+        blocked.damage = 9f;
+        game.debugAddShot(blocked);
+        game.debugUpdateShots(0.60f);
+        assertEquals("wall contact wins before fighter contact", health, p2.health, 0.001f);
+
+        // Reversing geometry must reverse the result: the body wins before the wall.
+        Maps.Arena bodyFirst = new Maps.Arena("Body first", 0, 0, 0, 0, 0,
+                1000f, 700f, 100f, 900f, 560f);
+        bodyFirst.add(610f, 390f, 20f, 220f, 0);
+        game.debugSetArena(bodyFirst);
+        p2.reset(330f, 500f);
+        p2.spawnT = p2.iframes = 0f;
+        health = p2.health;
+        Projectile direct = new Projectile(Weapons.PISTOL, 0,
+                100f, 494f, 1200f, 0f);
+        direct.damage = 9f;
+        game.debugAddShot(direct);
+        game.debugUpdateShots(0.60f);
+        assertTrue("fighter contact wins before farther wall", p2.health < health);
+    }
+
+    @Test
+    public void barrelMeleeHitIdentitySurvivesOverlappingFighterSwings() {
+        boot();
+        game.debugStartMatch(0, 0);
+        game.debugStartFight();
+        Maps.Arena empty = new Maps.Arena("Swing ids", 0, 0, 0, 0, 0,
+                1000f, 700f, 100f, 900f, 560f);
+        game.debugSetArena(empty);
+        game.debugSuppressPickups();
+        Fighter p1 = game.debugFighter(0);
+        Fighter p2 = game.debugFighter(1);
+        p1.reset(260f, 500f);
+        p2.reset(800f, 500f);
+        p1.giveWeapon(Weapons.SWORD);
+        p2.giveWeapon(Weapons.SWORD);
+        p1.aimX = p2.aimX = 1f;
+        p1.aimY = p2.aimY = 0f;
+        p1.facing = p2.facing = 1;
+        p1.startAttack();
+        p1.attackT = p1.attackDur * 0.5f;
+        float barrelX = (p1.handX() + p1.tipX()) * 0.5f;
+        float barrelY = (p1.handY() + p1.tipY()) * 0.5f + 22f;
+        game.debugSpawnBarrel(0, barrelX, barrelY, 100f);
+
+        game.debugCheckBarrelMelee(p1);
+        float afterFirst = game.debugBarrelHealth(0);
+        game.debugCheckBarrelMelee(p1);
+        assertEquals("one attack cannot hit a barrel twice", afterFirst,
+                game.debugBarrelHealth(0), 0.001f);
+
+        // Keep another fighter in an active window while P1 starts a new swing.
+        // The old global-idle reset never cleared P1's reusable tag here.
+        p1.attacking = false;
+        p2.startAttack();
+        p2.attackT = p2.attackDur * 0.5f;
+        game.debugUpdateStageInteractives(0f);
+        p1.startAttack();
+        p1.attackT = p1.attackDur * 0.5f;
+        game.debugCheckBarrelMelee(p1);
+        assertTrue("a later P1 swing still hits while P2 overlaps",
+                game.debugBarrelHealth(0) < afterFirst);
+    }
+
+    @Test
     public void rivalryRecordsPersistPerWeaponAndDifficulty() {
         Context ctx = RuntimeEnvironment.getApplication();
         Profile profile = new Profile(ctx);

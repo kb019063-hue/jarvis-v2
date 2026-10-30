@@ -97,6 +97,17 @@ public final class Persist {
                         + " cfg=" + bp.controlConfig + " slot=" + bp.customMapSlot);
         check("out-of-range starter falls back to Fists", bp.starter == 0,
                 "starter=" + bp.starter);
+
+        int commits = android.content.MemoryPrefs.COMMIT_COUNT;
+        bp.sound = !bp.sound;
+        bp.saveAsync();
+        check("routine save uses apply without a synchronous commit",
+                android.content.MemoryPrefs.COMMIT_COUNT == commits,
+                "commits=" + android.content.MemoryPrefs.COMMIT_COUNT);
+        bp.saveDurable();
+        check("durability boundary performs exactly one commit",
+                android.content.MemoryPrefs.COMMIT_COUNT == commits + 1,
+                "commits=" + android.content.MemoryPrefs.COMMIT_COUNT);
         System.out.println("checks="+checks+" failures="+fails);
     }
 }

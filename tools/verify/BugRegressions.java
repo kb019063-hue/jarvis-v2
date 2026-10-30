@@ -2,6 +2,7 @@ import android.content.Context;
 import android.graphics.Canvas;
 import android.media.SoundPool;
 import android.speech.tts.TextToSpeech;
+import android.view.MotionEvent;
 import android.view.View;
 import com.arena.duelist.*;
 import java.io.BufferedReader;
@@ -9,6 +10,8 @@ import java.io.File;
 import java.io.FileReader;
 import java.lang.reflect.*;
 import java.util.ArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import raster.RasterDump;
 
 /**
@@ -88,6 +91,7 @@ public final class BugRegressions {
         testKeepAwakeAndFramePacing();
         testActivityKeepAwakeHost();
         testSoundPoolWaitsForAsyncLoad();
+        testTouchDoesNotWaitForGameMonitor();
         testTtsLanguageInitialization();
         System.out.println("checks=" + checks + " failures=" + fails);
     }
@@ -594,6 +598,7 @@ public final class BugRegressions {
     static void testSoundPoolWaitsForAsyncLoad() {
         SoundFx.release();
         SoundFx.setEnabled(true);
+        Context.CACHE_DIR_CALL_COUNT = 0;
         SoundFx.init(new Context());
         SoundPool first = SoundPool.lastCreated();
         SoundFx.play(SoundFx.HIT);
@@ -620,6 +625,9 @@ public final class BugRegressions {
         boolean replacementSamplePlayed = replacement.playCount == 1;
         SoundFx.release();
         SoundFx.play(SoundFx.HIT);
+        check("packaged SFX startup performs no cache synthesis or file I/O",
+                Context.CACHE_DIR_CALL_COUNT == 0,
+                "cacheDirCalls=" + Context.CACHE_DIR_CALL_COUNT);
         check("SoundPool gates play on successful current-pool loads and enabled state",
                 blockedUntilLoaded && successfulSamplePlayed && failedSampleStayedSilent
                         && disabledSampleStayedSilent && stalePoolIgnored && replacementSamplePlayed
@@ -629,7 +637,36 @@ public final class BugRegressions {
                         + " stale=" + stalePoolIgnored + " replacement=" + replacement.playCount);
     }
 
-    /** 19. Voice readiness requires a successful language, with a device-locale fallback. */
+    /** 19. UI pointer callbacks enqueue without waiting for simulation/render ownership. */
+    static void testTouchDoesNotWaitForGameMonitor() throws Exception {
+        final GameView view = new GameView(new Context());
+        final Game lockedGame = view.game();
+        final CountDownLatch monitorHeld = new CountDownLatch(1);
+        Thread holder = new Thread(new Runnable() {
+            @Override public void run() {
+                synchronized (lockedGame) {
+                    monitorHeld.countDown();
+                    try {
+                        Thread.sleep(240L);
+                    } catch (InterruptedException ignored) {
+                        Thread.currentThread().interrupt();
+                    }
+                }
+            }
+        }, "game-monitor-test");
+        holder.start();
+        boolean ready = monitorHeld.await(1L, TimeUnit.SECONDS);
+        long start = System.nanoTime();
+        view.onTouchEvent(new MotionEvent(MotionEvent.ACTION_DOWN,
+                new int[]{7}, new float[]{120f}, new float[]{220f}));
+        long elapsedMs = (System.nanoTime() - start) / 1_000_000L;
+        holder.join(1000L);
+        check("UI touch queue never waits behind Game's render/simulation monitor",
+                ready && elapsedMs < 100L,
+                "ready=" + ready + " elapsedMs=" + elapsedMs);
+    }
+
+    /** 20. Voice readiness requires a successful language, with a device-locale fallback. */
     static void testTtsLanguageInitialization() {
         MainActivity fallbackActivity = new MainActivity();
         setField(fallbackActivity, "instance", fallbackActivity);
