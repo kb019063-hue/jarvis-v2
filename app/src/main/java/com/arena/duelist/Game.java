@@ -112,6 +112,13 @@ public final class Game {
     private static final int PARTY_COLOR_3 = 0xFF38BDF8;
     private static final int PARTY_COLOR_4 = 0xFFFF5C8A;
 
+    // Property delivery is decided by the first physical contact. Only BODY
+    // may mutate a fighter's attached status; shield and weapon contacts keep
+    // the reaction on the surface that actually intercepted the attack.
+    private static final int PROPERTY_CONTACT_BODY = 0;
+    private static final int PROPERTY_CONTACT_SHIELD = 1;
+    private static final int PROPERTY_CONTACT_BLADE = 2;
+
     private static final String[] BOSS_NAMES = {
             "IRONCLAD", "SKY LANCER", "NIGHTFALL", "VOID WITCH", "THE OVERLORD"
     };
@@ -4336,6 +4343,11 @@ public final class Game {
         fx.sparks(mx, my, 0xFFFFF2A6, 18, 340f);
         fx.sparks(mx, my, 0xFF8FF0FF, 8, 220f);
         fx.ring(mx, my, 0xFFFFE38A, 22, 0.26f);
+        // Material/energy reacts on the crossed weapons, never on either body.
+        applyWeaponContactProperty(Weapons.impactProperty(a.weapon, 0),
+                Weapons.color(a.weapon), mx, my);
+        applyWeaponContactProperty(Weapons.impactProperty(b.weapon, 0),
+                Weapons.color(b.weapon), mx, my);
         fx.floatText(mx, my - 28f, "CLASH!", 0xFFFFE38A);
         hitStop = 0.045f;
         shake = Math.max(shake, 6.5f);
@@ -4795,11 +4807,14 @@ public final class Game {
 
         if (activeSwing) {
             feel.onParry(foe.id);
+            applyProjectilePropertyContact(foe, p, PROPERTY_CONTACT_BLADE, false);
             // Gravitational singularities collapse immediately when struck by a blade.
+            // The parrying fighter is excluded from this one collapse event;
+            // exposed nearby fighters still receive its ordinary radial result.
             if (p.special == 9) {
                 p.x = bx;
                 p.y = by;
-                implodeSingularity(p, null);
+                implodeSingularity(p, null, foe.id);
                 p.dead = true;
                 return true;
             }
@@ -4807,7 +4822,7 @@ public final class Game {
             if (p.special == 18) {
                 p.x = bx;
                 p.y = by;
-                shatterPotion(p, true);
+                shatterPotion(p, true, foe.id);
                 p.dead = true;
                 fx.floatText(bx, by - 26f, "SHATTER!", 0xFF4ADE80);
                 return true;
@@ -4929,6 +4944,7 @@ public final class Game {
                 || p.special == 12 || p.special == 15;
         if (!activeSwing && !foe.shieldOn && canPassiveClang
                 && foe.passiveBlockCd <= 0f && (p.vx * foe.facing) < 0f) {
+            applyProjectilePropertyContact(foe, p, PROPERTY_CONTACT_BLADE, false);
             foe.passiveBlockCd = 2.15f;
             float pushSign = p.vx >= 0f ? 1f : -1f;
             foe.vx += pushSign * 30f;
@@ -5251,8 +5267,10 @@ public final class Game {
                         (dx >= 0f ? 1f : -1f) * (120f + 230f * strength),
                         -70f - 150f * strength, false);
                 recordProjectileHit(owner, f, dealt, shielded, p, true);
-                if (!shielded && dealt > 0f) {
-                    applyProjectileImpactProperty(owner, f, p, false);
+                if (shielded) {
+                    applyProjectilePropertyContact(f, p, PROPERTY_CONTACT_SHIELD, false);
+                } else if (dealt > 0f) {
+                    applyProjectilePropertyContact(f, p, PROPERTY_CONTACT_BODY, false);
                 }
             }
         }
@@ -5261,6 +5279,63 @@ public final class Game {
             if (b.active && Math.hypot(b.x - p.x, (b.y - 16f) - p.y) < 86f) {
                 detonateBarrel(b, p.owner);
             }
+        }
+    }
+
+    /**
+     * Single property gate for projectile contacts. A BODY event may attach a
+     * status; SHIELD and BLADE are surface-only and can never mutate body state.
+     */
+    private void applyProjectilePropertyContact(Fighter target, Projectile p,
+                                                int contact, boolean announce) {
+        if (contact == PROPERTY_CONTACT_SHIELD) {
+            applyShieldImpactProperty(target, p);
+        } else if (contact == PROPERTY_CONTACT_BLADE) {
+            applyWeaponContactProperty(p.impactProperty, p.color, p.x, p.y);
+        } else if (contact == PROPERTY_CONTACT_BODY) {
+            Fighter source = fighters[Math.max(0, Math.min(3, p.owner))];
+            applyProjectileBodyProperty(source, target, p, announce);
+        }
+    }
+
+    /** Property-specific contact punctuation that never writes fighter state. */
+    private void applyWeaponContactProperty(int property, int color, float x, float y) {
+        switch (property) {
+            case Weapons.IMPACT_ACID:
+                fx.sparks(x, y, 0xFF7CFF4F, 6, 150f);
+                fx.dust(x, y, 0xAAC4F052, 3, 32f);
+                break;
+            case Weapons.IMPACT_FIRE:
+                fx.sparks(x, y, 0xFFFFEA70, 7, 185f);
+                fx.dust(x, y, 0x995B443A, 2, 26f);
+                break;
+            case Weapons.IMPACT_FROST:
+                fx.ring(x, y, 0xFFBAE6FD, 17f, 0.20f);
+                fx.sparks(x, y, 0xFFE0F2FE, 7, 145f);
+                break;
+            case Weapons.IMPACT_VOLT:
+                fx.ring(x, y, 0xFF22D3EE, 18f, 0.18f);
+                fx.sparks(x, y, 0xFFFACC15, 8, 210f);
+                break;
+            case Weapons.IMPACT_VOID:
+                fx.ring(x, y, 0xFFB5179E, 21f, 0.22f);
+                break;
+            case Weapons.IMPACT_PAINT:
+                fx.sparks(x, y, color, 9, 155f);
+                break;
+            case Weapons.IMPACT_PLASMA:
+                fx.ring(x, y, color, 16f, 0.17f);
+                fx.sparks(x, y, 0xFFFFFFFF, 7, 220f);
+                break;
+            case Weapons.IMPACT_EXPLOSIVE:
+                // A successful bat/parry does not detonate the live payload.
+                fx.sparks(x, y, 0xFFFFD166, 6, 175f);
+                break;
+            case Weapons.IMPACT_SONIC:
+                fx.ring(x, y, 0xFFFDE68A, 22f, 0.23f);
+                break;
+            default:
+                break;
         }
     }
 
@@ -5310,8 +5385,8 @@ public final class Game {
     }
 
     /** Apply the payload to a fighter after an unshielded direct hit. */
-    private void applyProjectileImpactProperty(Fighter source, Fighter target, Projectile p,
-                                               boolean announce) {
+    private void applyProjectileBodyProperty(Fighter source, Fighter target, Projectile p,
+                                             boolean announce) {
         switch (p.impactProperty) {
             case Weapons.IMPACT_ACID:
                 target.applyAcid(p.skillShot ? 2.8f : 2.4f, source.id, p.x, p.y);
@@ -5895,7 +5970,8 @@ public final class Game {
                         float dealt = foe.damage(p.damage * n, knockX, knockY, false, poiseScale);
                         recordProjectileHit(self, foe, dealt, shielded, p, false);
                         if (shielded) {
-                            applyShieldImpactProperty(foe, p);
+                            applyProjectilePropertyContact(foe, p,
+                                    PROPERTY_CONTACT_SHIELD, false);
                         }
                         if (mode == M_CROWN && !shielded && dealt >= 9f && crownCarrier == foe.id) {
                             dropCrown(foe, knockX >= 0f ? 1f : -1f);
@@ -5942,7 +6018,8 @@ public final class Game {
                                             p.elemKind == 0 ? "CORRODED!" : "CRYO BREW!",
                                             p.elemKind == 0 ? 0xFF7CFF4F : 0xFF38BDF8);
                                 } else {
-                                    applyProjectileImpactProperty(self, foe, p, true);
+                                    applyProjectilePropertyContact(foe, p,
+                                            PROPERTY_CONTACT_BODY, true);
                                 }
 
                                 if (p.special == 6) {
@@ -6059,14 +6136,21 @@ public final class Game {
                 boolean shielded = f.shieldOn && f.shield > 0f;
                 float dealt = f.damage(maxSplash * t, (f.x >= p.x ? 1f : -1f) * 160f, -110f, false);
                 recordProjectileHit(owner, f, dealt, shielded, p, true);
-                if (!shielded && dealt > 0f && p.impactProperty != Weapons.IMPACT_NONE) {
-                    applyProjectileImpactProperty(owner, f, p, false);
+                if (shielded && p.impactProperty != Weapons.IMPACT_NONE) {
+                    applyProjectilePropertyContact(f, p, PROPERTY_CONTACT_SHIELD, false);
+                } else if (dealt > 0f && p.impactProperty != Weapons.IMPACT_NONE) {
+                    applyProjectilePropertyContact(f, p, PROPERTY_CONTACT_BODY, false);
                 }
             }
         }
     }
 
     private void implodeSingularity(Projectile p, Fighter directHitFoe) {
+        implodeSingularity(p, directHitFoe, -1);
+    }
+
+    private void implodeSingularity(Projectile p, Fighter directHitFoe,
+                                    int protectedFighterId) {
         fx.ring(p.x, p.y, 0xFFB5179E, 36f, 0.36f);
         fx.ring(p.x, p.y, 0xFF48CAE4, 18f, 0.28f);
         fx.sparks(p.x, p.y, 0xFF48CAE4, 18, 280f);
@@ -6074,7 +6158,8 @@ public final class Game {
         Fighter owner = fighters[Math.max(0, Math.min(3, p.owner))];
         for (int i = 0; i < activeFighterCount; i++) {
             Fighter f = fighters[i];
-            if (f.dead || f == owner || f.team == owner.team) continue;
+            if (f.dead || f == owner || f.team == owner.team
+                    || f.id == protectedFighterId) continue;
             float dx = p.x - f.x;
             float dy = p.y - (f.y - 6f);
             float d = (float) Math.sqrt(dx * dx + dy * dy);
@@ -6084,9 +6169,10 @@ public final class Game {
                     boolean shielded = f.shieldOn && f.shield > 0f;
                     float dealt = f.damage(10f * t, 0f, -80f, false);
                     recordProjectileHit(owner, f, dealt, shielded, p, true);
-                    if (!shielded && dealt > 0f) {
-                        f.markPropertyHit(p.x, p.y);
-                        f.voidFxT = Math.max(f.voidFxT, 0.72f);
+                    if (shielded) {
+                        applyProjectilePropertyContact(f, p, PROPERTY_CONTACT_SHIELD, false);
+                    } else if (dealt > 0f) {
+                        applyProjectilePropertyContact(f, p, PROPERTY_CONTACT_BODY, false);
                     }
                 }
                 if (d > 4f) {
@@ -6100,6 +6186,10 @@ public final class Game {
     }
 
     private void shatterPotion(Projectile p, boolean directHit) {
+        shatterPotion(p, directHit, -1);
+    }
+
+    private void shatterPotion(Projectile p, boolean directHit, int protectedFighterId) {
         int col = p.elemKind == 0 ? 0xFF4ADE80 : 0xFF38BDF8;
         fx.ring(p.x, p.y, col, 32f, 0.32f);
         fx.sparks(p.x, p.y, col, 16, 230f);
@@ -6109,7 +6199,8 @@ public final class Game {
         Fighter owner = fighters[Math.max(0, Math.min(3, p.owner))];
         for (int i = 0; i < activeFighterCount; i++) {
             Fighter f = fighters[i];
-            if (f.dead || f == owner || f.team == owner.team) continue;
+            if (f.dead || f == owner || f.team == owner.team
+                    || f.id == protectedFighterId) continue;
             float d = (float) Math.hypot(f.x - p.x, (f.y - 6f) - p.y);
             if (d < 86f) {
                 boolean shielded = f.shieldOn && f.shield > 0f;
@@ -6118,12 +6209,22 @@ public final class Game {
                     recordProjectileHit(owner, f, dealt, shielded, p, true);
                 }
                 if (shielded) {
-                    applyShieldImpactProperty(f, p);
+                    applyProjectilePropertyContact(f, p, PROPERTY_CONTACT_SHIELD, false);
                 } else {
-                    applyProjectileImpactProperty(owner, f, p, false);
+                    applyProjectilePropertyContact(f, p, PROPERTY_CONTACT_BODY, false);
                 }
             }
         }
+    }
+
+    /**
+     * A reflected explosive awards credit to the deflector, but that credit is
+     * not a temporary blast-immunity bubble. Teammates keep normal friendly-fire
+     * protection; the deflector can still be caught by a later nearby blast.
+     */
+    private boolean blastProtectedByOwnerTeam(Projectile p, Fighter owner, Fighter target) {
+        if (target == owner) return !p.deflected;
+        return target.team == owner.team;
     }
 
     private void detonateRocket(Projectile p) {
@@ -6137,7 +6238,7 @@ public final class Game {
         Fighter owner = fighters[Math.max(0, Math.min(3, p.owner))];
         for (int i = 0; i < activeFighterCount; i++) {
             Fighter f = fighters[i];
-            if (f.dead || f.iframes > 0f || f == owner || f.team == owner.team) {
+            if (f.dead || f.iframes > 0f || blastProtectedByOwnerTeam(p, owner, f)) {
                 continue;
             }
             float dx = f.x - p.x;
@@ -6176,7 +6277,7 @@ public final class Game {
         Fighter owner = fighters[Math.max(0, Math.min(3, p.owner))];
         for (int i = 0; i < activeFighterCount; i++) {
             Fighter f = fighters[i];
-            if (f.dead || f.iframes > 0f || f == owner || f.team == owner.team) {
+            if (f.dead || f.iframes > 0f || blastProtectedByOwnerTeam(p, owner, f)) {
                 continue;
             }
             float dx = f.x - p.x;

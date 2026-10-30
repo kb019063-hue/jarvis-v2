@@ -8,7 +8,7 @@
 
 ## Executive verdict
 
-Stick Duelist has a complete, unusually well-defended local game loop. The deterministic evidence is strong: all 46 headless probes are green, 57,600 fuzz frames completed without a failure, 2,160 aggregate sweep/stall matches completed without a stall, the 191-test headless mirror passed, and signing self-tests passed all positive and negative cases.
+Stick Duelist has a complete, unusually well-defended local game loop. The deterministic evidence is strong: all 46 headless probes are green, 57,600 fuzz frames completed without a failure, 2,160 aggregate sweep/stall matches completed without a stall, the 194-test headless mirror passed, and signing self-tests passed all positive and negative cases.
 
 No release-blocking crash, progression loss, match stall or dominant balance regression was reproduced. The audit did find and fix concrete diagnostics, persistence, test-reliability, repository and bootstrap problems. The largest remaining release risk is physical-device performance: the only recorded soak is from v0.3.32 and measured about 23.2 loop frames/s on a HUAWEI ANE-LX1. Versions 0.3.33–0.4.6 contain substantial rendering and gameplay changes but have no comparable recorded soak.
 
@@ -24,7 +24,7 @@ This remains an original offline game inspired by *Supreme Duelist Stickman*, no
 | Local players | 1–4 depending on mode; no network play |
 | Progression | Coins, XP/ranks, mastery, 12 achievements, daily login and Daily Bounty |
 | Rendering | Software Canvas/Surface path, direct reduced Surface buffers where available, bitmap fallback, AUTO/HIGH/BALANCED/PERFORMANCE quality |
-| Tests | 195 authored Robolectric methods in 7 suites; 191 run in the headless mirror; 54 top-level probe sources, 46 in the battery |
+| Tests | 198 authored Robolectric methods in 7 suites; 194 run in the headless mirror; 54 top-level probe sources, 46 in the battery |
 
 ## Findings fixed by this audit
 
@@ -103,7 +103,7 @@ The full Android Gradle build and Robolectric runtime were not rerun locally bec
 
 ### Follow-up remediation verification
 
-After the fixes above, projectile-clash work, and the contextual weapon-property follow-up, `tools/headless/build.sh` passed with `STUBS=39`, `ANDROID_API_CHECK=29`, `GAME=62`, `HARNESS=118`, `TESTCHECK=17`. The complete 46-probe battery was green in about 77 seconds: `JUnitSuite` ran **191/191**, `BugRegressions` **92/92**, `Persist` **38/38**, `Fuzz` **57,600/0**, and Sweep/Stall remained **1,080/0** each. The property regressions separately verify acid's non-lethal corrosion and reduced poise recovery, shield containment and durability loss, acid/cryo/Paint differentiation, Elixir cleansing, attached standing/ragdoll rendering, plasma cuts, Volt arcs, Void residue, sonic resonance and explosive soot. Android Gradle, `lintDebug`, APK signing and the API-28 update emulator are required in CI and are recorded by the follow-up GitHub Actions run rather than claimed from this local sandbox. No current physical-device session was run.
+After the fixes above, projectile-clash work, and the contextual weapon-property follow-up, `tools/headless/build.sh` passed with `STUBS=39`, `ANDROID_API_CHECK=29`, `GAME=62`, `HARNESS=118`, `TESTCHECK=17`. The complete 46-probe battery was green in about 77 seconds: `JUnitSuite` ran **194/194**, `BugRegressions` **92/92**, `Persist` **38/38**, `Fuzz` **57,600/0**, and Sweep/Stall remained **1,080/0** each. The property regressions separately verify acid's non-lethal corrosion and reduced poise recovery, shield containment and durability loss, acid/cryo/Paint differentiation, Elixir cleansing, attached standing/ragdoll rendering, plasma cuts, Volt arcs, Void residue, sonic resonance and explosive soot. They also prove that active parries, passive steel clangs and property-bearing blade clashes keep reactions off the fighter body, while nearby splash victims, later reflected body hits and delayed batted explosions still resolve normally. Android Gradle, `lintDebug`, APK signing and the API-28 update emulator are required in CI and are recorded by the follow-up GitHub Actions run rather than claimed from this local sandbox. No current physical-device session was run.
 
 ## Gameplay and performance conclusion
 

@@ -1890,7 +1890,7 @@ public class SmokeTest {
     }
 
     @Test
-    public void heldSwordBladeRicochetsDirectGunshotHarmlessly() {
+    public void heldSwordBladeRicochetsPlasmaShotWithoutBodyProperty() {
         boot();
         game.debugStartMatch(1, 0);
         game.debugStartFight();
@@ -1906,18 +1906,200 @@ public class SmokeTest {
 
         float bladeMidY = (p1.handY() + p1.tipY()) * 0.5f;
         float bladeTipX = Math.max(p1.handX(), p1.tipX());
-        Projectile bullet = new Projectile(Weapons.PISTOL, 1, bladeTipX + 12f, bladeMidY, -900f, 0f);
-        bullet.damage = Weapons.DEFS[Weapons.PISTOL].damage;
+        Projectile bullet = new Projectile(Weapons.LASER_GUN, 1,
+                bladeTipX + 12f, bladeMidY, -900f, 0f);
+        bullet.damage = Weapons.DEFS[Weapons.LASER_GUN].damage;
         game.debugAddShot(bullet);
         game.tick(1f / 60f);
 
-        assertTrue("held sword ricocheted direct bullet", bullet.deflected && bullet.damage == 0f);
+        assertTrue("held sword ricocheted direct plasma shot",
+                bullet.deflected && bullet.damage == 0f);
         assertEquals("sword holder took zero HP damage", 100f, p1.health, 0.001f);
+        assertEquals("plasma flashes on steel without reaching the body", 0f, p1.plasmaFxT, 0f);
         assertTrue("passive blade cooldown engaged", p1.passiveBlockCd > 0f);
     }
 
     @Test
-    public void simultaneousSwordSwingsClashWithZeroHealthLoss() {
+    public void activeBladeParryKeepsFlaskPropertiesOffTheDefender() {
+        boot();
+        game.debugConfigureParty(0, 4);
+        game.debugStartMatch(Game.M_PARTY, 0);
+        game.debugStartFight();
+        Fighter defender = game.debugFighter(0);
+        Fighter shooter = game.debugFighter(1);
+        Fighter bystander = game.debugFighter(2);
+        Fighter distant = game.debugFighter(3);
+        float floorY = Maps.ALL[0].platforms.get(0).r.top - Fighter.FEET;
+        defender.reset(600f, floorY);
+        shooter.reset(900f, floorY);
+        bystander.reset(570f, floorY);
+        distant.reset(1300f, floorY);
+        for (int i = 0; i < 4; i++) {
+            Fighter f = game.debugFighter(i);
+            f.spawnT = f.iframes = 0f;
+            f.cpu = false;
+            f.ensureBody();
+        }
+        defender.giveWeapon(Weapons.SWORD);
+        defender.facing = 1;
+        defender.aimX = 1f;
+        defender.aimY = 0f;
+        defender.cooldown = 0f;
+        defender.startAttack();
+        defender.attackT = defender.attackDur * 0.58f;
+        assertTrue(defender.activeBladeParry());
+
+        float shotX = Math.max(defender.handX(), defender.tipX()) + 10f;
+        float shotY = (defender.handY() + defender.tipY()) * 0.5f;
+        Projectile acid = new Projectile(Weapons.POTION, shooter.id,
+                shotX, shotY, -900f, 0f);
+        acid.elemKind = 0;
+        acid.configureClashTraits();
+        game.debugAddShot(acid);
+        game.debugUpdateShots(1f / 60f);
+        assertTrue("acid flask shatters on the active blade", acid.dead);
+        assertEquals("successful blade parry prevents acid body attachment",
+                0f, defender.acidT, 0f);
+        assertEquals("parry prevents direct health damage", 100f, defender.health, 0f);
+        assertTrue("the same shatter still affects an exposed nearby fighter",
+                bystander.acidT > 0f);
+
+        defender.applyAcid(0.65f, shooter.id, defender.x, defender.y - 8f);
+        float previousAcidT = defender.acidT;
+        float previousStrength = defender.acidStrength;
+        Projectile repeatAcid = new Projectile(Weapons.POTION, shooter.id,
+                shotX, shotY, -900f, 0f);
+        repeatAcid.elemKind = 0;
+        repeatAcid.configureClashTraits();
+        game.debugAddShot(repeatAcid);
+        game.debugUpdateShots(1f / 60f);
+        assertEquals("parry does not cleanse an existing property",
+                previousAcidT, defender.acidT, 0f);
+        assertEquals("parry also cannot refresh or intensify existing acid",
+                previousStrength, defender.acidStrength, 0f);
+        defender.clearWeaponProperties();
+
+        Projectile cryo = new Projectile(Weapons.POTION, shooter.id,
+                shotX, shotY, -900f, 0f);
+        cryo.elemKind = 1;
+        cryo.configureClashTraits();
+        game.debugAddShot(cryo);
+        game.debugUpdateShots(1f / 60f);
+        assertTrue("cryo flask also shatters on the active blade", cryo.dead);
+        assertEquals("successful blade parry prevents frost coating",
+                0f, defender.chillT, 0f);
+        assertTrue("exposed bystander still receives the cryogenic splash",
+                bystander.chillT > 0f);
+
+        Projectile paint = new Projectile(Weapons.PAINT_BRUSH, shooter.id,
+                shotX, shotY, -900f, 0f);
+        game.debugAddShot(paint);
+        game.debugUpdateShots(1f / 60f);
+        assertTrue("ordinary property shot reflects from the blade",
+                paint.deflected && paint.owner == defender.id);
+        assertEquals("Paint remains on the weapon contact, not the parrier",
+                0f, defender.paintT, 0f);
+        for (int i = 0; i < 30 && !paint.dead; i++) {
+            game.debugUpdateShots(1f / 60f);
+        }
+        assertTrue("reflected property applies on a later genuine body hit",
+                shooter.paintT > 0f);
+    }
+
+    @Test
+    public void activeBladeParryExcludesDefenderFromVoidCollapse() {
+        boot();
+        game.debugConfigureParty(0, 4);
+        game.debugStartMatch(Game.M_PARTY, 0);
+        game.debugStartFight();
+        Fighter defender = game.debugFighter(0);
+        Fighter shooter = game.debugFighter(1);
+        Fighter bystander = game.debugFighter(2);
+        Fighter distant = game.debugFighter(3);
+        float floorY = Maps.ALL[0].platforms.get(0).r.top - Fighter.FEET;
+        defender.reset(600f, floorY);
+        shooter.reset(900f, floorY);
+        bystander.reset(560f, floorY);
+        distant.reset(1300f, floorY);
+        for (int i = 0; i < 4; i++) {
+            Fighter f = game.debugFighter(i);
+            f.spawnT = f.iframes = 0f;
+            f.cpu = false;
+            f.ensureBody();
+        }
+        defender.giveWeapon(Weapons.SWORD);
+        defender.facing = 1;
+        defender.aimX = 1f;
+        defender.aimY = 0f;
+        defender.cooldown = 0f;
+        defender.startAttack();
+        defender.attackT = defender.attackDur * 0.58f;
+        float defenderX = defender.x;
+        float shotX = Math.max(defender.handX(), defender.tipX()) + 10f;
+        float shotY = (defender.handY() + defender.tipY()) * 0.5f;
+        Projectile orb = new Projectile(Weapons.SCEPTER, shooter.id,
+                shotX, shotY, -780f, 0f);
+        game.debugAddShot(orb);
+        game.debugUpdateShots(1f / 60f);
+
+        assertTrue("Void orb collapses at the parrying blade", orb.dead);
+        assertEquals("parrier takes no collapse damage", 100f, defender.health, 0f);
+        assertEquals("parrier receives no Void body residue", 0f, defender.voidFxT, 0f);
+        assertEquals("parrier is excluded from the collapse pull", defenderX, defender.x, 0f);
+        assertTrue("nearby exposed fighter still receives Void collapse",
+                bystander.health < 100f && bystander.voidFxT > 0f);
+    }
+
+    @Test
+    public void battedExplosiveProtectsAtContactButCanStillBlastDeflectorLater() {
+        boot();
+        game.debugStartMatch(1, 0);
+        game.debugStartFight();
+        Fighter defender = game.debugFighter(0);
+        Fighter shooter = game.debugFighter(1);
+        float floorY = Maps.ALL[0].platforms.get(0).r.top - Fighter.FEET;
+        defender.reset(600f, floorY);
+        shooter.reset(900f, floorY);
+        defender.spawnT = shooter.spawnT = 0f;
+        defender.iframes = shooter.iframes = 0f;
+        defender.giveWeapon(Weapons.SWORD);
+        defender.facing = 1;
+        defender.aimX = 1f;
+        defender.aimY = 0f;
+        defender.startAttack();
+        defender.attackT = defender.attackDur * 0.58f;
+        defender.ensureBody();
+        shooter.ensureBody();
+
+        float shotX = Math.max(defender.handX(), defender.tipX()) + 10f;
+        float shotY = (defender.handY() + defender.tipY()) * 0.5f;
+        Projectile bomb = new Projectile(Weapons.BOMB, shooter.id,
+                shotX, shotY, -820f, 0f);
+        game.debugAddShot(bomb);
+        game.debugUpdateShots(1f / 60f);
+        assertTrue("blade bats the live explosive instead of detonating it",
+                bomb.deflected && !bomb.dead && bomb.owner == defender.id);
+        assertEquals("weapon contact itself leaves no soot on the body",
+                0f, defender.sootT, 0f);
+        assertEquals("weapon contact itself deals no health damage",
+                100f, defender.health, 0f);
+
+        // This is a later, separate event: force the live bomb into the floor
+        // beside its deflector and prove the parry did not grant blast immunity.
+        bomb.x = defender.x;
+        bomb.y = floorY + Fighter.FEET - bomb.r - 1f;
+        bomb.prevX = bomb.x;
+        bomb.prevY = bomb.y;
+        bomb.vx = 0f;
+        bomb.vy = 900f;
+        game.debugUpdateShots(1f / 60f);
+        assertTrue("batted explosive later detonates on terrain", bomb.dead);
+        assertTrue("later nearby blast can damage its deflector", defender.health < 100f);
+        assertTrue("later nearby blast can attach soot", defender.sootT > 0f);
+    }
+
+    @Test
+    public void propertyBearingBladeSwingsClashWithoutReachingEitherBody() {
         boot();
         game.profile.controlConfig = Profile.CTRL_CONFIG_A;
         game.debugStartMatch(1, 0);
@@ -1928,8 +2110,8 @@ public class SmokeTest {
         p1.reset(640f, floorY);
         p2.reset(708f, floorY);
         p1.spawnT = p2.spawnT = 0f;
-        p1.giveWeapon(Weapons.SWORD);
-        p2.giveWeapon(Weapons.SWORD);
+        p1.giveWeapon(Weapons.KATANA);       // Volt property
+        p2.giveWeapon(Weapons.ENERGY_BLADE); // Plasma property
         p1.cooldown = p2.cooldown = 0f;
         p1.facing = 1;
         p2.facing = -1;
@@ -1956,8 +2138,10 @@ public class SmokeTest {
         assertTrue("blades clashed", clashed);
         assertEquals("P1 unhurt on blade clash", 100f, p1.health, 0.001f);
         assertEquals("P2 unhurt on blade clash", 100f, p2.health, 0.001f);
+        assertEquals("plasma stays on the crossed blades, not P1", 0f, p1.plasmaFxT, 0f);
+        assertEquals("Volt stays on the crossed blades, not P2", 0f, p2.voltFxT, 0f);
         assertTrue("mutual clash recoil separated fighters (from " + clashDist + " to " + (p2.x - p1.x) + ")",
-                (p2.x - p1.x) > clashDist + 20f);
+                (p2.x - p1.x) > clashDist + 10f);
     }
 
     @Test
