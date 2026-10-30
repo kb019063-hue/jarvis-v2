@@ -218,7 +218,7 @@ public final class FrameHealth {
             return -1;
         }
         try {
-            Object manager = ctx.getSystemService("batterymanager");
+            Object manager = ctx.getSystemService(Context.BATTERY_SERVICE);
             if (manager == null) {
                 return -1;
             }
@@ -237,7 +237,7 @@ public final class FrameHealth {
             return -2;
         }
         try {
-            Object manager = ctx.getSystemService("power");
+            Object manager = ctx.getSystemService(Context.POWER_SERVICE);
             if (manager == null) {
                 return -1;
             }

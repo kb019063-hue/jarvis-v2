@@ -468,7 +468,7 @@ public final class Diagnostics implements FrameHealth.ReportSink {
             return -1f;
         }
         try {
-            Object wm = ctx.getSystemService("window");
+            Object wm = ctx.getSystemService(Context.WINDOW_SERVICE);
             if (wm == null) {
                 return -1f;
             }

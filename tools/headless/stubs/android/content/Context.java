@@ -16,6 +16,9 @@ public class Context {
     public static final int MODE_PRIVATE = 0;
     public static final String VIBRATOR_SERVICE = "vibrator";
     public static final String AUDIO_SERVICE = "audio";
+    public static final String WINDOW_SERVICE = "window";
+    public static final String BATTERY_SERVICE = "batterymanager";
+    public static final String POWER_SERVICE = "power";
 
     private static final Map<String, MemoryPrefs> STORE = new HashMap<String, MemoryPrefs>();
 
