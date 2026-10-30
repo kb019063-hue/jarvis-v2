@@ -396,8 +396,16 @@ public final class MainActivity extends Activity {
         Diagnostics.get().mark(hasFocus ? "window_focus_gained" : "window_focus_lost");
         if (hasFocus) {
             hideSystemBars();
+            if (view != null) {
+                view.onFocusGained();
+            }
         } else if (view != null) {
-            view.game().suspend();
+            // Never call game().suspend() here: this callback is not a
+            // durability boundary, it can fire many times per session (shade,
+            // dialogs, split-screen resize) and it runs on the UI thread while
+            // the render thread may hold the game monitor for a whole frame.
+            // onPause still does the single durable commit.
+            view.onFocusLost();
         }
     }
 

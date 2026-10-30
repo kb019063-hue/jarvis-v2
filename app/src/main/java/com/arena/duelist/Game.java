@@ -464,9 +464,26 @@ public final class Game {
     public final CombatFeel feel = new CombatFeel();
     private final FeelFx feelFx = new FeelFx();
     private boolean feelOpen;
-    /** Rate limiters for the graded sound layer and high-heat footstep sparks. */
-    private float feelSfxT;
+    /**
+     * Rate limiter for the high-heat footstep sparks.
+     *
+     * The graded sound layer used to share ONE 55 ms window across weapon
+     * whooshes, hit confirms and cues. A whoosh fires the instant a swing
+     * starts, so the impact of that same swing was routinely swallowed by its
+     * own whoosh, and two fighters trading blows silenced each other's hit
+     * confirms. Each sound class now owns its own budget, so a hit confirm can
+     * never be spent on a whoosh. Audio only - nothing in the simulation reads
+     * these timers.
+     */
     private float feelStepT;
+    /** Impact / whoosh / cue, each with an independent rate-limit window. */
+    private static final int SFX_IMPACT = 0, SFX_WHOOSH = 1, SFX_CUE = 2, SFX_CLASSES = 3;
+    private final float[] sfxGateT = new float[SFX_CLASSES];
+    /**
+     * Raised by the UI thread on window focus loss and consumed by {@link #tick}
+     * on the loop thread. See {@link #requestFocusPause()}.
+     */
+    private volatile boolean focusPausePending;
     /** Draw-only zoom used for the reward flight's world-to-screen mapping. */
     private float feelRenderZoom = 1f;
     private int lastAnnouncedCombo;
@@ -1703,8 +1720,42 @@ public final class Game {
         updateScreenPolicy();
     }
 
+    /**
+     * Window focus loss (notification shade, system dialog, permission sheet,
+     * split-screen resize) can fire many times per session, and it often
+     * arrives while the render thread holds this object's monitor for a whole
+     * frame. The UI thread therefore does no work inline: this only raises a
+     * flag and {@link #tick} applies the pause on the loop thread.
+     *
+     * It also writes no profile state on purpose. A focus change does not
+     * threaten durability - the process is alive and the activity is still
+     * visible - and onPause still performs the single durable commit. Before
+     * this, every focus change ran a full commit() (~140 keys) on the UI
+     * thread, and backgrounding ran two of them back to back.
+     */
+    public void requestFocusPause() {
+        focusPausePending = true;
+    }
+
+    /** Focus is back: drop a pause request the loop has not consumed yet. */
+    public void clearFocusPause() {
+        focusPausePending = false;
+    }
+
+    /** Loop thread only: apply a pending focus-loss pause. */
+    private void applyFocusPause() {
+        focusPausePending = false;
+        releaseControls();
+        if (screen == S_PLAY) {
+            paused = true;
+            uiBtnCount = 0;
+        }
+        updateScreenPolicy();
+    }
+
     /** System interruptions pause explicitly; resuming requires a deliberate tap. */
     public synchronized void suspend() {
+        focusPausePending = false;
         flushCustomArenaSave();
         // onPause is the last reliable lifecycle boundary before process death;
         // flush routine apply() writes and all in-memory match progress here.
@@ -1781,6 +1832,9 @@ public final class Game {
             return;
         }
         dt = Math.min(dt, 0.05f);
+        if (focusPausePending) {
+            applyFocusPause();
+        }
         if (customMapSavePending) {
             customMapSaveDelay -= dt;
             if (customMapSaveDelay <= 0f) {
@@ -1794,7 +1848,9 @@ public final class Game {
             feel.update(dt);
             for (int i = 0; i < activeFighterCount; i++) fighters[i].updateFeelEcho(dt);
         }
-        feelSfxT = Math.max(0f, feelSfxT - dt);
+        for (int i = 0; i < SFX_CLASSES; i++) {
+            sfxGateT[i] = Math.max(0f, sfxGateT[i] - dt);
+        }
         feelStepT = Math.max(0f, feelStepT - dt);
         if (screen == S_PLAY && !paused) {
             feel.setHealthPct(fighters[0].health / Math.max(1f, fighters[0].maxHealth));
@@ -1835,7 +1891,7 @@ public final class Game {
             if (f == null || f.dead || !feel.realism || f.weaponReach() <= 0f) continue;
             float rate = feel.pollWhoosh(i, f.feelRig.tipSpeed, f.weaponReach());
             if (rate > 0f) {
-                sfxPitched(SoundFx.THROW, 0.15f, rate);
+                sfxWhoosh(SoundFx.THROW, 0.15f, rate);
             }
         }
         if (feel.heat > 62f && feelStepT <= 0f && fighters[0].onGround
@@ -2112,7 +2168,7 @@ public final class Game {
         releaseControls();
         feel.resetMatch();
         syncFeelSettings();
-        feelSfxT = 0f;
+        for (int i = 0; i < SFX_CLASSES; i++) sfxGateT[i] = 0f;
         feelStepT = 0f;
         lastAnnouncedCombo = 0;
         mapsFromLoadout = false;
@@ -2565,7 +2621,7 @@ public final class Game {
             if (p1ComboTimer <= 0f) {
                 if (p1Combo >= 2) {
                     feel.onComboBreak(p1Combo);
-                    sfxPitched(SoundFx.CLICK, 0.30f, 0.72f);
+                    sfxCue(SoundFx.CLICK, 0.30f, 0.72f);
                 }
                 p1Combo = 0;
             }
@@ -4079,7 +4135,7 @@ public final class Game {
                 wasShielded ? 0xFF8FF0FF : (feel.hitTier >= 3 ? 0xFFFF5C7A
                         : (feel.hitTier >= 2 ? 0xFFFFD166 : 0xFFF2F6FF)), dirX);
         // A quieter pitched layer complements existing base effects.
-        sfxPitched(wasShielded ? SoundFx.SHIELD : SoundFx.HIT, feel.hitVolume * 0.45f, feel.hitRate);
+        sfxImpact(wasShielded ? SoundFx.SHIELD : SoundFx.HIT, feel.hitVolume * 0.45f, feel.hitRate);
         if (feel.pollHaptic()) {
             vibrate(feel.hapticMs);
         }
@@ -4125,7 +4181,7 @@ public final class Game {
         } else if (target == fighters[0] && !wasShielded) {
             if (p1Combo >= 2) {
                 feel.onComboBreak(p1Combo);
-                sfxPitched(SoundFx.CLICK, 0.30f, 0.72f);
+                sfxCue(SoundFx.CLICK, 0.30f, 0.72f);
             }
             p1Combo = 0;
             p1ComboTimer = 0f;
@@ -5395,7 +5451,7 @@ public final class Game {
                 fx.ring(p.x, p.y, 0xFFB7F34A, 25f, 0.30f);
                 if (announce) {
                     fx.floatText(target.x, target.y - 48f, "CORRODED!", 0xFF7CFF4F);
-                    sfxPitched(SoundFx.THROW, 0.24f, 0.68f);
+                    sfxCue(SoundFx.THROW, 0.24f, 0.68f);
                 }
                 break;
             case Weapons.IMPACT_FIRE:
@@ -5537,7 +5593,7 @@ public final class Game {
                     && feel.onShot(self.team != fighters[0].team, p.x, p.y, p.vx, p.vy,
                             fighters[0].x, fighters[0].y - 8f)) {
                 p.warningDone = true;
-                sfxPitched(SoundFx.CLICK, 0.10f, 1.45f);
+                sfxCue(SoundFx.CLICK, 0.10f, 1.45f);
             }
             Fighter seekTarget = nearestEnemy(self);
 
@@ -6116,7 +6172,7 @@ public final class Game {
         if (clearance >= 0f && clearance <= 20f) {
             p.grazeDone = true;
             feel.onGraze(p.prevX + dx * approach, p.prevY + dy * approach);
-            sfxPitched(SoundFx.THROW, 0.12f, 1.38f);
+            sfxCue(SoundFx.THROW, 0.12f, 1.38f);
         }
     }
 
@@ -6195,7 +6251,7 @@ public final class Game {
         fx.sparks(p.x, p.y, col, 16, 230f);
         fx.sparks(p.x, p.y, 0xFFF8FAFC, 6, 150f);
         sfx(SoundFx.SHIELD);
-        if (p.elemKind == 0) sfxPitched(SoundFx.THROW, 0.24f, 0.68f);
+        if (p.elemKind == 0) sfxCue(SoundFx.THROW, 0.24f, 0.68f);
         Fighter owner = fighters[Math.max(0, Math.min(3, p.owner))];
         for (int i = 0; i < activeFighterCount; i++) {
             Fighter f = fighters[i];
@@ -12910,12 +12966,36 @@ public final class Game {
         }
     }
 
-    /** Graded, material-derived impact sound. Rate-limited in stepFeel. */
-    private void sfxPitched(int id, float volume, float rate) {
-        if (profile.sound && feelSfxT <= 0f) {
-            feelSfxT = 0.055f;
+    /**
+     * Graded, material-derived sound with a per-class rate limit.
+     *
+     * The three classes are triggered by unrelated events: a swing whoosh
+     * (whooshes already have their own 0.42 s per-fighter cooldown in
+     * CombatFeel.pollWhoosh), a hit confirm (which can arrive on the same
+     * frame as the whoosh that caused it) and a one-off cue. Sharing one
+     * window meant the whoosh always won that frame and the hit confirm was
+     * dropped.
+     */
+    private void sfxPitched(int cls, int id, float volume, float rate) {
+        if (profile.sound && sfxGateT[cls] <= 0f) {
+            sfxGateT[cls] = cls == SFX_IMPACT ? 0.045f : 0.055f;
             host.sfx(id, volume, rate);
         }
+    }
+
+    /** Hit confirm; its own window keeps trades between two fighters audible. */
+    private void sfxImpact(int id, float volume, float rate) {
+        sfxPitched(SFX_IMPACT, id, volume, rate);
+    }
+
+    /** Weapon whoosh from real tip speed; already cooldown-limited per fighter. */
+    private void sfxWhoosh(int id, float volume, float rate) {
+        sfxPitched(SFX_WHOOSH, id, volume, rate);
+    }
+
+    /** One-off cue: combo break, threat warning, graze, UI confirm. */
+    private void sfxCue(int id, float volume, float rate) {
+        sfxPitched(SFX_CUE, id, volume, rate);
     }
 
     // ------------------------------------------------------------ test hooks

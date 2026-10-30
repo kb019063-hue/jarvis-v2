@@ -23,7 +23,7 @@ There are **54 top-level Java probe sources** in this directory. The battery inv
 
 | Probe | Coverage |
 |---|---|
-| `BugRegressions.java` | Focused gameplay, input, map, spawn-safety, evasion, Activity keep-awake and audio/TTS regressions; currently 94 checks |
+| `BugRegressions.java` | Focused gameplay, input, map, spawn-safety, focus-loss/pause, per-class audio rate limits, evasion, Activity keep-awake and audio/TTS regressions; currently 97 checks |
 | `JUnitSuite.java` | Headless execution of 175 JUnit-style test methods mirrored from the app test suite |
 | `Harness.java` | Broad deterministic gameplay checks (41 checks) |
 | `Sweep.java` / `Stall.java` / `Soak.java` | Seeded full-match sweeps and long-run termination/stall checks |

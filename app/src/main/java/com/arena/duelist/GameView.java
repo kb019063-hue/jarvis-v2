@@ -275,8 +275,24 @@ public final class GameView extends SurfaceView implements SurfaceHolder.Callbac
         Diagnostics.get().mark("app_pause");
         foreground = false;
         inputQueue.cancel();
-        game.suspend();
+        // Stop the render thread BEFORE suspending. suspend() flushes the
+        // profile durably and takes the same monitor the loop holds for a
+        // whole frame, so calling it first made onPause wait behind the frame
+        // it was interrupting (and let one more tick run). With the loop down,
+        // the durable commit is uncontended and cannot race a tick.
         stopLoop();
+        game.suspend();
+    }
+
+    /**
+     * Window focus loss. Runs on the UI thread, so it must not take the game
+     * monitor or touch disk: {@link Game#requestFocusPause()} only raises a
+     * flag that the next tick consumes. The loop keeps drawing the pause
+     * overlay exactly as it did before.
+     */
+    public void onFocusLost() {
+        inputQueue.cancel();
+        game.requestFocusPause();
     }
 
     private void queueInput(int kind, int pointerId, float x, float y) {
@@ -480,6 +496,11 @@ public final class GameView extends SurfaceView implements SurfaceHolder.Callbac
         foreground = true;
         Diagnostics.get().mark("app_resume");
         reacquire();
+    }
+
+    /** Focus regained: drop any focus-loss pause the loop has not applied. */
+    public void onFocusGained() {
+        game.clearFocusPause();
     }
 
     /** Called on resume: restart the loop if the surface is still alive. */

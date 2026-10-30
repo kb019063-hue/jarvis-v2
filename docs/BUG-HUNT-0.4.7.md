@@ -1,9 +1,11 @@
 # Bug hunt, robustness and performance audit — 0.4.7 pass
 
-**Date:** 2026-10-30 · **Branch:** `arena/cbb31112-jarvis-v2` · **Source under review:** `0.4.6` (`versionCode 44`)
+**Date:** 2026-10-30 · **Branches:** `arena/cbb31112-jarvis-v2` (first pass, §2.1–2.4) and `arena/4b1f3906-jarvis-v2` (follow-up, §2.5–2.7) · **Source under review:** `0.4.6` (`versionCode 44`)
 **Scope:** all 17 production sources (`26,236` lines), the headless harness, the CI/signing path, persistence, rendering, lifecycle, audio, input and mode state machines.
 
-This pass deliberately looked for defects that the existing 46-probe battery, the 198 Robolectric methods and the previous audits could not see, rather than re-reporting known or historical issues. Four defects are fixed here (with one new regression), and the rest are documented with a recommended fix. **No balance, damage, hit-window or CPU-behaviour value was changed**: the fair-TTK spread is still `4.8s .. 9.0s = 1.9x`.
+This pass deliberately looked for defects that the existing 46-probe battery, the 198 Robolectric methods and the previous audits could not see, rather than re-reporting known or historical issues. Seven defects are fixed here (with three new regressions), and the rest are documented with a recommended fix. **No balance, damage, hit-window or CPU-behaviour value was changed**: the fair-TTK spread is still `4.8s .. 9.0s = 1.9x`.
+
+Sections 2.5–2.7 follow up on this pass's own open findings (§3.1, §3.2) and on the release-engineering problem the merge of this branch exposed (binary screenshot conflicts).
 
 > **Verdict:** no release-blocking crash, stall or progression-loss was reproducible. The two most valuable open problems are not code bugs: **physical-device frame time is still unmeasured since 0.3.32**, and the renderer rasterises every frame on the CPU. Section 4 proposes the highest-leverage fix for the latter.
 
@@ -14,9 +16,9 @@ This pass deliberately looked for defects that the existing 46-probe battery, th
 | Check | Result |
 |---|---|
 | `tools/headless/bootstrap.sh` (pinned JDK/javac/android.jar, SHA-256 verified) | passed |
-| `tools/headless/build.sh` | `STUBS=39 ANDROID_API_CHECK=29 GAME=62 HARNESS=118 TESTCHECK=17` |
+| `tools/headless/build.sh` | `STUBS=39 ANDROID_API_CHECK=29 GAME=62 HARNESS=120 TESTCHECK=17` |
 | `tools/headless/battery` | **46/46 probes green**, 2 runs, ~88 s and ~100 s |
-| `JUnitSuite` / `BugRegressions` / `Persist` | `194/0`, **`94/0`** (was 92), `38/0` |
+| `JUnitSuite` / `BugRegressions` / `Persist` | `194/0`, **`97/0`** (was 92), `38/0` |
 | `Sweep` / `Stall` / `Fuzz` | `1,080` matches `0` stalls · `1,080/1,080` · `57,600` frames `0` failures |
 | `Balance` | `4.8s .. 9.0s = 1.9x` (unchanged) |
 | `javac -Xlint:all` over all game sources | **zero warnings** (no fallthrough, unchecked, deprecation or serial issues) |
@@ -68,27 +70,60 @@ Residual: the join still runs on the caller's thread (`MainActivity.onDestroy` �
 
 **Suggested:** add `Typeface` (and `Shader`) to the stub allocation counters so this class of regression is gated.
 
+### 2.5 [MEDIUM, lifecycle / jank] Focus loss no longer commits on the UI thread (fixes §3.1)
+
+`MainActivity.onWindowFocusChanged(false)` called `Game.suspend()`, which is `synchronized on Game` **and** runs `profile.saveDurable()` → `SharedPreferences.commit()`. Two problems in one call:
+
+1. the monitor is held by the render thread for a whole frame, so the *UI thread* waited for the frame it was interrupting (p99 observed frame on the reference device: 74 ms — ANR-shaped on a pathological frame);
+2. every transient focus change (notification shade, system dialog, permission sheet, split-screen resize) paid a full ~140-key disk commit, and backgrounding paid **two** because `onPause` then called the same method again.
+
+**Fix — three parts:**
+
+- **Lock-free request.** `Game.requestFocusPause()` only sets a `volatile boolean`; nothing is done on the UI thread. `tick()` consumes the flag at the top of the frame (the loop thread already owns the game state) and applies the same pause the old path did: `releaseControls()`, `paused = true`, drop the keep-awake flag.
+- **No profile write.** A focus change is not a durability boundary: the process is alive and the activity is still visible. `onPause` remains the single durable commit, so the double write is gone.
+- **Ordering.** `GameView.pauseLoop()` now stops the render thread *before* calling `suspend()`. The durable commit is therefore uncontended, and no tick can slip between "pause" and "loop stopped" (previously it could).
+
+`clearFocusPause()`/`onFocusGained()` drop a request that was raised and then satisfied before the loop ticked (a dialog that closes immediately must not pause the match).
+
+**Chosen alternative:** the audit recommended posting the commit to a background executor. That was rejected: building the editor on one thread and committing it on another can apply stale values over a newer `apply()` that landed in between, because `commit()` copies the *current* map at execution time, not at build time. Removing the write entirely, and serialising the one remaining commit after the loop stops, has no such ordering hazard and a smaller diff.
+
+Verified by `BugRegressions.testFocusLossPausesOnTheLoopThreadWithoutSaving()`: the pause is deferred until the loop ticks, the simulation freezes, keep-awake drops, a cleared request is ignored, and `MemoryPrefs` records **zero** commits and **zero** applies across the whole path.
+
+### 2.6 [MEDIUM, audio feedback] Hit confirms no longer lose to their own whoosh (fixes §3.2)
+
+`sfxPitched()` shared **one** 55 ms window across weapon whooshes, hit confirms, combo-break cues, graze cues and threat warnings. A swing's whoosh fires on the frame the swing starts, so the impact of that same swing — the single most important audio confirmation in a fighting game — was routinely dropped, and two fighters trading blows silenced each other.
+
+**Fix:** the window is now per class (`SFX_IMPACT` 45 ms, `SFX_WHOOSH` 55 ms, `SFX_CUE` 55 ms) via `sfxImpact()` / `sfxWhoosh()` / `sfxCue()`. Whooshes needed the least protection: `CombatFeel.pollWhoosh()` already imposes a 0.42 s per-fighter cooldown, so the shared timer was pure loss for them.
+
+Audio only — no gameplay value reads these timers. Verified by `BugRegressions.testImpactSoundIsNotSwallowedByItsOwnWhoosh()`: an impact is audible in the same frame as its own whoosh, same-class spam still coalesces, the window reopens, and a cue is independent of both.
+
+### 2.7 [MEDIUM, release engineering] Generated screenshots conflicted on every pull request
+
+The screenshot step in `.github/workflows/android.yml` ran on **every push, including `arena/**` branches**, committed `docs/screenshots/**` and pushed it back to the branch. Those PNGs are rendered frames of animated scenes, so two runs of identical code produce different bytes for the same image. Git cannot merge binary files, so as soon as `main` also refreshed its screenshots every open pull request became unmergeable — exactly what happened to the first merge attempt for this branch, which needed a manual conflict resolution over 22 images.
+
+**Fix:** the step now runs only for `push` on `refs/heads/main`, pushes explicitly to `main`, rebases onto whatever `main` is at completion and never fails the build over documentation art. Feature branches still receive the screenshots as build artefacts and in the commit summary. `main` remains the single publisher of the images, which is also the only place they are meant to be authoritative.
+
 ---
 
-## 3. Open findings (verified, not fixed)
+## 3. Findings from the first pass (3.1 and 3.2 are now fixed, see §2.5/§2.6)
 
-### 3.1 [MEDIUM, lifecycle / jank] Focus loss performs a synchronous disk commit on the UI thread
+### 3.1 [FIXED in §2.5] Focus loss performed a synchronous disk commit on the UI thread
 
-`MainActivity.onWindowFocusChanged(false)` → `view.game().suspend()`. `Game.suspend()` is `synchronized` on `Game` **and** calls `profile.saveDurable()` → `SharedPreferences.commit()`.
+`MainActivity.onWindowFocusChanged(false)` → `Game.suspend()` is `synchronized on Game` **and** calls `profile.saveDurable()` → `SharedPreferences.commit()`.
 
-Consequences:
+Consequences observed:
 
-- Transient focus changes (heads-up notification, system dialog, permission sheet, split-screen resize) each trigger a **full profile rewrite** with `commit()` on the main thread.
-- The call also has to acquire the `Game` monitor, which the render thread holds for the whole `drawToSurface()` call. On the one device report we have (p99 loop frame 74 ms) that is a predictable stall; on a pathological frame it is an ANR-shaped risk. The 0.3.33 work moved *touch* input off this monitor but left focus/pause/back on it.
+- Transient focus changes (heads-up notification, system dialog, permission sheet, split-screen resize) each triggered a **full profile rewrite** with `commit()` on the main thread.
+- The call also had to acquire the `Game` monitor, which the render thread holds for the whole `drawToSurface()` call. On the one device report we have (p99 loop frame 74 ms) that is a predictable stall; on a pathological frame it is an ANR-shaped risk.
 - Backgrounding an app typically fires focus-loss **and** `onPause` → `pauseLoop()` → `suspend()`, i.e. **two** durable commits of ~140 keys each within a few milliseconds.
 
-**Recommended:** give `suspend()` a non-blocking variant for `ACTION_*` focus loss (`paused = true; releaseControls();` plus `saveAsync()`), keep the durable commit for `onPause`/`onDestroy`, and post that commit to a single-threaded background executor.
+**Fixed in §2.5:** the UI thread now only raises a `volatile` flag that the loop consumes, no profile write happens on focus loss, and `pauseLoop()` stops the loop before the single remaining durable commit.
 
-### 3.2 [MEDIUM, audio feedback] One 55 ms gate silences unrelated sounds
+### 3.2 [FIXED in §2.6] One 55 ms gate silenced unrelated sounds
 
-`Game.sfxPitched()` shares a single `feelSfxT` timer across weapon whooshes (`stepFeel`), footstep sparks, impact hits (`recordImpact`), shield/parry and combo-break cues. Because a whoosh fires the moment a swing starts, the *impact* of that same swing is frequently swallowed by its own whoosh, and two fighters trading blows can silence each other's hit confirms. This is gameplay feedback loss, not just polish.
+`Game.sfxPitched()` shared a single `feelSfxT` timer across weapon whooshes (`stepFeel`), impact hits (`recordImpact`), shield/parry, combo-break and graze cues. Because a whoosh fires the moment a swing starts, the *impact* of that same swing was frequently swallowed by its own whoosh, and two fighters trading blows could silence each other's hit confirms. This is gameplay feedback loss, not just polish.
 
-**Recommended:** separate timers per class (impact / whoosh / movement), or rate-limit per sound id.
+**Fixed in §2.6:** the limit is now per class (impact / whoosh / cue).
 
 ### 3.3 [MEDIUM, consistency] Hazards ignore spawn invulnerability
 
@@ -112,7 +147,7 @@ With `activeFighterCount == 3` or `4`, ids 2 and 3 fall back to `fighters[0]` �
 
 ### 3.7 [LOW, documentation drift]
 
-- `tools/verify/README.md` said `BugRegressions` was "currently 90 checks"; it was 92 before this pass (**94** now, updated here).
+- `tools/verify/README.md` said `BugRegressions` was "currently 90 checks"; it was 92 before this pass (**97** now, updated here).
 - Per-probe check totals live only in prose. There is no machine-checked inventory, so they drift silently between audits.
 
 ### 3.8 [LOW, maintainability]
@@ -157,7 +192,7 @@ Expected effect: the `draw` phase (currently the dominant term at 1080p) drops f
 
 ### 4.6 Persistence work per save is still broad
 
-With §2.3 the allocation churn is gone, but each commit still writes ~140 keys (50 unlock flags + 50 mastery + settings + custom slots) and rewrites the whole `shared_prefs` XML, and a rival reset removes up to 500 keys. `commit()` on the render thread costs real milliseconds on the ANE-LX1's flash.
+With §2.3 the allocation churn is gone and §2.5 removed the focus-loss commit entirely (so backgrounding costs one commit instead of two), but each commit still writes ~140 keys (50 unlock flags + 50 mastery + settings + custom slots) and rewrites the whole `shared_prefs` XML, and a rival reset removes up to 500 keys. `commit()` on the render thread costs real milliseconds on the ANE-LX1's flash.
 
 Suggestions:
 
@@ -190,7 +225,12 @@ The writer flushes after **every** record (`w.flush()` inside the loop, unbuffer
 | `app/src/main/java/com/arena/duelist/Diagnostics.java` | dedicated `stateLock`; `stop()`/`start()` join the writer outside the lock; disk work moved out of the lock |
 | `app/src/main/java/com/arena/duelist/Profile.java` | cached preference-key tables (no per-save String concatenation) |
 | `app/src/main/java/com/arena/duelist/Painter.java` | `Typeface` built once instead of per frame |
-| `tools/verify/BugRegressions.java` | `testSpawnIsNeverInsideAHazard()` — 2 checks (92 → 94) |
-| `tools/verify/README.md` | `BugRegressions` count corrected to 94 and spawn-safety added to its coverage line |
+| `app/src/main/java/com/arena/duelist/Game.java` | per-class SFX rate limits (`sfxImpact`/`sfxWhoosh`/`sfxCue`); lock-free `requestFocusPause()`/`clearFocusPause()` consumed by `tick()` |
+| `app/src/main/java/com/arena/duelist/GameView.java` | `pauseLoop()` stops the loop before the durable suspend; new `onFocusLost()`/`onFocusGained()` |
+| `app/src/main/java/com/arena/duelist/MainActivity.java` | `onWindowFocusChanged` no longer calls the blocking `suspend()` |
+| `.github/workflows/android.yml` | screenshots are published from `main` only, rebased and non-fatal |
+| `tools/headless/stubs/android/content/MemoryPrefs.java` | added `APPLY_COUNT` so probes can assert "no save happened" |
+| `tools/verify/BugRegressions.java` | `testSpawnIsNeverInsideAHazard()`, `testFocusLossPausesOnTheLoopThreadWithoutSaving()`, `testImpactSoundIsNotSwallowedByItsOwnWhoosh()` — 5 checks (92 → 97) |
+| `tools/verify/README.md` | `BugRegressions` count corrected to 97 and its coverage line extended |
 
 No gameplay, balance, damage, timing or CPU-decision value was modified. The complete 46-probe battery is green after the changes (`tools/headless/battery`, 2 runs).

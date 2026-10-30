@@ -86,6 +86,8 @@ public final class BugRegressions {
         testDailyBountyLobbyRestoration();
         testCustomArenaRoundTripAndValidation();
         testSpawnIsNeverInsideAHazard();
+        testFocusLossPausesOnTheLoopThreadWithoutSaving();
+        testImpactSoundIsNotSwallowedByItsOwnWhoosh();
         testEvadeDoubleMoveGestures();
         testCancelledEvadeComboReset();
         testTeslaArcShieldBreakBookkeeping();
@@ -469,6 +471,112 @@ public final class BugRegressions {
         check("a spawn point buried in lava is moved clear of it",
                 !stillInside && Math.abs(moved - blocked.spawnAx) > 1f,
                 "x=" + moved + " spawnA=" + blocked.spawnAx);
+    }
+
+    /**
+     * 12b. Window focus loss must not do work on the UI thread. The old
+     * handler called Game.suspend(), which takes the monitor the render thread
+     * holds for a whole frame and runs a full durable profile commit. Now it
+     * only raises a flag; the loop applies the pause and no profile write
+     * happens at all (onPause still does the single durable commit).
+     */
+    static void testFocusLossPausesOnTheLoopThreadWithoutSaving() {
+        final boolean[] awake = {false};
+        Game g = new Game(new Context(), new Game.Host() {
+            public void announce(String t) { }
+            public void setBright(boolean on) { awake[0] = on; }
+            public void vibrate(int ms) { }
+            public void sfx(int id) { }
+        });
+        g.resize(1600, 720);
+        invoke(g, "debugSeed", new Class<?>[]{long.class}, 4242L);
+        invoke(g, "debugStartMatch", new Class<?>[]{int.class, int.class}, 0, 0);
+        invoke(g, "debugStartFight", new Class<?>[]{});
+        Fighter cpu = (Fighter) invoke(g, "debugFighter", new Class<?>[]{int.class}, 1);
+        // The CPU idles for about a second before its first decision, so the
+        // live control phase has to outlast the reaction delay.
+        float startX = cpu.x;
+        for (int i = 0; i < 100; i++) g.tick(1f / 60f);
+        boolean cpuMovesWhileLive = Math.abs(cpu.x - startX) > 0.5f;
+
+        int commits = android.content.MemoryPrefs.COMMIT_COUNT;
+        int applies = android.content.MemoryPrefs.APPLY_COUNT;
+        boolean liveBeforeFlag = awake[0]
+                && !(Boolean) invoke(g, "debugPaused", new Class<?>[]{});
+        // Exactly what MainActivity.onWindowFocusChanged(false) does now.
+        g.requestFocusPause();
+        boolean stillLiveUntilTheLoopTicks =
+                !(Boolean) invoke(g, "debugPaused", new Class<?>[]{});
+        boolean noProfileWrite = android.content.MemoryPrefs.COMMIT_COUNT == commits
+                && android.content.MemoryPrefs.APPLY_COUNT == applies;
+
+        g.tick(1f / 60f);
+        boolean pausedNow = (Boolean) invoke(g, "debugPaused", new Class<?>[]{});
+        boolean keepAwakeDropped = !awake[0];
+        float frozenX = cpu.x;
+        for (int i = 0; i < 6; i++) g.tick(1f / 60f);
+        boolean simFrozen = Math.abs(cpu.x - frozenX) < 0.001f;
+
+        // A pause that is cleared before the loop next ticks must not fire.
+        Game g2 = boot(1600, 720);
+        invoke(g2, "debugStartMatch", new Class<?>[]{int.class, int.class}, 0, 0);
+        invoke(g2, "debugStartFight", new Class<?>[]{});
+        g2.requestFocusPause();
+        g2.clearFocusPause();
+        g2.tick(1f / 60f);
+        boolean clearedPauseIgnored = !(Boolean) invoke(g2, "debugPaused", new Class<?>[]{});
+
+        check("focus loss defers the pause to the loop thread and writes no profile",
+                liveBeforeFlag && cpuMovesWhileLive && stillLiveUntilTheLoopTicks
+                        && pausedNow && keepAwakeDropped && simFrozen && clearedPauseIgnored,
+                "live=" + liveBeforeFlag + " moved=" + cpuMovesWhileLive
+                        + " deferred=" + stillLiveUntilTheLoopTicks
+                        + " paused=" + pausedNow + " awakeDropped=" + keepAwakeDropped
+                        + " frozen=" + simFrozen + " cleared=" + clearedPauseIgnored);
+        check("focus loss performs zero preference writes on the UI thread", noProfileWrite,
+                "commits+" + (android.content.MemoryPrefs.COMMIT_COUNT - commits)
+                        + " applies+" + (android.content.MemoryPrefs.APPLY_COUNT - applies));
+    }
+
+    /**
+     * 12c. A swing whoosh fires the instant the swing starts, so the impact of
+     * that same swing arrived within the shared 55 ms window and was dropped.
+     * Each sound class now has its own window.
+     */
+    static void testImpactSoundIsNotSwallowedByItsOwnWhoosh() {
+        final int[] played = {0};
+        Game g = new Game(new Context(), new Game.Host() {
+            public void announce(String t) { }
+            public void setBright(boolean on) { }
+            public void vibrate(int ms) { }
+            public void sfx(int id) { }
+            public void sfx(int id, float volume, float rate) { played[0]++; }
+        });
+        g.resize(1600, 720);
+        g.profile.sound = true;
+        invoke(g, "sfxWhoosh", new Class<?>[]{int.class, float.class, float.class},
+                SoundFx.THROW, 0.15f, 1.0f);
+        int afterWhoosh = played[0];
+        invoke(g, "sfxImpact", new Class<?>[]{int.class, float.class, float.class},
+                SoundFx.HIT, 0.4f, 1.0f);
+        boolean impactSurvives = afterWhoosh == 1 && played[0] == 2;
+        // The class window still coalesces genuine spam inside one frame.
+        invoke(g, "sfxImpact", new Class<?>[]{int.class, float.class, float.class},
+                SoundFx.HIT, 0.4f, 1.0f);
+        boolean sameClassRateLimited = played[0] == 2;
+        // ...and reopens once the window elapses.
+        for (int i = 0; i < 4; i++) g.tick(1f / 60f);
+        invoke(g, "sfxImpact", new Class<?>[]{int.class, float.class, float.class},
+                SoundFx.HIT, 0.4f, 1.0f);
+        boolean windowReopens = played[0] == 3;
+        // A cue is independent of both.
+        invoke(g, "sfxCue", new Class<?>[]{int.class, float.class, float.class},
+                SoundFx.CLICK, 0.3f, 0.72f);
+        boolean cueIndependent = played[0] == 4;
+        check("an impact is audible in the same frame as its own whoosh, with per-class rate limits",
+                impactSurvives && sameClassRateLimited && windowReopens && cueIndependent,
+                "whoosh+impact=" + impactSurvives + " limited=" + sameClassRateLimited
+                        + " reopen=" + windowReopens + " cue=" + cueIndependent);
     }
 
     /** 13. Practical-size double flicks and held nudges both produce a lateral evade. */
