@@ -5,14 +5,13 @@ import android.media.AudioAttributes;
 import android.media.SoundPool;
 import android.util.Log;
 
-import java.io.File;
-import java.io.FileOutputStream;
-import java.io.IOException;
 import java.util.Random;
 
 /**
- * Tiny synthesizer: generates WAV blips at first launch and plays them through
- * SoundPool. Keeps the APK asset-free while still sounding like something.
+ * Small SoundPool wrapper. The seven compact WAVs are packaged in res/raw so
+ * first launch performs no synthesis, cache writes, or fsync on the UI thread.
+ * The deterministic synthesis functions remain package-private test fixtures
+ * and are also the source from which the checked-in assets were generated.
  */
 public final class SoundFx {
 
@@ -24,6 +23,11 @@ public final class SoundFx {
     public static final int CLICK = 5;
     public static final int SHIELD = 6;
     public static final int COUNT = 7;
+
+    private static final String[] RAW_NAMES = {
+            "sfx_hit", "sfx_ko", "sfx_jump", "sfx_throw",
+            "sfx_pickup", "sfx_click", "sfx_shield"
+    };
 
     private static SoundPool pool;
     private static final int[] ids = new int[COUNT];
@@ -62,17 +66,20 @@ public final class SoundFx {
                 }
             });
             for (int i = 0; i < COUNT; i++) {
-                File f = new File(ctx.getCacheDir(), "sfx" + i + ".wav");
-                if (!f.exists() || f.length() < 44) {
-                    writeWav(f, build(i));
+                int resourceId = ctx.getResources().getIdentifier(
+                        RAW_NAMES[i], "raw", ctx.getPackageName());
+                if (resourceId == 0) {
+                    Diagnostics.get().mark("sfx_resource_missing_" + i);
+                    Log.w("StickDuelist", "Missing packaged SFX sample " + RAW_NAMES[i]);
+                    continue;
                 }
-                ids[i] = created.load(f.getAbsolutePath(), 1);
+                ids[i] = created.load(ctx, resourceId, 1);
                 if (ids[i] <= 0) {
                     Diagnostics.get().mark("sfx_rejected_" + i);
                     Log.w("StickDuelist", "SoundPool rejected SFX sample " + i);
                 }
             }
-        } catch (IOException | RuntimeException e) {
+        } catch (RuntimeException e) {
             Diagnostics.get().mark("sfx_init_failed");
             Log.w("StickDuelist", "Could not initialize sound effects", e);
             release();
@@ -222,64 +229,6 @@ public final class SoundFx {
             out[i] = pcm16(s);
         }
         return out;
-    }
-
-    private static void writeWav(File f, short[] samples) throws IOException {
-        int dataLen = samples.length * 2;
-        byte[] header = new byte[44];
-        header[0] = 'R';
-        header[1] = 'I';
-        header[2] = 'F';
-        header[3] = 'F';
-        putInt(header, 4, 36 + dataLen);
-        header[8] = 'W';
-        header[9] = 'A';
-        header[10] = 'V';
-        header[11] = 'E';
-        header[12] = 'f';
-        header[13] = 'm';
-        header[14] = 't';
-        header[15] = ' ';
-        putInt(header, 16, 16);
-        putShort(header, 20, 1);
-        putShort(header, 22, 1);
-        putInt(header, 24, RATE);
-        putInt(header, 28, RATE * 2);
-        putShort(header, 32, 2);
-        putShort(header, 34, 16);
-        header[36] = 'd';
-        header[37] = 'a';
-        header[38] = 't';
-        header[39] = 'a';
-        putInt(header, 40, dataLen);
-
-        File tmp = new File(f.getParentFile(), f.getName() + ".tmp");
-        FileOutputStream out = new FileOutputStream(tmp);
-        try {
-            out.write(header);
-            byte[] data = new byte[dataLen];
-            for (int i = 0; i < samples.length; i++) {
-                data[i * 2] = (byte) (samples[i] & 0xFF);
-                data[i * 2 + 1] = (byte) ((samples[i] >> 8) & 0xFF);
-            }
-            out.write(data);
-            out.getFD().sync();
-        } finally {
-            out.close();
-        }
-        if (!tmp.renameTo(f)) { f.delete(); tmp.renameTo(f); }
-    }
-
-    private static void putInt(byte[] b, int off, int v) {
-        b[off] = (byte) (v & 0xFF);
-        b[off + 1] = (byte) ((v >> 8) & 0xFF);
-        b[off + 2] = (byte) ((v >> 16) & 0xFF);
-        b[off + 3] = (byte) ((v >> 24) & 0xFF);
-    }
-
-    private static void putShort(byte[] b, int off, int v) {
-        b[off] = (byte) (v & 0xFF);
-        b[off + 1] = (byte) ((v >> 8) & 0xFF);
     }
 
     private SoundFx() {

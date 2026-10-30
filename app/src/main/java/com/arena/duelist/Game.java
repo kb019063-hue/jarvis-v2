@@ -112,6 +112,13 @@ public final class Game {
     private static final int PARTY_COLOR_3 = 0xFF38BDF8;
     private static final int PARTY_COLOR_4 = 0xFFFF5C8A;
 
+    // Property delivery is decided by the first physical contact. Only BODY
+    // may mutate a fighter's attached status; shield and weapon contacts keep
+    // the reaction on the surface that actually intercepted the attack.
+    private static final int PROPERTY_CONTACT_BODY = 0;
+    private static final int PROPERTY_CONTACT_SHIELD = 1;
+    private static final int PROPERTY_CONTACT_BLADE = 2;
+
     private static final String[] BOSS_NAMES = {
             "IRONCLAD", "SKY LANCER", "NIGHTFALL", "VOID WITCH", "THE OVERLORD"
     };
@@ -306,13 +313,13 @@ public final class Game {
     private static final String[] GUIDE_ATTACK = {
             "ATTACK: hand or target icon.",
             "Tap/drag to aim while still.",
-            "SKILL: smaller gold-ring icon.",
-            "Tap, hold or drag to use it.",
-            "Each weapon has a skill.",
-            "Skill rings refill after use.",
+            "SKILL is the gold-ring icon.",
+            "Skills refill; shots gain +1.",
+            "Shots: LIGHT to SIEGE.",
+            "Equal cancels; stronger wins.",
+            "Cards show shot behavior.",
             "DOWN on a pickup swaps it.",
-            "Breaking poise knocks down.",
-            "Fighters recover on their own."
+            "Poise breaks cause knockdown."
     };
     private static final String[] GUIDE_CONFIG = {
             "CONFIG A: hold to attack.",
@@ -473,6 +480,11 @@ public final class Game {
     private final TextBuf qualityLabel = new TextBuf(32);
     private final Random rnd = new Random();
     private final ArrayList<Projectile> shots = new ArrayList<Projectile>();
+    /** Sorted projectile-pair contact scratch, grown only when a larger volley first appears. */
+    private int[] shotClashA = new int[32];
+    private int[] shotClashB = new int[32];
+    private float[] shotClashT = new float[32];
+    private int shotClashCount;
     private final ArrayList<Pickup> pickups = new ArrayList<Pickup>();
     /** Previous frame's DOWN input, so a pickup needs a fresh press. */
     private final boolean[] downPrev = new boolean[4];
@@ -668,7 +680,8 @@ public final class Game {
         float hp;
         float flashT;
         float portalCd;
-        int hitSwingId = -1;
+        final int[] normalHitSerial = new int[4];
+        final int[] whipHitSerial = new int[4];
     }
 
     /** Zero-allocation pooled aerial boost orb (0 = +26 HP Vitality, 1 = Overcharge). */
@@ -687,6 +700,9 @@ public final class Game {
     private final Maps.Arena customArena = Maps.createCustomArena();
     private boolean useCustomArena;
     private boolean mapEditorOpen;
+    /** Coalesces rapid editor mutations into one durable profile commit. */
+    private boolean customMapSavePending;
+    private float customMapSaveDelay;
     private int editorTool;
     private final RectF editorCanvasRect = new RectF();
     private boolean trophiesOpen;
@@ -1095,7 +1111,7 @@ public final class Game {
             if (screen == S_LOADOUT && profile.unlocked(idx)) {
                 p1RandomWeapon = false;
                 profile.starter = idx;
-                profile.save();
+                profile.saveAsync();
             }
             announce(Weapons.name(idx));
             return;
@@ -1121,7 +1137,7 @@ public final class Game {
                 profile.skinColor = chosen;
                 fighters[0].color = profile.skinColor;
             }
-            profile.save();
+            profile.saveAsync();
             return;
         }
         if (action >= A_HAIR_BASE && action < A_HAIR_BASE + 10) {
@@ -1132,7 +1148,7 @@ public final class Game {
                 profile.hairStyle = hIdx;
                 fighters[0].hair = profile.hairStyle;
             }
-            profile.save();
+            profile.saveAsync();
             return;
         }
         if (action >= A_BACK_GEAR_BASE && action < A_BACK_GEAR_BASE + BACK_GEAR_NAMES.length) {
@@ -1143,7 +1159,7 @@ public final class Game {
                 profile.backGear = bgIdx;
                 fighters[0].backGear = profile.backGear;
             }
-            profile.save();
+            profile.saveAsync();
             return;
         }
         if (action >= A_CHARACTER_BASE && action < A_CHARACTER_BASE + CharacterMotion.COUNT) {
@@ -1154,7 +1170,7 @@ public final class Game {
                 profile.character = chosen;
                 fighters[0].character = chosen;
             }
-            profile.save();
+            profile.saveAsync();
             announce(CharacterMotion.NAMES[chosen]);
             return;
         }
@@ -1274,6 +1290,9 @@ public final class Game {
                 announce(useCustomArena ? "Custom Stage" : Maps.ALL[arenaIndex].name);
                 break;
             case A_MAP_EDITOR_TOGGLE:
+                if (mapEditorOpen) {
+                    flushCustomArenaSave();
+                }
                 mapEditorOpen = !mapEditorOpen;
                 if (mapEditorOpen) {
                     useCustomArena = true;
@@ -1288,7 +1307,9 @@ public final class Game {
             case A_ED_SLOT: {
                 profile.setActiveCustomMap(Maps.serializeCustom(customArena));
                 profile.customMapSlot = (profile.customMapSlot + 1) % Profile.CUSTOM_SLOTS;
-                profile.save();
+                profile.saveDurable();
+                customMapSavePending = false;
+                customMapSaveDelay = 0f;
                 String slotData = profile.getActiveCustomMap();
                 if (slotData != null && !slotData.isEmpty()) {
                     Maps.deserializeCustom(customArena, slotData);
@@ -1307,6 +1328,7 @@ public final class Game {
                 announce("Cleared to base floor");
                 break;
             case A_PLAY_CUSTOM:
+                flushCustomArenaSave();
                 mapEditorOpen = false;
                 useCustomArena = true;
                 arenaRandom = false;
@@ -1333,36 +1355,36 @@ public final class Game {
             case A_P1_SKIN_NEXT:
                 profile.skinColor = nextSkinColor(profile.skinColor);
                 fighters[0].color = profile.skinColor;
-                profile.save();
+                profile.saveAsync();
                 break;
             case A_P2_SKIN_NEXT:
                 profile.p2SkinColor = nextSkinColor(profile.p2SkinColor);
-                profile.save();
+                profile.saveAsync();
                 break;
             case A_P1_CHARACTER_NEXT:
                 profile.character = (CharacterMotion.valid(profile.character) + 1) % CharacterMotion.COUNT;
                 fighters[0].character = profile.character;
-                profile.save();
+                profile.saveAsync();
                 announce("1P " + CharacterMotion.NAMES[profile.character]);
                 break;
             case A_P2_CHARACTER_NEXT:
                 profile.p2Character = (CharacterMotion.valid(profile.p2Character) + 1) % CharacterMotion.COUNT;
-                profile.save();
+                profile.saveAsync();
                 announce("2P " + CharacterMotion.NAMES[profile.p2Character]);
                 break;
             case A_MATCH_PACE:
                 profile.matchPace = (Profile.validPace(profile.matchPace) + 1) % Profile.PACE_COUNT;
-                profile.save();
+                profile.saveAsync();
                 announce("Speed " + Profile.PACE_LABELS[profile.matchPace]);
                 break;
             case A_P1_HAIR_NEXT:
                 profile.hairStyle = (profile.hairStyle + 1) % Fighter.HAIR_COUNT;
                 fighters[0].hair = profile.hairStyle;
-                profile.save();
+                profile.saveAsync();
                 break;
             case A_P2_HAIR_NEXT:
                 profile.p2HairStyle = (profile.p2HairStyle + 1) % Fighter.HAIR_COUNT;
-                profile.save();
+                profile.saveAsync();
                 break;
             case A_STYLE_P1:
                 styleTarget = 0;
@@ -1380,14 +1402,16 @@ public final class Game {
                     announce("Need " + price + " coins");
                     break;
                 }
-                profile.buy(idx);
+                if (!profile.buyWithoutSave(idx)) {
+                    break;
+                }
                 if (screen == S_LOADOUT && p2WeaponsOpen && !p1WeaponsOpen && p2WeaponCursor == idx) {
                     p2WeaponChoice = idx;
                 } else {
                     p1RandomWeapon = false;
                     profile.starter = idx;
                 }
-                profile.save(); // buy() saved before starter was assigned
+                profile.saveDurable(); // purchase + starter assignment in one durable commit
                 announce("Unlocked " + Weapons.name(idx));
                 vibrate(20);
                 break;
@@ -1397,7 +1421,7 @@ public final class Game {
                 if (profile.unlocked(idx)) {
                     p1RandomWeapon = false;
                     profile.starter = idx;
-                    profile.save();
+                    profile.saveAsync();
                     announce("Equipped " + Weapons.name(idx));
                 }
                 break;
@@ -1447,6 +1471,7 @@ public final class Game {
                 screen = S_HOW;
                 break;
             case A_BACK:
+                flushCustomArenaSave();
                 p1WeaponsOpen = false;
                 p2WeaponsOpen = false;
                 mapEditorOpen = false;
@@ -1480,7 +1505,10 @@ public final class Game {
                 restoreDailyBountyLobby();
                 paused = false;
                 screen = S_TITLE;
-                profile.save();
+                flushCustomArenaSave();
+                // Leaving active play is an explicit durability boundary. This
+                // commit also waits for any earlier settings apply() in order.
+                profile.saveDurable();
                 break;
             case A_REMATCH:
                 restoreDailyBountyLobby();
@@ -1504,43 +1532,43 @@ public final class Game {
                 break;
             case A_SOUND:
                 profile.sound = !profile.sound;
-                profile.save();
+                profile.saveAsync();
                 break;
             case A_VOICE:
                 profile.voice = !profile.voice;
-                profile.save();
+                profile.saveAsync();
                 break;
             case A_GRAVITY:
                 profile.gravity = !profile.gravity;
-                profile.save();
+                profile.saveAsync();
                 break;
             case A_INSTANT:
                 profile.instantKO = !profile.instantKO;
-                profile.save();
+                profile.saveAsync();
                 break;
             case A_SHIELD:
                 profile.energyShield = !profile.energyShield;
-                profile.save();
+                profile.saveAsync();
                 break;
             case A_FIXED_STICK:
                 profile.fixedStick = !profile.fixedStick;
-                profile.save();
+                profile.saveAsync();
                 break;
             case A_CTRL_CFG_A:
                 profile.controlConfig = Profile.CTRL_CONFIG_A;
-                profile.save();
+                profile.saveAsync();
                 layoutControls();
                 announce("Configuration A, Joystick");
                 break;
             case A_CTRL_CFG_B:
                 profile.controlConfig = Profile.CTRL_CONFIG_B;
-                profile.save();
+                profile.saveAsync();
                 layoutControls();
                 announce("Configuration B, 1P Buttons");
                 break;
             case A_QUALITY: {
                 profile.quality = (profile.quality + 1) % Profile.QUALITY_COUNT;
-                profile.save();
+                profile.saveAsync();
                 releaseOffscreen();
                 failedOffW = failedOffH = 0;
                 // A manual mode fixes the target immediately; AUTO restarts at
@@ -1578,17 +1606,17 @@ public final class Game {
                 break;
             case A_FEEL_REALISM:
                 profile.feelRealism = !profile.feelRealism;
-                profile.save();
+                profile.saveAsync();
                 syncFeelSettings();
                 break;
             case A_FEEL_READ:
                 profile.feelReadAttacks = !profile.feelReadAttacks;
-                profile.save();
+                profile.saveAsync();
                 syncFeelSettings();
                 break;
             case A_FEEL_REDUCE:
                 profile.feelReduceEffects = !profile.feelReduceEffects;
-                profile.save();
+                profile.saveAsync();
                 syncFeelSettings();
                 break;
             case A_DIAG_CLOSE:
@@ -1619,7 +1647,7 @@ public final class Game {
                 break;
             case A_DIFF:
                 profile.difficulty = (profile.difficulty + 1) % DIFF_NAMES.length;
-                profile.save();
+                profile.saveAsync();
                 announce(DIFF_NAMES[profile.difficulty]);
                 break;
             case A_RESET:
@@ -1667,7 +1695,7 @@ public final class Game {
                     profile.weaponUnlocked[i] = Weapons.DEFS[i].cost == 0;
                     profile.weaponMasteryXp[i] = 0;
                 }
-                profile.save();
+                profile.saveDurable();
                 break;
             default:
                 break;
@@ -1677,6 +1705,10 @@ public final class Game {
 
     /** System interruptions pause explicitly; resuming requires a deliberate tap. */
     public synchronized void suspend() {
+        flushCustomArenaSave();
+        // onPause is the last reliable lifecycle boundary before process death;
+        // flush routine apply() writes and all in-memory match progress here.
+        profile.saveDurable();
         releaseControls();
         if (screen == S_PLAY) {
             paused = true;
@@ -1720,6 +1752,7 @@ public final class Game {
             return true;
         }
         if (screen != S_TITLE) {
+            flushCustomArenaSave();
             restoreDailyBountyLobby();
             screen = S_TITLE;
             confirmReset = false;
@@ -1748,6 +1781,12 @@ public final class Game {
             return;
         }
         dt = Math.min(dt, 0.05f);
+        if (customMapSavePending) {
+            customMapSaveDelay -= dt;
+            if (customMapSaveDelay <= 0f) {
+                flushCustomArenaSave();
+            }
+        }
         updateScreenPolicy();
         time += dt;
         fx.update(dt);
@@ -3380,6 +3419,7 @@ public final class Game {
             p.color = p.elemKind == 0 ? 0xFF4ADE80 : 0xFF38BDF8;
             f.potionCycle = (f.potionCycle + 1) & 1;
         }
+        p.configureClashTraits();
         shots.add(p);
         if (weapon == Weapons.PISTOL || weapon == Weapons.CROSSBOW) {
             // Muzzle flash, gunsmoke puff, brass spark, and physical shooter recoil.
@@ -3649,7 +3689,7 @@ public final class Game {
                         foe.impulseT = Math.max(foe.impulseT, 0.22f);
                     }
                 }
-                spawnShot(f, w, dirX, dirY, 1.15f, 1.08f);
+                spawnShot(f, w, dirX, dirY, 1.15f, 1.08f, true);
                 break;
             }
             case Weapons.NUNCHUCKS: // Nunchucks: Dragon Flurry rapid dash-kick combo
@@ -3666,7 +3706,7 @@ public final class Game {
             case Weapons.PAINT_BRUSH: // Paint Brush: surging Chromatic Wave + rainbow slash
                 f.swingBoost = 1.25f;
                 f.startAttack();
-                spawnShot(f, w, dirX, dirY, 1.05f, 1.0f);
+                spawnShot(f, w, dirX, dirY, 1.05f, 1.0f, true);
                 fx.sparks(f.x + dirX * 26f, f.y - 6f, 0xFFFF2E63, 10, 220f);
                 fx.sparks(f.x + dirX * 26f, f.y - 6f, 0xFFFFD166, 10, 220f);
                 break;
@@ -3676,7 +3716,7 @@ public final class Game {
                 fx.sparks(f.x + dirX * 24f, f.y - 4f, 0xFFFFB703, 18, 280f);
                 break;
             case Weapons.SNIPER: // Sniper Rifle: overcharged Deadeye rail round + recoil backflip vault
-                spawnShot(f, w, dirX, dirY, 1.25f, 1.12f);
+                spawnShot(f, w, dirX, dirY, 1.25f, 1.12f, true);
                 f.vx = -dirX * 350f;
                 f.vy = -330f;
                 f.onGround = false;
@@ -3808,8 +3848,7 @@ public final class Game {
                     f.health += heal;
                     fx.floatText(f.x, f.y - 64f, "+" + Math.max(1, Math.round(heal)) + " HP", 0xFF4ADE80);
                 }
-                f.burnT = 0f;
-                f.chillT = 0f;
+                f.clearWeaponProperties();
                 spreadShots(f, w, angle, 3, 0.19f, 0.78f, 1.04f);
                 break;
             }
@@ -4136,6 +4175,7 @@ public final class Game {
                         fx.sparks(foe.x, foe.y - 6f, 0xFF7DE8FF, 12, 240f);
                     } else {
                         hitStop = 0.05f;
+                        applyMeleeImpactProperty(f, foe, foe.x, foe.y - 6f);
                     }
                 }
             }
@@ -4303,6 +4343,11 @@ public final class Game {
         fx.sparks(mx, my, 0xFFFFF2A6, 18, 340f);
         fx.sparks(mx, my, 0xFF8FF0FF, 8, 220f);
         fx.ring(mx, my, 0xFFFFE38A, 22, 0.26f);
+        // Material/energy reacts on the crossed weapons, never on either body.
+        applyWeaponContactProperty(Weapons.impactProperty(a.weapon, 0),
+                Weapons.color(a.weapon), mx, my);
+        applyWeaponContactProperty(Weapons.impactProperty(b.weapon, 0),
+                Weapons.color(b.weapon), mx, my);
         fx.floatText(mx, my - 28f, "CLASH!", 0xFFFFE38A);
         hitStop = 0.045f;
         shake = Math.max(shake, 6.5f);
@@ -4457,16 +4502,13 @@ public final class Game {
                 fx.floatText(ix, iy - 34f, counterStrike ? "COUNTER!" : "HEADSHOT!",
                         counterStrike ? 0xFF38BDF8 : 0xFFFFE38A);
             }
+            applyMeleeImpactProperty(a, b, ix, iy);
             if (a.weapon == Weapons.SCYTHE && !a.dead) {
                 float drain = Math.min(a.maxHealth - a.health, 3.5f);
                 if (drain > 0.1f) {
                     a.health += drain;
                     fx.sparks(a.x, a.y - 8f, 0xFFC77DFF, 6, 120f);
                 }
-            } else if (a.weapon == Weapons.PAINT_BRUSH) {
-                b.chillT = Math.max(b.chillT, 0.75f);
-                fx.sparks(ix, iy, 0xFFFF2E63, 7, 190f);
-                fx.sparks(ix, iy, 0xFF00F5D4, 7, 190f);
             }
         }
         if (b.health <= 0f) {
@@ -4675,43 +4717,69 @@ public final class Game {
         return best;
     }
 
-    private float sweptBladeShotDistance(Fighter defender, Projectile p) {
-        float hx = defender.handX();
-        float hy = defender.handY();
-        float tx = defender.tipX();
-        float ty = defender.tipY();
-        float best = segmentSegmentDistance(p.prevX, p.prevY, p.x, p.y, hx, hy, tx, ty);
+    /** Distance from the projectile at segment time t to the visible blade pose at t. */
+    private float bladeShotDistanceAt(Fighter defender, Projectile p, float t, boolean activeSwing) {
+        float px = p.prevX + (p.x - p.prevX) * t;
+        float py = p.prevY + (p.y - p.prevY) * t;
+        float hx = defender.handX(), hy = defender.handY();
+        float tx = defender.tipX(), ty = defender.tipY();
+        if (defender.prevWeaponPoseValid) {
+            hx = defender.prevWeaponHandX + (hx - defender.prevWeaponHandX) * t;
+            hy = defender.prevWeaponHandY + (hy - defender.prevWeaponHandY) * t;
+            tx = defender.prevWeaponTipX + (tx - defender.prevWeaponTipX) * t;
+            ty = defender.prevWeaponTipY + (ty - defender.prevWeaponTipY) * t;
+        }
+        float best = pointSegmentDistance(px, py, hx, hy, tx, ty);
         if (defender.weapon == Weapons.DUAL_SABERS || defender.weapon == Weapons.TONFA) {
-            best = Math.min(best, segmentSegmentDistance(
-                    p.prevX, p.prevY, p.x, p.y,
+            best = Math.min(best, pointSegmentDistance(px, py,
                     defender.offHandX(), defender.offHandY(),
                     defender.offTipX(), defender.offTipY()));
         } else if (defender.hasRearBlade()) {
-            best = Math.min(best, segmentSegmentDistance(
-                    p.prevX, p.prevY, p.x, p.y,
+            best = Math.min(best, pointSegmentDistance(px, py,
                     hx, hy, defender.rearTipX(), defender.rearTipY()));
         }
         // During an active swing or downward torso chop, include the chest-to-tip
         // guard line so torso bullets cannot slip between shoulder and hilt.
-        if (defender.activeBladeParry()) {
+        if (activeSwing) {
             float chestX = defender.body != null ? defender.body.x[Ragdoll.CHEST] : defender.x;
             float chestY = defender.body != null ? defender.body.y[Ragdoll.CHEST] : (defender.y - 13f);
-            best = Math.min(best,
-                    segmentSegmentDistance(p.prevX, p.prevY, p.x, p.y, chestX, chestY, tx, ty));
-        }
-        if (defender.prevWeaponPoseValid) {
-            final int samples = 4;
-            for (int s = 1; s <= samples; s++) {
-                float u = s / (float) samples;
-                float shx = defender.prevWeaponHandX + (hx - defender.prevWeaponHandX) * u;
-                float shy = defender.prevWeaponHandY + (hy - defender.prevWeaponHandY) * u;
-                float stx = defender.prevWeaponTipX + (tx - defender.prevWeaponTipX) * u;
-                float sty = defender.prevWeaponTipY + (ty - defender.prevWeaponTipY) * u;
-                best = Math.min(best,
-                        segmentSegmentDistance(p.prevX, p.prevY, p.x, p.y, shx, shy, stx, sty));
-            }
+            best = Math.min(best, pointSegmentDistance(px, py, chestX, chestY, tx, ty));
         }
         return best;
+    }
+
+    /** Returns first blade contact on the projectile segment, or -1. */
+    private float deflectionContactT(Fighter foe, Projectile p) {
+        if (p.dead || p.damage <= 0f || foe.dead || foe.down || p.owner == foe.id
+                || p.special == 14 || foe.isFistStyle()
+                || Weapons.DEFS[foe.weapon].type != Weapons.MELEE) {
+            return -1f;
+        }
+        boolean activeSwing = foe.activeBladeParry();
+        boolean canPassiveClang = p.special == 0 || p.special == 7 || p.special == 8
+                || p.special == 12 || p.special == 15;
+        if (!activeSwing && (foe.shieldOn || !canPassiveClang
+                || foe.passiveBlockCd > 0f || (p.vx * foe.facing) >= 0f)) {
+            return -1f;
+        }
+        float radius = p.r + (activeSwing ? 22f : 6.5f);
+        if (bladeShotDistanceAt(foe, p, 0f, activeSwing) <= radius) return 0f;
+        final int samples = 16;
+        float previous = 0f;
+        for (int i = 1; i <= samples; i++) {
+            float t = i / (float) samples;
+            if (bladeShotDistanceAt(foe, p, t, activeSwing) <= radius) {
+                float lo = previous, hi = t;
+                for (int j = 0; j < 7; j++) {
+                    float mid = (lo + hi) * 0.5f;
+                    if (bladeShotDistanceAt(foe, p, mid, activeSwing) <= radius) hi = mid;
+                    else lo = mid;
+                }
+                return hi;
+            }
+            previous = t;
+        }
+        return -1f;
     }
 
     /**
@@ -4734,17 +4802,19 @@ public final class Game {
             return false;
         }
         boolean activeSwing = foe.activeBladeParry();
-        float dist = sweptBladeShotDistance(foe, p);
         float bx = (foe.handX() + foe.tipX()) * 0.5f;
         float by = (foe.handY() + foe.tipY()) * 0.5f;
 
-        if (activeSwing && dist <= p.r + 22f) {
+        if (activeSwing) {
             feel.onParry(foe.id);
+            applyProjectilePropertyContact(foe, p, PROPERTY_CONTACT_BLADE, false);
             // Gravitational singularities collapse immediately when struck by a blade.
+            // The parrying fighter is excluded from this one collapse event;
+            // exposed nearby fighters still receive its ordinary radial result.
             if (p.special == 9) {
                 p.x = bx;
                 p.y = by;
-                implodeSingularity(p, null);
+                implodeSingularity(p, null, foe.id);
                 p.dead = true;
                 return true;
             }
@@ -4752,7 +4822,7 @@ public final class Game {
             if (p.special == 18) {
                 p.x = bx;
                 p.y = by;
-                shatterPotion(p, true);
+                shatterPotion(p, true, foe.id);
                 p.dead = true;
                 fx.floatText(bx, by - 26f, "SHATTER!", 0xFF4ADE80);
                 return true;
@@ -4873,8 +4943,8 @@ public final class Game {
         boolean canPassiveClang = p.special == 0 || p.special == 7 || p.special == 8
                 || p.special == 12 || p.special == 15;
         if (!activeSwing && !foe.shieldOn && canPassiveClang
-                && foe.passiveBlockCd <= 0f && (p.vx * foe.facing) < 0f
-                && dist <= p.r + 6.5f) {
+                && foe.passiveBlockCd <= 0f && (p.vx * foe.facing) < 0f) {
+            applyProjectilePropertyContact(foe, p, PROPERTY_CONTACT_BLADE, false);
             foe.passiveBlockCd = 2.15f;
             float pushSign = p.vx >= 0f ? 1f : -1f;
             foe.vx += pushSign * 30f;
@@ -4898,10 +4968,567 @@ public final class Game {
         return false;
     }
 
-    private void updateShots(float dt) {
-        for (int i = shots.size() - 1; i >= 0; i--) {
+    /**
+     * Resolves hostile projectile pairs on their relative swept segments before
+     * the ordinary world/body pass. Events are insertion-sorted by contact time
+     * so a shot can win an early clash and still hit a later wall, blade or body.
+     */
+    private void resolveProjectileClashes(int count, float dt) {
+        shotClashCount = 0;
+        for (int i = 0; i < count; i++) {
             Projectile p = shots.get(i);
-            p.update(dt);
+            p.clashWorldT = canProjectileClash(p) ? earliestNonProjectileContactT(p) : -1f;
+        }
+        for (int i = 0; i < count; i++) {
+            Projectile a = shots.get(i);
+            if (!canProjectileClash(a)) continue;
+            for (int j = i + 1; j < count; j++) {
+                Projectile b = shots.get(j);
+                if (!canProjectileClash(b) || !hostileProjectileTeams(a, b)
+                        || !projectileBehaviorsCanClash(a, b)) {
+                    continue;
+                }
+                float t = projectilePairContactT(a, b);
+                // An exact tie belongs to the existing world/body resolver;
+                // projectile pairs only pre-empt chronologically later contacts.
+                if (t < 0f || t >= a.clashWorldT || t >= b.clashWorldT) {
+                    continue;
+                }
+                insertShotClash(i, j, t);
+            }
+        }
+
+        for (int e = 0; e < shotClashCount; e++) {
+            Projectile a = shots.get(shotClashA[e]);
+            Projectile b = shots.get(shotClashB[e]);
+            if (!canProjectileClash(a) || !canProjectileClash(b)
+                    || !hostileProjectileTeams(a, b)
+                    || !projectileBehaviorsCanClash(a, b)) {
+                continue;
+            }
+            float t = shotClashT[e];
+            float ax = a.prevX + (a.x - a.prevX) * t;
+            float ay = a.prevY + (a.y - a.prevY) * t;
+            float bx = b.prevX + (b.x - b.prevX) * t;
+            float by = b.prevY + (b.y - b.prevY) * t;
+            float ix = (ax + bx) * 0.5f;
+            float iy = (ay + by) * 0.5f;
+            resolveProjectileClash(a, b, ix, iy, t, dt);
+        }
+    }
+
+    private boolean canProjectileClash(Projectile p) {
+        return !p.dead && p.damage > 0f && p.special != 13
+                && p.clashPower > 0 && p.clashCooldown <= 0f;
+    }
+
+    private boolean hostileProjectileTeams(Projectile a, Projectile b) {
+        if (a.owner == b.owner) return false;
+        if (a.owner >= 0 && a.owner < activeFighterCount
+                && b.owner >= 0 && b.owner < activeFighterCount) {
+            return fighters[a.owner].team != fighters[b.owner].team;
+        }
+        return true;
+    }
+
+    private boolean projectileBehaviorsCanClash(Projectile a, Projectile b) {
+        if (fireFrostOpposition(a, b)) return true;
+        return a.clashBehavior != Weapons.CLASH_PHASING
+                && b.clashBehavior != Weapons.CLASH_PHASING;
+    }
+
+    private boolean fireFrostOpposition(Projectile a, Projectile b) {
+        return (a.clashElement == Weapons.ELEMENT_FIRE
+                && b.clashElement == Weapons.ELEMENT_FROST)
+                || (a.clashElement == Weapons.ELEMENT_FROST
+                && b.clashElement == Weapons.ELEMENT_FIRE);
+    }
+
+    private float projectilePairContactT(Projectile a, Projectile b) {
+        float x0 = a.prevX - b.prevX;
+        float y0 = a.prevY - b.prevY;
+        float x1 = a.x - b.x;
+        float y1 = a.y - b.y;
+        float radius = a.r + b.r;
+        return Projectile.segmentCircleEntry(x0, y0, x1, y1, 0f, 0f, radius);
+    }
+
+    private void insertShotClash(int a, int b, float t) {
+        ensureShotClashCapacity(shotClashCount + 1);
+        int at = shotClashCount;
+        while (at > 0) {
+            int prev = at - 1;
+            if (shotClashT[prev] < t
+                    || (shotClashT[prev] == t && (shotClashA[prev] < a
+                    || (shotClashA[prev] == a && shotClashB[prev] <= b)))) {
+                break;
+            }
+            shotClashA[at] = shotClashA[prev];
+            shotClashB[at] = shotClashB[prev];
+            shotClashT[at] = shotClashT[prev];
+            at--;
+        }
+        shotClashA[at] = a;
+        shotClashB[at] = b;
+        shotClashT[at] = t;
+        shotClashCount++;
+    }
+
+    private void ensureShotClashCapacity(int wanted) {
+        if (wanted <= shotClashA.length) return;
+        int size = Math.max(wanted, shotClashA.length * 2);
+        int[] nextA = new int[size];
+        int[] nextB = new int[size];
+        float[] nextT = new float[size];
+        System.arraycopy(shotClashA, 0, nextA, 0, shotClashCount);
+        System.arraycopy(shotClashB, 0, nextB, 0, shotClashCount);
+        System.arraycopy(shotClashT, 0, nextT, 0, shotClashCount);
+        shotClashA = nextA;
+        shotClashB = nextB;
+        shotClashT = nextT;
+    }
+
+    /** Existing non-projectile events bound the pair pre-pass on the same segment. */
+    private float earliestNonProjectileContactT(Projectile p) {
+        if (p.dead) return -1f;
+        float first = Float.MAX_VALUE;
+        if (p.bumperCd <= 0f) {
+            for (int i = 0, n = arena.bumpers.size(); i < n; i++) {
+                Maps.Bumper b = arena.bumpers.get(i);
+                float t = Projectile.segmentCircleEntry(p.prevX, p.prevY, p.x, p.y,
+                        b.x, b.y, b.r + p.r);
+                if (t >= 0f) first = Math.min(first, t);
+            }
+        }
+        if (p.portalCd <= 0f) {
+            for (int i = 0, n = arena.portals.size(); i < n; i++) {
+                Maps.PortalPair pair = arena.portals.get(i);
+                float at = Projectile.segmentCircleEntry(p.prevX, p.prevY, p.x, p.y,
+                        pair.ax, pair.ay, 28f);
+                float bt = Projectile.segmentCircleEntry(p.prevX, p.prevY, p.x, p.y,
+                        pair.bx, pair.by, 28f);
+                if (at >= 0f) first = Math.min(first, at);
+                if (bt >= 0f) first = Math.min(first, bt);
+            }
+        }
+        if (!(p.returning && (p.special == 3 || p.special == 4 || p.special == 10))) {
+            for (int i = 0, n = arena.platforms.size(); i < n; i++) {
+                float t = Projectile.segmentRectEntry(arena.platforms.get(i).r,
+                        p.prevX, p.prevY, p.x, p.y, p.r);
+                if (t >= 0f) first = Math.min(first, t);
+            }
+        }
+        if (p.damage > 0f) {
+            for (int i = 0; i < barrels.length; i++) {
+                Barrel barrel = barrels[i];
+                if (!barrel.active) continue;
+                float t = Projectile.segmentCircleEntry(p.prevX, p.prevY, p.x, p.y,
+                        barrel.x, barrel.y - 22f, p.r + 25f);
+                if (t >= 0f) first = Math.min(first, t);
+            }
+        }
+
+        Fighter self = fighters[Math.max(0, Math.min(3, p.owner))];
+        boolean baseCanHit = p.damage > 0f
+                && ((p.special != 3 && p.special != 10)
+                || (!p.hitThisPass && p.hitCount < 2))
+                && (p.special != 8 || p.hitCount < 2);
+        for (int i = 0; i < activeFighterCount; i++) {
+            Fighter candidate = fighters[i];
+            if (candidate.team == self.team) continue;
+            if (baseCanHit && !candidate.dead && p.owner != candidate.id
+                    && !(p.special == 8 && candidate.id == p.lastHitId)
+                    && !(candidate.iframes > 0f && (p.special != 1 || candidate.evadeT > 0f))) {
+                float t = projectileContactT(candidate, p);
+                if (t >= 0f) first = Math.min(first, t);
+            }
+            float deflectT = deflectionContactT(candidate, p);
+            if (deflectT >= 0f) first = Math.min(first, deflectT);
+        }
+        return first;
+    }
+
+    private void resolveProjectileClash(Projectile a, Projectile b,
+                                        float x, float y, float eventT, float dt) {
+        if (fireFrostOpposition(a, b)) {
+            fx.dust(x, y, 0xCCF8FAFC, 12, 72f);
+            fx.sparks(x, y, 0xFFBAE6FD, 12, 180f);
+            fx.ring(x, y, 0xFFF8FAFC, 24f, 0.30f);
+            fx.floatText(x, y - 22f, "STEAM!", 0xFFF8FAFC);
+            sfx(SoundFx.SHIELD);
+            depleteClashProjectile(a, b.owner, x, y, eventT, dt, true);
+            depleteClashProjectile(b, a.owner, x, y, eventT, dt, true);
+            return;
+        }
+
+        int aPower = a.clashPower;
+        int bPower = b.clashPower;
+        fx.sparks(x, y, a.color, 8 + bPower * 2, 190f + 24f * aPower);
+        fx.sparks(x, y, b.color, 8 + aPower * 2, 190f + 24f * bPower);
+        fx.ring(x, y, 0xFFFFFFFF, 15f + 3f * Math.max(aPower, bPower), 0.22f);
+        sfx(SoundFx.SHIELD);
+        shake = Math.max(shake, 1.5f + Math.max(aPower, bPower));
+
+        if (aPower == bPower) {
+            fx.floatText(x, y - 22f, "CLASH!", 0xFFFFFFFF);
+            // Either volatile payload may transfer credit while depleting, so
+            // preserve both original owners before resolving the pair.
+            int aOwner = a.owner;
+            int bOwner = b.owner;
+            depleteClashProjectile(a, bOwner, x, y, eventT, dt, false);
+            depleteClashProjectile(b, aOwner, x, y, eventT, dt, false);
+            return;
+        }
+
+        Projectile winner = aPower > bPower ? a : b;
+        Projectile loser = winner == a ? b : a;
+        int consumed = loser.clashPower;
+        winner.clashPower = Math.max(0, winner.clashPower - consumed);
+        winner.damage *= Math.max(0.35f, 1f - 0.15f * consumed);
+        if (winner.clashBehavior == Weapons.CLASH_ABSORBING) {
+            fx.floatText(x, y - 22f, "ABSORB!", 0xFF48CAE4);
+            fx.ring(x, y, 0xFFB5179E, 28f, 0.28f);
+        } else if (winner.clashBehavior == Weapons.CLASH_PIERCING) {
+            fx.floatText(x, y - 22f, "PIERCE!", winner.color);
+        } else {
+            fx.floatText(x, y - 22f, "BREAK!", winner.color);
+        }
+        depleteClashProjectile(loser, winner.owner, x, y, eventT, dt, false);
+    }
+
+    private void depleteClashProjectile(Projectile p, int counterOwner,
+                                        float x, float y, float eventT, float dt,
+                                        boolean suppressVolatile) {
+        p.clashPower = 0;
+        p.x = x;
+        p.y = y;
+        if (p.clashBehavior == Weapons.CLASH_RETURNING
+                || p.clashBehavior == Weapons.CLASH_TETHERED) {
+            p.prevX = x;
+            p.prevY = y;
+            p.returning = true;
+            p.hitThisPass = true;
+            p.damage = 0f;
+            p.life = Math.max(p.life,
+                    p.clashBehavior == Weapons.CLASH_TETHERED ? 1.25f : 0.80f);
+            p.clashCooldown = 0.12f;
+            fx.floatText(x, y - 22f,
+                    p.clashBehavior == Weapons.CLASH_TETHERED ? "RETRACT!" : "RETURN!",
+                    p.color);
+            return;
+        }
+        if (p.clashBehavior == Weapons.CLASH_VOLATILE && !suppressVolatile) {
+            float timerAtContact = p.timer - dt + dt * eventT;
+            if (timerAtContact >= volatileArmTime(p)) {
+                counterDetonate(p, counterOwner);
+            } else {
+                p.dead = true;
+                fx.floatText(x, y - 22f, "FIZZLE!", 0xFFCBD5E1);
+                fx.dust(x, y, 0xAA94A3B8, 6, 48f);
+            }
+            return;
+        }
+        if (p.clashBehavior == Weapons.CLASH_ABSORBING) {
+            implodeSingularity(p, null);
+            fx.floatText(x, y - 22f, "COLLAPSE!", 0xFFB5179E);
+        }
+        p.dead = true;
+    }
+
+    private float volatileArmTime(Projectile p) {
+        if (p.weapon == Weapons.ROCKET) return 0.12f;
+        if (p.weapon == Weapons.POTION) return 0.16f;
+        if (p.weapon == Weapons.METEOR_STAFF) return 0.20f;
+        return 0.18f;
+    }
+
+    /** Reduced hostile blast credited to the projectile that intercepted the payload. */
+    private void counterDetonate(Projectile p, int counterOwner) {
+        p.owner = Math.max(0, Math.min(3, counterOwner));
+        p.dead = true;
+        sfx(SoundFx.KO);
+        fx.ring(p.x, p.y, p.color, 38f, 0.38f);
+        fx.ring(p.x, p.y, 0xFFFFE38A, 21f, 0.28f);
+        fx.sparks(p.x, p.y, p.color, 20, 330f);
+        fx.floatText(p.x, p.y - 24f, "COUNTER!", 0xFFFFE38A);
+        shake = Math.max(shake, 7f);
+        Fighter owner = fighters[p.owner];
+        float maxDamage = Math.max(4f, p.damage * 0.45f);
+        for (int i = 0; i < activeFighterCount; i++) {
+            Fighter f = fighters[i];
+            if (f.dead || f.iframes > 0f || f == owner || f.team == owner.team) continue;
+            float dx = f.x - p.x;
+            float dy = (f.y - 6f) - p.y;
+            float d = (float) Math.hypot(dx, dy);
+            if (d < 86f) {
+                float strength = 1f - d / 86f;
+                boolean shielded = f.shieldOn && f.shield > 0f;
+                float dealt = f.damage(maxDamage * (0.35f + strength * 0.65f),
+                        (dx >= 0f ? 1f : -1f) * (120f + 230f * strength),
+                        -70f - 150f * strength, false);
+                recordProjectileHit(owner, f, dealt, shielded, p, true);
+                if (shielded) {
+                    applyProjectilePropertyContact(f, p, PROPERTY_CONTACT_SHIELD, false);
+                } else if (dealt > 0f) {
+                    applyProjectilePropertyContact(f, p, PROPERTY_CONTACT_BODY, false);
+                }
+            }
+        }
+        for (int i = 0; i < barrels.length; i++) {
+            Barrel b = barrels[i];
+            if (b.active && Math.hypot(b.x - p.x, (b.y - 16f) - p.y) < 86f) {
+                detonateBarrel(b, p.owner);
+            }
+        }
+    }
+
+    /**
+     * Single property gate for projectile contacts. A BODY event may attach a
+     * status; SHIELD and BLADE are surface-only and can never mutate body state.
+     */
+    private void applyProjectilePropertyContact(Fighter target, Projectile p,
+                                                int contact, boolean announce) {
+        if (contact == PROPERTY_CONTACT_SHIELD) {
+            applyShieldImpactProperty(target, p);
+        } else if (contact == PROPERTY_CONTACT_BLADE) {
+            applyWeaponContactProperty(p.impactProperty, p.color, p.x, p.y);
+        } else if (contact == PROPERTY_CONTACT_BODY) {
+            Fighter source = fighters[Math.max(0, Math.min(3, p.owner))];
+            applyProjectileBodyProperty(source, target, p, announce);
+        }
+    }
+
+    /** Property-specific contact punctuation that never writes fighter state. */
+    private void applyWeaponContactProperty(int property, int color, float x, float y) {
+        switch (property) {
+            case Weapons.IMPACT_ACID:
+                fx.sparks(x, y, 0xFF7CFF4F, 6, 150f);
+                fx.dust(x, y, 0xAAC4F052, 3, 32f);
+                break;
+            case Weapons.IMPACT_FIRE:
+                fx.sparks(x, y, 0xFFFFEA70, 7, 185f);
+                fx.dust(x, y, 0x995B443A, 2, 26f);
+                break;
+            case Weapons.IMPACT_FROST:
+                fx.ring(x, y, 0xFFBAE6FD, 17f, 0.20f);
+                fx.sparks(x, y, 0xFFE0F2FE, 7, 145f);
+                break;
+            case Weapons.IMPACT_VOLT:
+                fx.ring(x, y, 0xFF22D3EE, 18f, 0.18f);
+                fx.sparks(x, y, 0xFFFACC15, 8, 210f);
+                break;
+            case Weapons.IMPACT_VOID:
+                fx.ring(x, y, 0xFFB5179E, 21f, 0.22f);
+                break;
+            case Weapons.IMPACT_PAINT:
+                fx.sparks(x, y, color, 9, 155f);
+                break;
+            case Weapons.IMPACT_PLASMA:
+                fx.ring(x, y, color, 16f, 0.17f);
+                fx.sparks(x, y, 0xFFFFFFFF, 7, 220f);
+                break;
+            case Weapons.IMPACT_EXPLOSIVE:
+                // A successful bat/parry does not detonate the live payload.
+                fx.sparks(x, y, 0xFFFFD166, 6, 175f);
+                break;
+            case Weapons.IMPACT_SONIC:
+                fx.ring(x, y, 0xFFFDE68A, 22f, 0.23f);
+                break;
+            default:
+                break;
+        }
+    }
+
+    /** A shield receives a contextual contact reaction, but keeps residue off the fighter. */
+    private void applyShieldImpactProperty(Fighter target, Projectile p) {
+        switch (p.impactProperty) {
+            case Weapons.IMPACT_ACID:
+                fx.sparks(p.x, p.y, 0xFF7CFF4F, 10, 175f);
+                fx.dust(p.x, p.y, 0xAAC4F052, 5, 38f);
+                target.shield = Math.max(0f, target.shield - 5.5f);
+                target.shieldDelay = Math.max(target.shieldDelay, 2.8f);
+                if (target.shield <= 0f) {
+                    target.shieldOn = false;
+                    target.shieldBroken = true;
+                    target.stun(0.45f);
+                }
+                fx.floatText(target.x, target.y - 48f, "SHIELD CORRODE", 0xFFB7F34A);
+                break;
+            case Weapons.IMPACT_FIRE:
+                fx.sparks(p.x, p.y, 0xFFFFEA70, 10, 205f);
+                fx.dust(p.x, p.y, 0x995B443A, 4, 32f);
+                break;
+            case Weapons.IMPACT_FROST:
+                fx.ring(p.x, p.y, 0xFFBAE6FD, 22f, 0.25f);
+                fx.sparks(p.x, p.y, 0xFFE0F2FE, 9, 165f);
+                break;
+            case Weapons.IMPACT_VOLT:
+                fx.ring(p.x, p.y, 0xFF22D3EE, 24f, 0.24f);
+                fx.sparks(p.x, p.y, 0xFFFACC15, 11, 225f);
+                break;
+            case Weapons.IMPACT_VOID:
+                fx.ring(p.x, p.y, 0xFFB5179E, 28f, 0.29f);
+                break;
+            case Weapons.IMPACT_PAINT:
+                fx.sparks(p.x, p.y, p.color, 13, 180f);
+                break;
+            case Weapons.IMPACT_PLASMA:
+                fx.sparks(p.x, p.y, 0xFFFFFFFF, 10, 235f);
+                fx.ring(p.x, p.y, p.color, 20f, 0.20f);
+                break;
+            case Weapons.IMPACT_SONIC:
+                fx.ring(p.x, p.y, 0xFFFDE68A, 27f, 0.28f);
+                break;
+            default:
+                break;
+        }
+    }
+
+    /** Apply the payload to a fighter after an unshielded direct hit. */
+    private void applyProjectileBodyProperty(Fighter source, Fighter target, Projectile p,
+                                             boolean announce) {
+        switch (p.impactProperty) {
+            case Weapons.IMPACT_ACID:
+                target.applyAcid(p.skillShot ? 2.8f : 2.4f, source.id, p.x, p.y);
+                fx.sparks(p.x, p.y, 0xFF7CFF4F, 14, 190f);
+                fx.dust(p.x, p.y, 0xAAC4F052, 8, 52f);
+                fx.ring(p.x, p.y, 0xFFB7F34A, 25f, 0.30f);
+                if (announce) {
+                    fx.floatText(target.x, target.y - 48f, "CORRODED!", 0xFF7CFF4F);
+                    sfxPitched(SoundFx.THROW, 0.24f, 0.68f);
+                }
+                break;
+            case Weapons.IMPACT_FIRE:
+                target.markPropertyHit(p.x, p.y);
+                if (target.chillT > 0f) {
+                    target.chillT = 0f;
+                    target.burnT = 0f;
+                    fx.dust(p.x, p.y, 0xCCF8FAFC, 10, 64f);
+                    fx.ring(p.x, p.y, 0xFFF8FAFC, 24f, 0.28f);
+                    if (announce) fx.floatText(target.x, target.y - 48f, "STEAM!", 0xFFF8FAFC);
+                } else {
+                    float fireDuration = p.weapon == Weapons.FLAMETHROWER ? 2.2f : 2.0f;
+                    if (p.skillShot) fireDuration += 0.20f;
+                    target.burnT = Math.max(target.burnT, fireDuration);
+                    fx.sparks(p.x, p.y, 0xFFFFEA70, 12, 210f);
+                    if (announce) fx.floatText(target.x, target.y - 48f, "IGNITED!", 0xFFFF6B35);
+                }
+                break;
+            case Weapons.IMPACT_FROST:
+                target.markPropertyHit(p.x, p.y);
+                boolean extinguished = target.burnT > 0f;
+                target.burnT = 0f;
+                float frostDuration = p.weapon == Weapons.ICE_STAFF ? 2.2f
+                        : (p.weapon == Weapons.POTION ? 1.9f : 1.85f);
+                if (p.skillShot) frostDuration += 0.15f;
+                target.chillT = Math.max(target.chillT, frostDuration);
+                fx.ring(p.x, p.y, 0xFF8BE9FD, 25f, 0.30f);
+                fx.sparks(p.x, p.y, 0xFFBAE6FD, 12, 185f);
+                if (announce) {
+                    fx.floatText(target.x, target.y - 48f,
+                            extinguished ? "FROST QUENCH!" : "FROZEN!", 0xFF8BE9FD);
+                }
+                break;
+            case Weapons.IMPACT_VOLT:
+                target.markPropertyHit(p.x, p.y);
+                target.voltFxT = Math.max(target.voltFxT, p.skillShot ? 0.46f : 0.34f);
+                target.stun(p.weapon == Weapons.GRIMOIRE ? 0.28f
+                        : (p.skillShot ? 0.24f : 0.16f));
+                fx.ring(p.x, p.y, 0xFF22D3EE, 27f, 0.27f);
+                fx.sparks(p.x, p.y, 0xFFFACC15, 14, 245f);
+                if (announce) fx.floatText(target.x, target.y - 48f, "ARC SHOCK!", 0xFF22D3EE);
+                break;
+            case Weapons.IMPACT_VOID:
+                target.markPropertyHit(p.x, p.y);
+                target.voidFxT = Math.max(target.voidFxT, p.skillShot ? 1.05f : 0.78f);
+                fx.ring(p.x, p.y, 0xFFB5179E, 31f, 0.32f);
+                if (announce) fx.floatText(target.x, target.y - 48f, "VOID PULL!", 0xFF48CAE4);
+                break;
+            case Weapons.IMPACT_PAINT:
+                target.applyPaint(p.skillShot ? 3.2f : 2.5f, p.color, p.x, p.y);
+                fx.sparks(p.x, p.y, p.color, 13, 185f);
+                fx.sparks(p.x, p.y, 0xFFFFFFFF, 5, 110f);
+                if (announce) fx.floatText(target.x, target.y - 48f, "PAINTED!", p.color);
+                break;
+            case Weapons.IMPACT_PLASMA:
+                target.markPropertyHit(p.x, p.y);
+                target.plasmaFxT = Math.max(target.plasmaFxT, p.skillShot ? 0.62f : 0.45f);
+                fx.sparks(p.x, p.y, 0xFFFFFFFF, 9, 240f);
+                fx.ring(p.x, p.y, p.color, 22f, 0.22f);
+                if (announce) fx.floatText(target.x, target.y - 48f, "PLASMA CUT!", p.color);
+                break;
+            case Weapons.IMPACT_EXPLOSIVE:
+                target.markPropertyHit(p.x, p.y);
+                target.sootT = Math.max(target.sootT, 1.6f);
+                break;
+            case Weapons.IMPACT_SONIC:
+                target.markPropertyHit(p.x, p.y);
+                target.sonicFxT = Math.max(target.sonicFxT, 0.55f);
+                if (announce) fx.floatText(target.x, target.y - 48f, "RESONANCE!", 0xFFFDE68A);
+                break;
+            default:
+                break;
+        }
+    }
+
+    /** Melee energy/materials use the same body-attached language without projectile rules. */
+    private void applyMeleeImpactProperty(Fighter source, Fighter target, float hitX, float hitY) {
+        int property = Weapons.impactProperty(source.weapon, 0);
+        switch (property) {
+            case Weapons.IMPACT_PAINT:
+                target.applyPaint(2.2f, Weapons.color(source.weapon), hitX, hitY);
+                fx.sparks(hitX, hitY, 0xFFFF2E63, 7, 190f);
+                fx.sparks(hitX, hitY, 0xFF00F5D4, 7, 190f);
+                fx.floatText(target.x, target.y - 48f, "PAINTED!", 0xFF00F5D4);
+                break;
+            case Weapons.IMPACT_PLASMA:
+                target.markPropertyHit(hitX, hitY);
+                target.plasmaFxT = Math.max(target.plasmaFxT, 0.48f);
+                fx.sparks(hitX, hitY, 0xFF7DF9FF, 9, 230f);
+                break;
+            case Weapons.IMPACT_VOLT:
+                target.markPropertyHit(hitX, hitY);
+                target.voltFxT = Math.max(target.voltFxT, 0.28f);
+                fx.sparks(hitX, hitY, 0xFFFACC15, 8, 200f);
+                break;
+            case Weapons.IMPACT_SONIC:
+                target.markPropertyHit(hitX, hitY);
+                target.sonicFxT = Math.max(target.sonicFxT, 0.55f);
+                fx.ring(hitX, hitY, 0xFFFDE68A, 26f, 0.30f);
+                fx.floatText(target.x, target.y - 48f, "RESONANCE!", 0xFFFDE68A);
+                break;
+            default:
+                break;
+        }
+    }
+
+    /** Chain-lightning receives the body reaction without another stun or label. */
+    private void applySecondaryVolt(Fighter target, float hitX, float hitY) {
+        target.markPropertyHit(hitX, hitY);
+        target.voltFxT = Math.max(target.voltFxT, 0.30f);
+    }
+
+    private void updateShots(float dt) {
+        // Advance every shot before resolving any one of them. This gives the
+        // pair pre-pass both complete swept segments and removes list order
+        // from high-speed head-on clashes.
+        int existingShotCount = shots.size();
+        for (int i = existingShotCount - 1; i >= 0; i--) {
+            shots.get(i).update(dt);
+        }
+        resolveProjectileClashes(existingShotCount, dt);
+
+        // Only shots present at frame start participate in this update. Turret
+        // bolts appended below begin moving on the next frame, as before.
+        for (int i = existingShotCount - 1; i >= 0; i--) {
+            Projectile p = shots.get(i);
+            if (p.dead) {
+                if (p.special == 13) {
+                    fx.sparks(p.x, p.y, 0xFF94A3B8, 8, 140f);
+                }
+                shots.remove(i);
+                continue;
+            }
 
             Fighter self = fighters[Math.max(0, Math.min(3, p.owner))];
             // Look ahead while a projectile is in flight, including skill
@@ -4926,6 +5553,9 @@ public final class Game {
                     bolt.damage = 9.5f;
                     bolt.knock = 175f;
                     bolt.color = 0xFF38BDF8;
+                    // Turret ammunition is deliberately LIGHT even though a
+                    // hand-fired pistol round is STANDARD.
+                    bolt.clashPower = bolt.clashMaxPower = 1;
                     shots.add(bolt);
                     fx.sparks(p.x, p.y, 0xFF38BDF8, 6, 150f);
                     sfx(SoundFx.THROW);
@@ -4936,26 +5566,6 @@ public final class Game {
                 }
                 continue;
             }
-            if (p.bumperCd <= 0f && !arena.bumpers.isEmpty()) {
-                for (int bi = 0, bn = arena.bumpers.size(); bi < bn; bi++) {
-                    Maps.Bumper bm = arena.bumpers.get(bi);
-                    float dx = p.x - bm.x;
-                    float dy = p.y - bm.y;
-                    float d = (float) Math.sqrt(dx * dx + dy * dy);
-                    if (d < bm.r + p.r) {
-                        float nx = d > 0.1f ? dx / d : 0f;
-                        float ny = d > 0.1f ? dy / d : -1f;
-                        float spd = Math.max(660f, (float) Math.hypot(p.vx, p.vy) * 1.06f);
-                        p.vx = nx * spd;
-                        p.vy = ny * spd;
-                        p.angle = (float) Math.atan2(p.vy, p.vx);
-                        p.bumperCd = 0.18f;
-                        fx.ring(bm.x, bm.y, bm.color, bm.r + 8f, 0.22f);
-                        break;
-                    }
-                }
-            }
-
             if (p.special == 2 && p.damage > 0f && !seekTarget.dead) {
                 float dx = seekTarget.x - p.x;
                 float dy = seekTarget.y - 6f - p.y;
@@ -4983,7 +5593,7 @@ public final class Game {
                     p.angle = (float) Math.atan2(p.vy, p.vx);
                 }
             }
-            if (p.special == 3 && p.damage > 0f) {
+            if (p.special == 3 && (p.damage > 0f || p.returning)) {
                 if (!p.returning && p.timer > 0.45f) {
                     p.returning = true;
                     p.hitThisPass = false; // fresh pass on the way back
@@ -4999,7 +5609,7 @@ public final class Game {
                     }
                 }
             }
-            if (p.special == 10 && p.damage > 0f) {
+            if (p.special == 10 && (p.damage > 0f || p.returning)) {
                 if (!p.returning && p.timer > 0.42f) {
                     p.returning = true;
                     p.hitThisPass = false;
@@ -5020,27 +5630,17 @@ public final class Game {
                     }
                 }
             }
-            if (p.portalCd <= 0f && !arena.portals.isEmpty()) {
-                for (int pi = 0, pn = arena.portals.size(); pi < pn; pi++) {
-                    Maps.PortalPair pp = arena.portals.get(pi);
-                    if (Math.hypot(p.x - pp.ax, p.y - pp.ay) < 28f) {
-                        p.x = pp.bx;
-                        p.y = pp.by;
-                        p.prevX = pp.bx;
-                        p.prevY = pp.by;
-                        p.portalCd = 0.35f;
-                        fx.ring(pp.bx, pp.by, pp.color, 20f, 0.24f);
-                        break;
-                    } else if (Math.hypot(p.x - pp.bx, p.y - pp.by) < 28f) {
-                        p.x = pp.ax;
-                        p.y = pp.ay;
-                        p.prevX = pp.ax;
-                        p.prevY = pp.ay;
-                        p.portalCd = 0.35f;
-                        fx.ring(pp.ax, pp.ay, pp.color, 20f, 0.24f);
-                        break;
-                    }
-                }
+            // A Chain Hook depleted by a projectile clash retracts along its
+            // tether instead of popping out of existence.
+            if (p.special == 4 && p.returning) {
+                float hx = self.dead ? self.x : self.handX();
+                float hy = self.dead ? (self.y - 6f) : self.handY();
+                float dx = hx - p.x;
+                float dy = hy - p.y;
+                float len = (float) Math.sqrt(dx * dx + dy * dy) + 0.001f;
+                p.vx = dx / len * 1120f;
+                p.vy = dy / len * 1120f;
+                if (len < 28f) p.dead = true;
             }
             if (p.special == 9 && p.damage > 0f) {
                 for (int fi = 0; fi < activeFighterCount; fi++) {
@@ -5060,9 +5660,48 @@ public final class Game {
             // Sweep the projectile path for this frame; point-only checks let
             // fast shots tunnel through thin platforms at low frame rates.
             // Returning Boomerangs & Yo-Yos home cleanly back to the owner's hand.
+            float bumperT = Float.MAX_VALUE;
+            Maps.Bumper projectileBumper = null;
+            if (p.bumperCd <= 0f) {
+                for (int bi = 0, bn = arena.bumpers.size(); bi < bn; bi++) {
+                    Maps.Bumper candidate = arena.bumpers.get(bi);
+                    float t = Projectile.segmentCircleEntry(p.prevX, p.prevY, p.x, p.y,
+                            candidate.x, candidate.y, candidate.r + p.r);
+                    if (t >= 0f && t < bumperT) {
+                        bumperT = t;
+                        projectileBumper = candidate;
+                    }
+                }
+            }
+
+            float portalT = Float.MAX_VALUE;
+            float portalDestX = 0f, portalDestY = 0f;
+            int portalColor = 0;
+            if (p.portalCd <= 0f) {
+                for (int pi = 0, pn = arena.portals.size(); pi < pn; pi++) {
+                    Maps.PortalPair pair = arena.portals.get(pi);
+                    float at = Projectile.segmentCircleEntry(p.prevX, p.prevY, p.x, p.y,
+                            pair.ax, pair.ay, 28f);
+                    if (at >= 0f && at < portalT) {
+                        portalT = at;
+                        portalDestX = pair.bx;
+                        portalDestY = pair.by;
+                        portalColor = pair.color;
+                    }
+                    float bt = Projectile.segmentCircleEntry(p.prevX, p.prevY, p.x, p.y,
+                            pair.bx, pair.by, 28f);
+                    if (bt >= 0f && bt < portalT) {
+                        portalT = bt;
+                        portalDestX = pair.ax;
+                        portalDestY = pair.ay;
+                        portalColor = pair.color;
+                    }
+                }
+            }
+
             float wallT = Float.MAX_VALUE;
             RectF wallRect = null;
-            if (!((p.special == 3 || p.special == 10) && p.returning)) {
+            if (!(p.returning && (p.special == 3 || p.special == 4 || p.special == 10))) {
                 for (int k = 0; k < arena.platforms.size(); k++) {
                     RectF candR = arena.platforms.get(k).r;
                     float impactT = Projectile.segmentRectEntry(candR,
@@ -5071,21 +5710,6 @@ public final class Game {
                         wallT = impactT;
                         wallRect = candR;
                     }
-                }
-            }
-
-            // Check sword / melee deflection across enemy fighters if no wall blocked first.
-            if (wallT == Float.MAX_VALUE) {
-                boolean deflectedNow = false;
-                for (int fi = 0; fi < activeFighterCount; fi++) {
-                    Fighter cand = fighters[fi];
-                    if (cand.team != self.team && tryDeflectShot(cand, p)) {
-                        deflectedNow = true;
-                        break;
-                    }
-                }
-                if (deflectedNow) {
-                    continue;
                 }
             }
 
@@ -5107,17 +5731,113 @@ public final class Game {
                     }
                 }
             }
+            Barrel projectileBarrel = null;
+            float barrelT = Float.MAX_VALUE;
+            if (!p.dead && p.damage > 0f) {
+                for (int bi = 0; bi < barrels.length; bi++) {
+                    Barrel candidate = barrels[bi];
+                    if (!candidate.active) continue;
+                    float t = Projectile.segmentCircleEntry(p.prevX, p.prevY, p.x, p.y,
+                            candidate.x, candidate.y - 22f, p.r + 25f);
+                    if (t >= 0f && t < barrelT) {
+                        barrelT = t;
+                        projectileBarrel = candidate;
+                    }
+                }
+            }
+
+            Fighter deflector = null;
+            float deflectT = Float.MAX_VALUE;
+            for (int fi = 0; fi < activeFighterCount; fi++) {
+                Fighter candidate = fighters[fi];
+                if (candidate.team == self.team) continue;
+                float t = deflectionContactT(candidate, p);
+                if (t >= 0f && t < deflectT) {
+                    deflectT = t;
+                    deflector = candidate;
+                }
+            }
+
+            // Resolve one earliest contact on the ORIGINAL segment. Platform,
+            // portal, bumper, barrel, body and blade scans all select by
+            // time-of-impact rather than object-array/control-flow order. A
+            // blade wins a tie with its defender's body, but never reaches
+            // through an earlier wall.
+            final int EVENT_NONE = 0, EVENT_WALL = 1, EVENT_BARREL = 2;
+            final int EVENT_FIGHTER = 3, EVENT_DEFLECT = 4;
+            final int EVENT_BUMPER = 5, EVENT_PORTAL = 6;
+            int firstEvent = EVENT_NONE;
+            float firstT = Float.MAX_VALUE;
+            if (wallT != Float.MAX_VALUE) {
+                firstEvent = EVENT_WALL;
+                firstT = wallT;
+            }
+            if (portalT < firstT) {
+                firstEvent = EVENT_PORTAL;
+                firstT = portalT;
+            }
+            if (bumperT < firstT) {
+                firstEvent = EVENT_BUMPER;
+                firstT = bumperT;
+            }
+            if (barrelT < firstT) {
+                firstEvent = EVENT_BARREL;
+                firstT = barrelT;
+            }
+            if (hitT >= 0f && hitT < firstT) {
+                firstEvent = EVENT_FIGHTER;
+                firstT = hitT;
+            }
+            if (deflectT < wallT && (deflectT < firstT
+                    || (firstEvent == EVENT_FIGHTER && deflectT <= firstT + 0.0001f))) {
+                firstEvent = EVENT_DEFLECT;
+                firstT = deflectT;
+            }
+            if (firstEvent == EVENT_PORTAL) {
+                p.x = p.prevX = portalDestX;
+                p.y = p.prevY = portalDestY;
+                p.portalCd = 0.35f;
+                fx.ring(portalDestX, portalDestY, portalColor, 20f, 0.24f);
+                continue;
+            }
+            if (firstEvent == EVENT_BUMPER && projectileBumper != null) {
+                p.x = p.prevX + (p.x - p.prevX) * firstT;
+                p.y = p.prevY + (p.y - p.prevY) * firstT;
+                float dx = p.x - projectileBumper.x;
+                float dy = p.y - projectileBumper.y;
+                float distance = (float) Math.sqrt(dx * dx + dy * dy);
+                float nx = distance > 0.1f ? dx / distance : 0f;
+                float ny = distance > 0.1f ? dy / distance : -1f;
+                float speed = Math.max(660f, (float) Math.hypot(p.vx, p.vy) * 1.06f);
+                p.vx = nx * speed;
+                p.vy = ny * speed;
+                p.angle = (float) Math.atan2(p.vy, p.vx);
+                p.prevX = p.x;
+                p.prevY = p.y;
+                p.bumperCd = 0.18f;
+                fx.ring(projectileBumper.x, projectileBumper.y,
+                        projectileBumper.color, projectileBumper.r + 8f, 0.22f);
+                continue;
+            }
+            if (firstEvent == EVENT_DEFLECT) {
+                p.x = p.prevX + (p.x - p.prevX) * firstT;
+                p.y = p.prevY + (p.y - p.prevY) * firstT;
+                if (tryDeflectShot(deflector, p)) {
+                    continue;
+                }
+            }
             if (foe == null) {
                 foe = seekTarget;
             }
-            if (hitT < 0f && wallT == Float.MAX_VALUE && !p.dead && p.damage > 0f) {
+            if (firstEvent == EVENT_NONE && !p.dead && p.damage > 0f) {
                 maybeGrazePlayer(p, self);
             }
-            // Resolve the earliest event on the ORIGINAL segment, not list order.
-            boolean hitWall = wallT != Float.MAX_VALUE && (hitT < 0f || wallT <= hitT);
+            boolean hitWall = firstEvent == EVENT_WALL;
+            boolean hitBarrel = firstEvent == EVENT_BARREL;
+            hitT = firstEvent == EVENT_FIGHTER ? firstT : -1f;
             if (hitWall) {
-                p.x = p.prevX + (p.x - p.prevX) * wallT;
-                p.y = p.prevY + (p.y - p.prevY) * wallT;
+                p.x = p.prevX + (p.x - p.prevX) * firstT;
+                p.y = p.prevY + (p.y - p.prevY) * firstT;
             }
             if (hitWall && (p.special == 3 || p.special == 10) && !p.returning) {
                 p.returning = true;
@@ -5152,8 +5872,9 @@ public final class Game {
                 p.y += (p.vy >= 0f ? 2.5f : -2.5f);
                 fx.sparks(p.x, p.y, p.color, 6, 150f);
                 sfx(SoundFx.SHIELD);
-            } else if (hitWall || p.x < arena.bounds.left - 200 || p.x > arena.bounds.right + 200
-                    || p.y > arena.bounds.bottom + 300) {
+            } else if (hitWall || (firstEvent == EVENT_NONE
+                    && (p.x < arena.bounds.left - 200 || p.x > arena.bounds.right + 200
+                    || p.y > arena.bounds.bottom + 300))) {
                 if (p.special == 1) {
                     explode(p);
                 } else if (p.special == 19) {
@@ -5171,36 +5892,28 @@ public final class Game {
                 p.dead = true;
             }
 
-            if (!p.dead && p.damage > 0f) {
-                for (int bi = 0; bi < barrels.length; bi++) {
-                    Barrel br = barrels[bi];
-                    if (!br.active) continue;
-                    float bt = Projectile.segmentCircleEntry(
-                            p.prevX, p.prevY, p.x, p.y, br.x, br.y - 22f, p.r + 25f);
-                    if (bt >= 0f) {
-                        p.x = p.prevX + (p.x - p.prevX) * bt;
-                        p.y = p.prevY + (p.y - p.prevY) * bt;
-                        if (p.special == 1) {
-                            explode(p);
-                            p.dead = true;
-                        } else if (p.special == 19) {
-                            detonateRocket(p);
-                            detonateBarrel(br, p.owner);
-                            p.dead = true;
-                        } else {
-                            br.hp -= p.damage;
-                            br.vx += (p.vx >= 0f ? 1f : -1f) * 190f;
-                            br.flashT = 0.14f;
-                            fx.sparks(p.x, p.y, 0xFFFFB347, 8, 190f);
-                            sfx(SoundFx.HIT);
-                            if (br.hp <= 0f) {
-                                detonateBarrel(br, p.owner);
-                            }
-                            if (!(p.special == 3 && !p.returning) && p.special != 8) {
-                                p.dead = true;
-                            }
-                        }
-                        break;
+            if (hitBarrel && !p.dead && p.damage > 0f && projectileBarrel != null) {
+                Barrel br = projectileBarrel;
+                p.x = p.prevX + (p.x - p.prevX) * firstT;
+                p.y = p.prevY + (p.y - p.prevY) * firstT;
+                if (p.special == 1) {
+                    explode(p);
+                    p.dead = true;
+                } else if (p.special == 19) {
+                    detonateRocket(p);
+                    detonateBarrel(br, p.owner);
+                    p.dead = true;
+                } else {
+                    br.hp -= p.damage;
+                    br.vx += (p.vx >= 0f ? 1f : -1f) * 190f;
+                    br.flashT = 0.14f;
+                    fx.sparks(p.x, p.y, 0xFFFFB347, 8, 190f);
+                    sfx(SoundFx.HIT);
+                    if (br.hp <= 0f) {
+                        detonateBarrel(br, p.owner);
+                    }
+                    if (!(p.special == 3 && !p.returning) && p.special != 8) {
+                        p.dead = true;
                     }
                 }
             }
@@ -5212,8 +5925,6 @@ public final class Game {
                 if (hitT >= 0f) {
                     // Place the impact at first contact on this frame's path,
                     // not beyond the fighter on a fast frame.
-                    float rawX = p.x;
-                    float rawY = p.y;
                     p.x = p.prevX + (p.x - p.prevX) * hitT;
                     p.y = p.prevY + (p.y - p.prevY) * hitT;
                     if (p.special == 3 || p.special == 10) {
@@ -5258,6 +5969,10 @@ public final class Game {
                                 : -120f);
                         float dealt = foe.damage(p.damage * n, knockX, knockY, false, poiseScale);
                         recordProjectileHit(self, foe, dealt, shielded, p, false);
+                        if (shielded) {
+                            applyProjectilePropertyContact(foe, p,
+                                    PROPERTY_CONTACT_SHIELD, false);
+                        }
                         if (mode == M_CROWN && !shielded && dealt >= 9f && crownCarrier == foe.id) {
                             dropCrown(foe, knockX >= 0f ? 1f : -1f);
                         } else if (mode == M_BOMBTAG && !shielded && dealt > 0f
@@ -5294,83 +6009,57 @@ public final class Game {
                                     }
                                 }
                                 fx.floatText(foe.x, foe.y - 48f, "HOOKED!", 0xFF7AE582);
-                            } else if (p.special == 5) {
-                                foe.chillT = Math.max(foe.chillT, 2.2f);
-                                fx.ring(foe.x, foe.y - 4f, 0xFF8BE9FD, 24f, 0.28f);
-                                fx.floatText(foe.x, foe.y - 48f, "CHILLED!", 0xFF8BE9FD);
-                            } else if (p.special == 6) {
-                                fx.ring(foe.x, foe.y - 6f, 0xFF38BDF8, 24f, 0.28f);
-                                float pushDir = p.vx >= 0f ? 1f : -1f;
-                                float dispX = p.skillShot ? 38f : 22f;
-                                float dispY = p.skillShot ? 28f : 12f;
-                                float liftVy = p.skillShot ? -230f : -125f;
-                                float nx = Math.max(arena.bounds.left + Fighter.HALF_W + 20f,
-                                        Math.min(arena.bounds.right - Fighter.HALF_W - 20f,
-                                                foe.x + pushDir * dispX));
-                                float ny = Math.max(arena.bounds.top + Fighter.HEAD + 20f, foe.y - dispY);
-                                foe.x = nx;
-                                foe.y = ny;
-                                foe.vy = Math.min(foe.vy, liftVy);
-                                foe.chillT = Math.max(foe.chillT, 0.65f);
-                                foe.onGround = false;
-                                fx.ring(foe.x, foe.y - 6f, 0xFFFF8C42, 26f, 0.30f);
-                                fx.floatText(foe.x, foe.y - 48f, "WARPED!", 0xFFFF8C42);
-                            } else if (p.special == 9) {
-                                implodeSingularity(p, foe);
-                            } else if (p.special == 11) {
-                                foe.chillT = Math.max(foe.chillT, 1.45f);
-                                fx.sparks(foe.x, foe.y - 6f, 0xFFFF2E63, 10, 220f);
-                                fx.sparks(foe.x, foe.y - 6f, 0xFFFFD166, 10, 220f);
-                                fx.floatText(foe.x, foe.y - 48f, "SPLASHED!", 0xFF00F5D4);
-                            } else if (p.special == 14) {
-                                foe.burnT = Math.max(foe.burnT, 2.2f);
-                                fx.sparks(foe.x, foe.y - 8f, 0xFFFFEA70, 12, 210f);
-                                fx.floatText(foe.x, foe.y - 48f, "IGNITED!", 0xFFFF6B35);
-                            } else if (p.special == 16) {
-                                fx.ring(p.x, p.y, 0xFFFDE047, 30f, 0.30f);
-                                fx.sparks(p.x, p.y, 0xFFEF4444, 14, 240f);
-                                foe.vy = Math.min(foe.vy, -190f);
-                                fx.floatText(foe.x, foe.y - 48f, "SEAL BURST!", 0xFFFDE047);
-                            } else if (p.special == 17) {
-                                if (p.elemKind == 0) {
-                                    foe.burnT = Math.max(foe.burnT, 2.0f);
-                                    fx.floatText(foe.x, foe.y - 48f, "SCORCH!", 0xFFFF6B35);
-                                } else if (p.elemKind == 1) {
-                                    foe.chillT = Math.max(foe.chillT, 1.85f);
-                                    fx.floatText(foe.x, foe.y - 48f, "FROST!", 0xFF38BDF8);
+                            } else {
+                                // The projectile is only the carrier. Material and
+                                // energy reactions now attach to the fighter here.
+                                if (p.special == 18) {
+                                    shatterPotion(p, true);
+                                    fx.floatText(foe.x, foe.y - 48f,
+                                            p.elemKind == 0 ? "CORRODED!" : "CRYO BREW!",
+                                            p.elemKind == 0 ? 0xFF7CFF4F : 0xFF38BDF8);
                                 } else {
-                                    foe.stun(0.28f);
-                                    fx.ring(foe.x, foe.y - 6f, 0xFFFACC15, 24f, 0.26f);
-                                    fx.floatText(foe.x, foe.y - 48f, "VOLT!", 0xFFFACC15);
+                                    applyProjectilePropertyContact(foe, p,
+                                            PROPERTY_CONTACT_BODY, true);
                                 }
-                            } else if (p.special == 18) {
-                                shatterPotion(p, true);
-                                if (p.elemKind == 0) {
-                                    foe.burnT = Math.max(foe.burnT, 2.1f);
-                                    fx.floatText(foe.x, foe.y - 48f, "ACID BURN!", 0xFF4ADE80);
-                                } else {
-                                    foe.chillT = Math.max(foe.chillT, 1.9f);
-                                    fx.floatText(foe.x, foe.y - 48f, "CRYO BREW!", 0xFF38BDF8);
-                                }
-                            } else if (p.special == 20) {
-                                foe.burnT = Math.max(foe.burnT, 2.0f);
-                                fx.ring(p.x, p.y, 0xFFFB923C, 32f, 0.30f);
-                                fx.sparks(p.x, p.y, 0xFFFACC15, 14, 240f);
-                                fx.floatText(foe.x, foe.y - 48f, "STARFIRE!", 0xFFFB923C);
-                            } else if (p.special == 21) {
-                                foe.stun(p.skillShot ? 0.24f : 0.16f);
-                                fx.ring(p.x, p.y, 0xFF22D3EE, 28f, 0.28f);
-                                fx.sparks(p.x, p.y, 0xFFFACC15, 14, 250f);
-                                fx.floatText(foe.x, foe.y - 48f, "ARC SHOCK!", 0xFF22D3EE);
-                                for (int ci = 0; ci < activeFighterCount; ci++) {
-                                    Fighter ch = fighters[ci];
-                                    if (ch == foe || ch == self || ch.team == self.team || ch.dead) continue;
-                                    if (Math.hypot(ch.x - foe.x, ch.y - foe.y) < 165f) {
-                                        boolean arcShielded = ch.shieldOn && ch.shield > 0f;
-                                        float arcDealt = ch.damage(7.0f,
-                                                (ch.x >= foe.x ? 1f : -1f) * 180f, -95f, false);
-                                        recordProjectileHit(self, ch, arcDealt, arcShielded, p, true);
-                                        fx.sparks(ch.x, ch.y - 6f, 0xFF22D3EE, 10, 190f);
+
+                                if (p.special == 6) {
+                                    fx.ring(foe.x, foe.y - 6f, 0xFF38BDF8, 24f, 0.28f);
+                                    float pushDir = p.vx >= 0f ? 1f : -1f;
+                                    float dispX = p.skillShot ? 38f : 22f;
+                                    float dispY = p.skillShot ? 28f : 12f;
+                                    float liftVy = p.skillShot ? -230f : -125f;
+                                    float nx = Math.max(arena.bounds.left + Fighter.HALF_W + 20f,
+                                            Math.min(arena.bounds.right - Fighter.HALF_W - 20f,
+                                                    foe.x + pushDir * dispX));
+                                    float ny = Math.max(arena.bounds.top + Fighter.HEAD + 20f,
+                                            foe.y - dispY);
+                                    foe.x = nx;
+                                    foe.y = ny;
+                                    foe.vy = Math.min(foe.vy, liftVy);
+                                    foe.onGround = false;
+                                    fx.ring(foe.x, foe.y - 6f, 0xFFFF8C42, 26f, 0.30f);
+                                    fx.floatText(foe.x, foe.y - 48f, "WARPED!", 0xFFFF8C42);
+                                } else if (p.special == 9) {
+                                    implodeSingularity(p, foe);
+                                } else if (p.special == 16) {
+                                    fx.ring(p.x, p.y, 0xFFFDE047, 30f, 0.30f);
+                                    fx.sparks(p.x, p.y, 0xFFEF4444, 14, 240f);
+                                    foe.vy = Math.min(foe.vy, -190f);
+                                    fx.floatText(foe.x, foe.y - 48f, "SEAL BURST!", 0xFFFDE047);
+                                } else if (p.special == 21) {
+                                    for (int ci = 0; ci < activeFighterCount; ci++) {
+                                        Fighter ch = fighters[ci];
+                                        if (ch == foe || ch == self || ch.team == self.team || ch.dead) continue;
+                                        if (Math.hypot(ch.x - foe.x, ch.y - foe.y) < 165f) {
+                                            boolean arcShielded = ch.shieldOn && ch.shield > 0f;
+                                            float arcDealt = ch.damage(7.0f,
+                                                    (ch.x >= foe.x ? 1f : -1f) * 180f, -95f, false);
+                                            recordProjectileHit(self, ch, arcDealt, arcShielded, p, true);
+                                            if (!arcShielded && arcDealt > 0f) {
+                                                applySecondaryVolt(ch, foe.x, foe.y - 6f);
+                                            }
+                                            fx.sparks(ch.x, ch.y - 6f, 0xFF22D3EE, 10, 190f);
+                                        }
                                     }
                                 }
                             }
@@ -5381,10 +6070,11 @@ public final class Game {
                             hitStop = zone == 2 ? 0.04f : 0.03f;
                         }
                     }
-                    if (p.special == 8 && p.hitCount < 2) {
-                        p.x = rawX;
-                        p.y = rawY;
-                    } else if (!((p.special == 3 || p.special == 10) && !p.returning)) {
+                    // Piercing and outward tethered shots resume from this
+                    // first contact next tick; restoring the segment endpoint
+                    // here could skip a nearer barrel/fighter on the same path.
+                    if (!(p.special == 8 && p.hitCount < 2)
+                            && !((p.special == 3 || p.special == 10) && !p.returning)) {
                         p.dead = true;
                     }
                 }
@@ -5446,18 +6136,21 @@ public final class Game {
                 boolean shielded = f.shieldOn && f.shield > 0f;
                 float dealt = f.damage(maxSplash * t, (f.x >= p.x ? 1f : -1f) * 160f, -110f, false);
                 recordProjectileHit(owner, f, dealt, shielded, p, true);
-                if (!shielded) {
-                    if (p.special == 5) {
-                        f.chillT = Math.max(f.chillT, 1.3f);
-                    } else if (p.special == 20) {
-                        f.burnT = Math.max(f.burnT, 1.3f);
-                    }
+                if (shielded && p.impactProperty != Weapons.IMPACT_NONE) {
+                    applyProjectilePropertyContact(f, p, PROPERTY_CONTACT_SHIELD, false);
+                } else if (dealt > 0f && p.impactProperty != Weapons.IMPACT_NONE) {
+                    applyProjectilePropertyContact(f, p, PROPERTY_CONTACT_BODY, false);
                 }
             }
         }
     }
 
     private void implodeSingularity(Projectile p, Fighter directHitFoe) {
+        implodeSingularity(p, directHitFoe, -1);
+    }
+
+    private void implodeSingularity(Projectile p, Fighter directHitFoe,
+                                    int protectedFighterId) {
         fx.ring(p.x, p.y, 0xFFB5179E, 36f, 0.36f);
         fx.ring(p.x, p.y, 0xFF48CAE4, 18f, 0.28f);
         fx.sparks(p.x, p.y, 0xFF48CAE4, 18, 280f);
@@ -5465,7 +6158,8 @@ public final class Game {
         Fighter owner = fighters[Math.max(0, Math.min(3, p.owner))];
         for (int i = 0; i < activeFighterCount; i++) {
             Fighter f = fighters[i];
-            if (f.dead || f == owner || f.team == owner.team) continue;
+            if (f.dead || f == owner || f.team == owner.team
+                    || f.id == protectedFighterId) continue;
             float dx = p.x - f.x;
             float dy = p.y - (f.y - 6f);
             float d = (float) Math.sqrt(dx * dx + dy * dy);
@@ -5475,6 +6169,11 @@ public final class Game {
                     boolean shielded = f.shieldOn && f.shield > 0f;
                     float dealt = f.damage(10f * t, 0f, -80f, false);
                     recordProjectileHit(owner, f, dealt, shielded, p, true);
+                    if (shielded) {
+                        applyProjectilePropertyContact(f, p, PROPERTY_CONTACT_SHIELD, false);
+                    } else if (dealt > 0f) {
+                        applyProjectilePropertyContact(f, p, PROPERTY_CONTACT_BODY, false);
+                    }
                 }
                 if (d > 4f) {
                     f.vx += (dx / d) * (360f * t + 110f);
@@ -5487,15 +6186,21 @@ public final class Game {
     }
 
     private void shatterPotion(Projectile p, boolean directHit) {
+        shatterPotion(p, directHit, -1);
+    }
+
+    private void shatterPotion(Projectile p, boolean directHit, int protectedFighterId) {
         int col = p.elemKind == 0 ? 0xFF4ADE80 : 0xFF38BDF8;
         fx.ring(p.x, p.y, col, 32f, 0.32f);
         fx.sparks(p.x, p.y, col, 16, 230f);
         fx.sparks(p.x, p.y, 0xFFF8FAFC, 6, 150f);
         sfx(SoundFx.SHIELD);
+        if (p.elemKind == 0) sfxPitched(SoundFx.THROW, 0.24f, 0.68f);
         Fighter owner = fighters[Math.max(0, Math.min(3, p.owner))];
         for (int i = 0; i < activeFighterCount; i++) {
             Fighter f = fighters[i];
-            if (f.dead || f == owner || f.team == owner.team) continue;
+            if (f.dead || f == owner || f.team == owner.team
+                    || f.id == protectedFighterId) continue;
             float d = (float) Math.hypot(f.x - p.x, (f.y - 6f) - p.y);
             if (d < 86f) {
                 boolean shielded = f.shieldOn && f.shield > 0f;
@@ -5503,15 +6208,23 @@ public final class Game {
                     float dealt = f.damage(10.5f * (1f - d / 96f), (f.x >= p.x ? 1f : -1f) * 205f, -135f, false);
                     recordProjectileHit(owner, f, dealt, shielded, p, true);
                 }
-                if (!shielded) {
-                    if (p.elemKind == 0) {
-                        f.burnT = Math.max(f.burnT, 2.1f);
-                    } else {
-                        f.chillT = Math.max(f.chillT, 1.9f);
-                    }
+                if (shielded) {
+                    applyProjectilePropertyContact(f, p, PROPERTY_CONTACT_SHIELD, false);
+                } else {
+                    applyProjectilePropertyContact(f, p, PROPERTY_CONTACT_BODY, false);
                 }
             }
         }
+    }
+
+    /**
+     * A reflected explosive awards credit to the deflector, but that credit is
+     * not a temporary blast-immunity bubble. Teammates keep normal friendly-fire
+     * protection; the deflector can still be caught by a later nearby blast.
+     */
+    private boolean blastProtectedByOwnerTeam(Projectile p, Fighter owner, Fighter target) {
+        if (target == owner) return !p.deflected;
+        return target.team == owner.team;
     }
 
     private void detonateRocket(Projectile p) {
@@ -5525,7 +6238,7 @@ public final class Game {
         Fighter owner = fighters[Math.max(0, Math.min(3, p.owner))];
         for (int i = 0; i < activeFighterCount; i++) {
             Fighter f = fighters[i];
-            if (f.dead || f.iframes > 0f || f == owner || f.team == owner.team) {
+            if (f.dead || f.iframes > 0f || blastProtectedByOwnerTeam(p, owner, f)) {
                 continue;
             }
             float dx = f.x - p.x;
@@ -5539,6 +6252,10 @@ public final class Game {
                         (dx >= 0f ? 1f : -1f) * (540f * t + 140f),
                         -280f * t - 80f, false);
                 recordProjectileHit(owner, f, dealt, shielded, p, true);
+                if (!shielded && dealt > 0f) {
+                    f.markPropertyHit(p.x, p.y);
+                    f.sootT = Math.max(f.sootT, 1.6f);
+                }
                 if (mode == M_CROWN && !shielded && dealt >= 9f && crownCarrier == f.id) {
                     dropCrown(f, dx >= 0f ? 1f : -1f);
                 } else if (mode == M_BOMBTAG && !shielded && dealt > 0f
@@ -5560,7 +6277,7 @@ public final class Game {
         Fighter owner = fighters[Math.max(0, Math.min(3, p.owner))];
         for (int i = 0; i < activeFighterCount; i++) {
             Fighter f = fighters[i];
-            if (f.dead || f.iframes > 0f || f == owner || f.team == owner.team) {
+            if (f.dead || f.iframes > 0f || blastProtectedByOwnerTeam(p, owner, f)) {
                 continue;
             }
             float dx = f.x - p.x;
@@ -5572,6 +6289,10 @@ public final class Game {
                 boolean shielded = f.shieldOn && f.shield > 0f;
                 float dealt = f.damage(dmg, (dx >= 0 ? 1 : -1) * (420f * t + 120f), -300f * t - 60f, false);
                 recordProjectileHit(owner, f, dealt, shielded, p, true);
+                if (!shielded && dealt > 0f) {
+                    f.markPropertyHit(p.x, p.y);
+                    f.sootT = Math.max(f.sootT, 1.8f);
+                }
             }
         }
         // Sympathetic detonation of nearby volatile barrels!
@@ -5586,6 +6307,10 @@ public final class Game {
     private void spawnArenaProps() {
         for (int i = 0; i < barrels.length; i++) {
             barrels[i].active = false;
+            for (int f = 0; f < 4; f++) {
+                barrels[i].normalHitSerial[f] = 0;
+                barrels[i].whipHitSerial[f] = 0;
+            }
         }
         for (int i = 0; i < powerOrbs.length; i++) {
             powerOrbs[i].active = false;
@@ -5611,7 +6336,6 @@ public final class Game {
             b.hp = 9f;
             b.flashT = 0f;
             b.portalCd = 0f;
-            b.hitSwingId = -1;
         }
     }
 
@@ -6209,11 +6933,13 @@ public final class Game {
         if (a.dead || (!normalSwing && !manualWhip)) {
             return;
         }
-        int swingTag = a.id * 1000 + (normalSwing ? 1 : 2);
+        int fighterId = Math.max(0, Math.min(3, a.id));
+        int serial = normalSwing ? a.swingSerial : a.whipSerial;
         float hx = a.handX(), hy = a.handY(), tx = a.tipX(), ty = a.tipY();
         for (int i = 0; i < barrels.length; i++) {
             Barrel b = barrels[i];
-            if (!b.active || b.hitSwingId == swingTag) continue;
+            int[] hitSerials = normalSwing ? b.normalHitSerial : b.whipHitSerial;
+            if (!b.active || serial == 0 || hitSerials[fighterId] == serial) continue;
             float d = pointSegmentDistance(b.x, b.y - 22f, hx, hy, tx, ty);
             if (a.weapon == Weapons.DUAL_SABERS) {
                 d = Math.min(d, pointSegmentDistance(b.x, b.y - 22f,
@@ -6223,7 +6949,7 @@ public final class Game {
                         hx, hy, a.rearTipX(), a.rearTipY()));
             }
             if (d <= 26f) {
-                b.hitSwingId = swingTag;
+                hitSerials[fighterId] = serial;
                 b.hp -= Weapons.DEFS[a.weapon].damage;
                 b.vx += (b.x >= a.x ? 1f : -1f) * 240f;
                 b.vy = -90f;
@@ -6320,16 +7046,6 @@ public final class Game {
                         break;
                     }
                 }
-            }
-            boolean anySwinging = false;
-            for (int fi = 0; fi < activeFighterCount; fi++) {
-                if (fighters[fi].meleeActive() || fighters[fi].whipMeleeActive()) {
-                    anySwinging = true;
-                    break;
-                }
-            }
-            if (!anySwinging) {
-                b.hitSwingId = -1;
             }
             b.vy += 1400f * dt;
             b.x += b.vx * dt;
@@ -9753,11 +10469,21 @@ public final class Game {
 
         float tx = iconCx + iconR + 16f;
         float rightW = Math.min(230f, viewW * 0.30f);
-        float textW = viewW - m * 2f - (tx - m) - rightW - 24f;
-        g.size(wide ? 20f : 17f);
+        float textW = Math.max(60f, viewW - m * 2f - (tx - m) - rightW - 24f);
+        float nameWidth = textW;
+        if (Weapons.clashPower(sel) > 0) {
+            uiText.clear().append("SHOT \u00b7 ").append(Weapons.clashLabel(sel));
+            fitUiText(g, uiText, wide ? 9.5f : 8.5f, textW * 0.48f);
+            float shotLabelW = g.measureText(uiText);
+            g.text(uiText, tx + textW - shotLabelW, stripY + (wide ? 31f : 26f),
+                    0xFF7DD3FC);
+            nameWidth = Math.max(50f, textW - shotLabelW - 10f);
+        }
+        fitUiText(g, d.name, wide ? 20f : 17f, nameWidth);
         g.text(d.name, tx, stripY + (wide ? 32f : 27f), 0xFFFFFFFF);
-        g.size(wide ? 12f : 10.5f);
+        fitUiText(g, d.blurb, wide ? 12f : 10.5f, textW);
         g.text(d.blurb, tx, stripY + (wide ? 54f : 46f), 0x99FFFFFF);
+        g.size(wide ? 12f : 10.5f);
         int cdTenths = Math.round(d.cooldown * 100f);
         int mRank = profile.masteryRank(sel);
         int mXp = profile.weaponMasteryXp[sel];
@@ -9785,9 +10511,6 @@ public final class Game {
         } else {
             g.size(wide ? 13f : 11f);
             g.text("Owned", tx, stripY + (wide ? 98f : 86f), 0x889BE86B);
-        }
-        if (textW < 60f) {
-            textW = 60f;
         }
 
         float btnX = viewW - m - rightW - 12f;
@@ -10959,9 +11682,21 @@ public final class Game {
         useCustomArena = true;
         arenaRandom = false;
         profile.setActiveCustomMap(Maps.serializeCustom(customArena));
-        profile.customMapsSaved++;
+        // This field backs the one-time Architect achievement. Counting every
+        // brush tap as another "saved map" made the statistic meaningless.
+        profile.customMapsSaved = Math.max(1, profile.customMapsSaved);
         profile.evaluateAchievements();
-        profile.save();
+        customMapSavePending = true;
+        customMapSaveDelay = 1.25f;
+    }
+
+    private void flushCustomArenaSave() {
+        if (!customMapSavePending) {
+            return;
+        }
+        profile.saveAsync();
+        customMapSavePending = false;
+        customMapSaveDelay = 0f;
     }
 
     private static String arenaHazardTag(Maps.Arena a) {
@@ -12417,6 +13152,32 @@ public final class Game {
             if (barrels[i].active) c++;
         }
         return c;
+    }
+
+    void debugSpawnBarrel(int index, float x, float y, float hp) {
+        Barrel b = barrels[Math.max(0, Math.min(barrels.length - 1, index))];
+        b.active = true;
+        b.x = x;
+        b.y = y;
+        b.vx = b.vy = 0f;
+        b.hp = hp;
+        b.flashT = b.portalCd = 0f;
+        for (int f = 0; f < 4; f++) {
+            b.normalHitSerial[f] = 0;
+            b.whipHitSerial[f] = 0;
+        }
+    }
+
+    float debugBarrelHealth(int index) {
+        return barrels[Math.max(0, Math.min(barrels.length - 1, index))].hp;
+    }
+
+    void debugCheckBarrelMelee(Fighter fighter) {
+        checkBarrelMelee(fighter);
+    }
+
+    void debugUpdateStageInteractives(float dt) {
+        updateStageInteractives(dt);
     }
 
     void debugSpawnPowerOrb(int kind, float x, float y) {

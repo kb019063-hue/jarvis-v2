@@ -47,6 +47,9 @@ public final class Harness {
         };
         Game g = new Game(ctx, host);
         g.resize(1560, 720); // 16:9-ish landscape
+        // Harness is a regression gate, not a random sampler. Seed it so a red
+        // battery can always be reproduced; Fuzz/Sweep cover varied seeds.
+        call(g, "debugSeed", new Class<?>[]{long.class}, 0x4841524E455353L);
         return g;
     }
 

@@ -181,9 +181,13 @@ public final class MainActivity extends Activity {
         a.runOnUiThread(new Runnable() {
             @Override
             public void run() {
-                Diagnostics.get().start(a.getApplicationContext(), session);
-                Diagnostics.get().mark("recording_ui_started");
-                toast("Diagnostics recording started");
+                Diagnostics diagnostics = Diagnostics.get();
+                if (diagnostics.start(a.getApplicationContext(), session)) {
+                    diagnostics.mark("recording_ui_started");
+                    toast("Diagnostics recording started");
+                } else {
+                    toast("Could not start diagnostics recording");
+                }
             }
         });
     }

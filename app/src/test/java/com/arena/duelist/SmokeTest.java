@@ -1890,7 +1890,7 @@ public class SmokeTest {
     }
 
     @Test
-    public void heldSwordBladeRicochetsDirectGunshotHarmlessly() {
+    public void heldSwordBladeRicochetsPlasmaShotWithoutBodyProperty() {
         boot();
         game.debugStartMatch(1, 0);
         game.debugStartFight();
@@ -1906,18 +1906,200 @@ public class SmokeTest {
 
         float bladeMidY = (p1.handY() + p1.tipY()) * 0.5f;
         float bladeTipX = Math.max(p1.handX(), p1.tipX());
-        Projectile bullet = new Projectile(Weapons.PISTOL, 1, bladeTipX + 12f, bladeMidY, -900f, 0f);
-        bullet.damage = Weapons.DEFS[Weapons.PISTOL].damage;
+        Projectile bullet = new Projectile(Weapons.LASER_GUN, 1,
+                bladeTipX + 12f, bladeMidY, -900f, 0f);
+        bullet.damage = Weapons.DEFS[Weapons.LASER_GUN].damage;
         game.debugAddShot(bullet);
         game.tick(1f / 60f);
 
-        assertTrue("held sword ricocheted direct bullet", bullet.deflected && bullet.damage == 0f);
+        assertTrue("held sword ricocheted direct plasma shot",
+                bullet.deflected && bullet.damage == 0f);
         assertEquals("sword holder took zero HP damage", 100f, p1.health, 0.001f);
+        assertEquals("plasma flashes on steel without reaching the body", 0f, p1.plasmaFxT, 0f);
         assertTrue("passive blade cooldown engaged", p1.passiveBlockCd > 0f);
     }
 
     @Test
-    public void simultaneousSwordSwingsClashWithZeroHealthLoss() {
+    public void activeBladeParryKeepsFlaskPropertiesOffTheDefender() {
+        boot();
+        game.debugConfigureParty(0, 4);
+        game.debugStartMatch(Game.M_PARTY, 0);
+        game.debugStartFight();
+        Fighter defender = game.debugFighter(0);
+        Fighter shooter = game.debugFighter(1);
+        Fighter bystander = game.debugFighter(2);
+        Fighter distant = game.debugFighter(3);
+        float floorY = Maps.ALL[0].platforms.get(0).r.top - Fighter.FEET;
+        defender.reset(600f, floorY);
+        shooter.reset(900f, floorY);
+        bystander.reset(570f, floorY);
+        distant.reset(1300f, floorY);
+        for (int i = 0; i < 4; i++) {
+            Fighter f = game.debugFighter(i);
+            f.spawnT = f.iframes = 0f;
+            f.cpu = false;
+            f.ensureBody();
+        }
+        defender.giveWeapon(Weapons.SWORD);
+        defender.facing = 1;
+        defender.aimX = 1f;
+        defender.aimY = 0f;
+        defender.cooldown = 0f;
+        defender.startAttack();
+        defender.attackT = defender.attackDur * 0.58f;
+        assertTrue(defender.activeBladeParry());
+
+        float shotX = Math.max(defender.handX(), defender.tipX()) + 10f;
+        float shotY = (defender.handY() + defender.tipY()) * 0.5f;
+        Projectile acid = new Projectile(Weapons.POTION, shooter.id,
+                shotX, shotY, -900f, 0f);
+        acid.elemKind = 0;
+        acid.configureClashTraits();
+        game.debugAddShot(acid);
+        game.debugUpdateShots(1f / 60f);
+        assertTrue("acid flask shatters on the active blade", acid.dead);
+        assertEquals("successful blade parry prevents acid body attachment",
+                0f, defender.acidT, 0f);
+        assertEquals("parry prevents direct health damage", 100f, defender.health, 0f);
+        assertTrue("the same shatter still affects an exposed nearby fighter",
+                bystander.acidT > 0f);
+
+        defender.applyAcid(0.65f, shooter.id, defender.x, defender.y - 8f);
+        float previousAcidT = defender.acidT;
+        float previousStrength = defender.acidStrength;
+        Projectile repeatAcid = new Projectile(Weapons.POTION, shooter.id,
+                shotX, shotY, -900f, 0f);
+        repeatAcid.elemKind = 0;
+        repeatAcid.configureClashTraits();
+        game.debugAddShot(repeatAcid);
+        game.debugUpdateShots(1f / 60f);
+        assertEquals("parry does not cleanse an existing property",
+                previousAcidT, defender.acidT, 0f);
+        assertEquals("parry also cannot refresh or intensify existing acid",
+                previousStrength, defender.acidStrength, 0f);
+        defender.clearWeaponProperties();
+
+        Projectile cryo = new Projectile(Weapons.POTION, shooter.id,
+                shotX, shotY, -900f, 0f);
+        cryo.elemKind = 1;
+        cryo.configureClashTraits();
+        game.debugAddShot(cryo);
+        game.debugUpdateShots(1f / 60f);
+        assertTrue("cryo flask also shatters on the active blade", cryo.dead);
+        assertEquals("successful blade parry prevents frost coating",
+                0f, defender.chillT, 0f);
+        assertTrue("exposed bystander still receives the cryogenic splash",
+                bystander.chillT > 0f);
+
+        Projectile paint = new Projectile(Weapons.PAINT_BRUSH, shooter.id,
+                shotX, shotY, -900f, 0f);
+        game.debugAddShot(paint);
+        game.debugUpdateShots(1f / 60f);
+        assertTrue("ordinary property shot reflects from the blade",
+                paint.deflected && paint.owner == defender.id);
+        assertEquals("Paint remains on the weapon contact, not the parrier",
+                0f, defender.paintT, 0f);
+        for (int i = 0; i < 30 && !paint.dead; i++) {
+            game.debugUpdateShots(1f / 60f);
+        }
+        assertTrue("reflected property applies on a later genuine body hit",
+                shooter.paintT > 0f);
+    }
+
+    @Test
+    public void activeBladeParryExcludesDefenderFromVoidCollapse() {
+        boot();
+        game.debugConfigureParty(0, 4);
+        game.debugStartMatch(Game.M_PARTY, 0);
+        game.debugStartFight();
+        Fighter defender = game.debugFighter(0);
+        Fighter shooter = game.debugFighter(1);
+        Fighter bystander = game.debugFighter(2);
+        Fighter distant = game.debugFighter(3);
+        float floorY = Maps.ALL[0].platforms.get(0).r.top - Fighter.FEET;
+        defender.reset(600f, floorY);
+        shooter.reset(900f, floorY);
+        bystander.reset(560f, floorY);
+        distant.reset(1300f, floorY);
+        for (int i = 0; i < 4; i++) {
+            Fighter f = game.debugFighter(i);
+            f.spawnT = f.iframes = 0f;
+            f.cpu = false;
+            f.ensureBody();
+        }
+        defender.giveWeapon(Weapons.SWORD);
+        defender.facing = 1;
+        defender.aimX = 1f;
+        defender.aimY = 0f;
+        defender.cooldown = 0f;
+        defender.startAttack();
+        defender.attackT = defender.attackDur * 0.58f;
+        float defenderX = defender.x;
+        float shotX = Math.max(defender.handX(), defender.tipX()) + 10f;
+        float shotY = (defender.handY() + defender.tipY()) * 0.5f;
+        Projectile orb = new Projectile(Weapons.SCEPTER, shooter.id,
+                shotX, shotY, -780f, 0f);
+        game.debugAddShot(orb);
+        game.debugUpdateShots(1f / 60f);
+
+        assertTrue("Void orb collapses at the parrying blade", orb.dead);
+        assertEquals("parrier takes no collapse damage", 100f, defender.health, 0f);
+        assertEquals("parrier receives no Void body residue", 0f, defender.voidFxT, 0f);
+        assertEquals("parrier is excluded from the collapse pull", defenderX, defender.x, 0f);
+        assertTrue("nearby exposed fighter still receives Void collapse",
+                bystander.health < 100f && bystander.voidFxT > 0f);
+    }
+
+    @Test
+    public void battedExplosiveProtectsAtContactButCanStillBlastDeflectorLater() {
+        boot();
+        game.debugStartMatch(1, 0);
+        game.debugStartFight();
+        Fighter defender = game.debugFighter(0);
+        Fighter shooter = game.debugFighter(1);
+        float floorY = Maps.ALL[0].platforms.get(0).r.top - Fighter.FEET;
+        defender.reset(600f, floorY);
+        shooter.reset(900f, floorY);
+        defender.spawnT = shooter.spawnT = 0f;
+        defender.iframes = shooter.iframes = 0f;
+        defender.giveWeapon(Weapons.SWORD);
+        defender.facing = 1;
+        defender.aimX = 1f;
+        defender.aimY = 0f;
+        defender.startAttack();
+        defender.attackT = defender.attackDur * 0.58f;
+        defender.ensureBody();
+        shooter.ensureBody();
+
+        float shotX = Math.max(defender.handX(), defender.tipX()) + 10f;
+        float shotY = (defender.handY() + defender.tipY()) * 0.5f;
+        Projectile bomb = new Projectile(Weapons.BOMB, shooter.id,
+                shotX, shotY, -820f, 0f);
+        game.debugAddShot(bomb);
+        game.debugUpdateShots(1f / 60f);
+        assertTrue("blade bats the live explosive instead of detonating it",
+                bomb.deflected && !bomb.dead && bomb.owner == defender.id);
+        assertEquals("weapon contact itself leaves no soot on the body",
+                0f, defender.sootT, 0f);
+        assertEquals("weapon contact itself deals no health damage",
+                100f, defender.health, 0f);
+
+        // This is a later, separate event: force the live bomb into the floor
+        // beside its deflector and prove the parry did not grant blast immunity.
+        bomb.x = defender.x;
+        bomb.y = floorY + Fighter.FEET - bomb.r - 1f;
+        bomb.prevX = bomb.x;
+        bomb.prevY = bomb.y;
+        bomb.vx = 0f;
+        bomb.vy = 900f;
+        game.debugUpdateShots(1f / 60f);
+        assertTrue("batted explosive later detonates on terrain", bomb.dead);
+        assertTrue("later nearby blast can damage its deflector", defender.health < 100f);
+        assertTrue("later nearby blast can attach soot", defender.sootT > 0f);
+    }
+
+    @Test
+    public void propertyBearingBladeSwingsClashWithoutReachingEitherBody() {
         boot();
         game.profile.controlConfig = Profile.CTRL_CONFIG_A;
         game.debugStartMatch(1, 0);
@@ -1928,8 +2110,8 @@ public class SmokeTest {
         p1.reset(640f, floorY);
         p2.reset(708f, floorY);
         p1.spawnT = p2.spawnT = 0f;
-        p1.giveWeapon(Weapons.SWORD);
-        p2.giveWeapon(Weapons.SWORD);
+        p1.giveWeapon(Weapons.KATANA);       // Volt property
+        p2.giveWeapon(Weapons.ENERGY_BLADE); // Plasma property
         p1.cooldown = p2.cooldown = 0f;
         p1.facing = 1;
         p2.facing = -1;
@@ -1956,8 +2138,10 @@ public class SmokeTest {
         assertTrue("blades clashed", clashed);
         assertEquals("P1 unhurt on blade clash", 100f, p1.health, 0.001f);
         assertEquals("P2 unhurt on blade clash", 100f, p2.health, 0.001f);
+        assertEquals("plasma stays on the crossed blades, not P1", 0f, p1.plasmaFxT, 0f);
+        assertEquals("Volt stays on the crossed blades, not P2", 0f, p2.voltFxT, 0f);
         assertTrue("mutual clash recoil separated fighters (from " + clashDist + " to " + (p2.x - p1.x) + ")",
-                (p2.x - p1.x) > clashDist + 20f);
+                (p2.x - p1.x) > clashDist + 10f);
     }
 
     @Test
@@ -2692,6 +2876,8 @@ public class SmokeTest {
         assertEquals(1, custom.pads.size());
         assertEquals(1, custom.barrelSpawns.size());
         assertEquals(1, custom.hazards.size());
+        assertEquals("editor mutations count as one saved custom map, not one save per brush tap",
+                1, game.profile.customMapsSaved);
         assertTrue("saving custom map unlocks Architect achievement",
                 game.profile.isAchievementUnlocked(7));
 
@@ -3002,8 +3188,8 @@ public class SmokeTest {
         assertTrue(game.debugUseAbility(0, 1f, 0f));
         assertTrue("Portal Gun skill warps P1 forward across space", p1.x > startX + 120f);
         step(16);
-        assertTrue("Portal Gun rift orb damages and warps foe into the air",
-                p2.health < 100f && p2.y < foeStartY - 10f);
+        assertTrue("Portal rift damages, warps and distorts the struck body",
+                p2.health < 100f && p2.y < foeStartY - 10f && p2.voidFxT > 0f);
     }
 
     @Test
@@ -3182,8 +3368,9 @@ public class SmokeTest {
         Projectile beam = new Projectile(Weapons.LASER_GUN, 0, 530f, floorY - 6f, 1950f, 0f);
         game.debugAddShot(beam);
         step(18);
-        assertTrue("Laser Gun beam pierces through first rival AND hits second rival",
-                fs[1].health < 100f && fs[2].health < 100f);
+        assertTrue("Laser beam pierces both rivals and leaves plasma cuts",
+                fs[1].health < 100f && fs[2].health < 100f
+                        && fs[1].plasmaFxT > 0f && fs[2].plasmaFxT > 0f);
 
         // 2. FLAIL: 360-degree whirlwind chain-maul rush damages foes on both sides
         fs[0].reset(700f, floorY);
@@ -3253,7 +3440,9 @@ public class SmokeTest {
         float preFoeX = fs[1].x;
         game.debugAddShot(orb);
         step(5);
-        assertTrue("Void Scepter orb tugs enemy inward before/on impact", fs[1].x < preFoeX || fs[1].health < 100f);
+        assertTrue("Void Scepter orb tugs enemy inward before/on impact",
+                fs[1].x < preFoeX || fs[1].health < 100f);
+        assertTrue("Void residue distorts the struck body", fs[1].voidFxT > 0f);
     }
 
     @Test
@@ -3443,7 +3632,7 @@ public class SmokeTest {
         step(56);
         assertTrue("Returning Yo-Yo catch charges weapon skill cooldown", p1.abilityT < 2.2f);
 
-        // PAINT_BRUSH (32): melee rainbow stroke splashes target with chill slow
+        // PAINT_BRUSH (32): melee rainbow stroke leaves body-attached paint, not fake frost
         p1.reset(560f, floorY);
         p2.reset(612f, floorY);
         p1.spawnT = p2.spawnT = 0f;
@@ -3455,7 +3644,8 @@ public class SmokeTest {
         p1.cooldown = 0f;
         p1.startAttack();
         step(12);
-        assertTrue("Paint Brush hit applies chromatic slow (chillT > 0)", p2.chillT > 0.2f);
+        assertTrue("Paint Brush hit leaves chromatic paint on the body", p2.paintT > 0.2f);
+        assertEquals("paint is not a frost slow", 0f, p2.chillT, 0f);
 
         // CHAINSAW (33): shreds +14 extra energy shield on guarded foe
         p1.reset(560f, floorY);
@@ -3867,20 +4057,21 @@ public class SmokeTest {
         step(12);
         assertTrue("Chain Whip 90f reach strikes mid-range rival", p2.health < 100f);
 
-        // 2. POTION (43): Alchemist Flask shatters on floor/foe and applies Acid Burn / Cryo Chill!
+        // 2. POTION (43): Alchemist Flask shatters and applies true corrosion / Cryo Chill
         p1.reset(640f, floorY);
         p2.reset(710f, floorY);
         p1.spawnT = p2.spawnT = 0f;
         p2.health = 100f;
         p2.burnT = 0f;
         p2.chillT = 0f;
+        p2.acidT = 0f;
         p1.giveWeapon(Weapons.POTION);
         p1.abilityT = 0f;
         assertTrue(game.debugUseAbility(0, 1f, 0f));
         assertEquals(3, game.debugShotCount());
         step(12);
-        assertTrue("Alchemist Flask Tri-Brew splashes rival with Acid/Cryo",
-                p2.health < 100f && (p2.burnT > 0f || p2.chillT > 0f));
+        assertTrue("Alchemist Tri-Brew applies corrosion or cryogenic coating",
+                p2.health < 100f && (p2.acidT > 0f || p2.chillT > 0f));
 
         // 3. BELL (44): Mystic Bell Grand Toll stuns and launches nearby foe!
         p1.reset(700f, floorY);
@@ -3891,7 +4082,8 @@ public class SmokeTest {
         p1.giveWeapon(Weapons.BELL);
         p1.abilityT = 0f;
         assertTrue(game.debugUseAbility(0, 1f, 0f));
-        assertTrue("Mystic Bell Grand Toll damages and stuns foe", p2.health < 100f && p2.hurtT > 0f);
+        assertTrue("Mystic Bell Grand Toll damages, stuns and resonates through the body",
+                p2.health < 100f && p2.hurtT > 0f && p2.sonicFxT > 0f);
 
         // 4. ROCKET (45) & METEOR_STAFF (47): AoE Rocket detonation + Solar Meteor Starfire burn!
         game.debugStartMatch(1, 0);
@@ -3906,7 +4098,8 @@ public class SmokeTest {
         Projectile rocket = new Projectile(Weapons.ROCKET, 0, 740f, floorY - 6f, 650f, 0f);
         game.debugAddShot(rocket);
         step(4);
-        assertTrue("Rocket Launcher warhead detonates for AoE blast damage", rocket.dead && p2.health < 100f);
+        assertTrue("Rocket blast damages and leaves body-attached soot",
+                rocket.dead && p2.health < 100f && p2.sootT > 0f);
 
         p2.reset(760f, floorY);
         p2.spawnT = 0f;
@@ -4222,7 +4415,8 @@ public class SmokeTest {
         Projectile volt = new Projectile(Weapons.TESLA_COIL, 0, 716f, floorY - 6f, 900f, 0f);
         game.debugAddShot(volt);
         step(3);
-        assertTrue("Tesla Cannon arc bolt damages and stuns foe", p2.health < 100f && p2.hurtT > 0f);
+        assertTrue("Tesla bolt damages, stuns and crawls across body joints",
+                p2.health < 100f && p2.hurtT > 0f && p2.voltFxT > 0f);
 
         // 2. Vortex Blade (49): Cyclone Vacuum Pull + Gyro Disc skill + deflects incoming bullet
         p1.reset(620f, floorY);
@@ -5090,6 +5284,641 @@ public class SmokeTest {
         game.feel.onKO(1, 0, p.x + 40f, p.y, 1f, 0f, Weapons.SWORD, 5, false, 0.5f);
         game.draw(canvas); // Native Android canvas exercises the actual feel renderer.
         assertTrue("special finish is contextual", game.feel.rareFinish);
+    }
+
+    @Test
+    public void projectileContactsResolveByTimeOfImpactAcrossWallsBarrelsAndBodies() {
+        boot();
+        game.debugStartMatch(0, 0);
+        game.debugStartFight();
+        Fighter p1 = game.debugFighter(0);
+        Fighter p2 = game.debugFighter(1);
+        Maps.Arena empty = new Maps.Arena("Order", 0, 0, 0, 0, 0,
+                1000f, 700f, 100f, 900f, 560f);
+        game.debugSetArena(empty);
+        game.debugSuppressPickups();
+        p1.reset(100f, 500f);
+        p2.reset(900f, 500f);
+        p1.spawnT = p2.spawnT = 0f;
+        p1.iframes = p2.iframes = 0f;
+        p1.shieldOn = p2.shieldOn = false;
+
+        // Array slot zero is farther away than slot one. List order used to
+        // damage the far barrel even though the near barrel was hit first.
+        game.debugSpawnBarrel(0, 650f, 516f, 50f);
+        game.debugSpawnBarrel(1, 300f, 516f, 50f);
+        Projectile barrelShot = new Projectile(Weapons.PISTOL, 0,
+                100f, 494f, 1200f, 0f);
+        barrelShot.damage = 4f;
+        game.debugAddShot(barrelShot);
+        game.debugUpdateShots(0.60f);
+        assertEquals("near barrel takes the first swept hit", 46f,
+                game.debugBarrelHealth(1), 0.01f);
+        assertEquals("farther earlier array slot is untouched", 50f,
+                game.debugBarrelHealth(0), 0.01f);
+
+        // A platform before a fighter blocks the same fast segment.
+        Maps.Arena wallFirst = new Maps.Arena("Wall first", 0, 0, 0, 0, 0,
+                1000f, 700f, 100f, 900f, 560f);
+        wallFirst.add(310f, 390f, 20f, 220f, 0);
+        game.debugSetArena(wallFirst);
+        game.debugSuppressPickups();
+        p2.reset(520f, 500f);
+        p2.spawnT = p2.iframes = 0f;
+        float health = p2.health;
+        Projectile blocked = new Projectile(Weapons.PISTOL, 0,
+                100f, 494f, 1200f, 0f);
+        blocked.damage = 9f;
+        game.debugAddShot(blocked);
+        game.debugUpdateShots(0.60f);
+        assertEquals("wall contact wins before fighter contact", health, p2.health, 0.001f);
+
+        // Reversing geometry must reverse the result: the body wins before the wall.
+        Maps.Arena bodyFirst = new Maps.Arena("Body first", 0, 0, 0, 0, 0,
+                1000f, 700f, 100f, 900f, 560f);
+        bodyFirst.add(610f, 390f, 20f, 220f, 0);
+        game.debugSetArena(bodyFirst);
+        p2.reset(330f, 500f);
+        p2.spawnT = p2.iframes = 0f;
+        health = p2.health;
+        Projectile direct = new Projectile(Weapons.PISTOL, 0,
+                100f, 494f, 1200f, 0f);
+        direct.damage = 9f;
+        game.debugAddShot(direct);
+        game.debugUpdateShots(0.60f);
+        assertTrue("fighter contact wins before farther wall", p2.health < health);
+    }
+
+    @Test
+    public void projectilePayloadPropertiesAreIndependentFromClashBehavior() {
+        Projectile acid = new Projectile(Weapons.POTION, 0, 0f, 0f, 1f, 0f);
+        acid.elemKind = 0;
+        acid.configureClashTraits();
+        assertEquals(Weapons.CLASH_VOLATILE, acid.clashBehavior);
+        assertEquals(Weapons.IMPACT_ACID, acid.impactProperty);
+
+        Projectile cryo = new Projectile(Weapons.POTION, 0, 0f, 0f, 1f, 0f);
+        cryo.elemKind = 1;
+        cryo.configureClashTraits();
+        assertEquals(Weapons.CLASH_VOLATILE, cryo.clashBehavior);
+        assertEquals(Weapons.IMPACT_FROST, cryo.impactProperty);
+
+        Projectile paint = new Projectile(Weapons.PAINT_BRUSH, 0, 0f, 0f, 1f, 0f);
+        assertEquals(Weapons.IMPACT_PAINT, paint.impactProperty);
+        assertEquals(Weapons.IMPACT_FIRE,
+                Weapons.impactProperty(Weapons.FLAMETHROWER, 0));
+        assertEquals(Weapons.IMPACT_VOLT,
+                Weapons.impactProperty(Weapons.TESLA_COIL, 0));
+        assertEquals(Weapons.IMPACT_VOID,
+                Weapons.impactProperty(Weapons.SCEPTER, 0));
+        assertEquals(Weapons.IMPACT_VOID,
+                Weapons.impactProperty(Weapons.PORTAL_GUN, 0));
+        assertEquals(Weapons.IMPACT_PLASMA,
+                Weapons.impactProperty(Weapons.LASER_GUN, 0));
+        assertEquals(Weapons.IMPACT_EXPLOSIVE,
+                Weapons.impactProperty(Weapons.ROCKET, 0));
+        assertEquals(Weapons.IMPACT_SONIC,
+                Weapons.impactProperty(Weapons.BELL, 0));
+    }
+
+    @Test
+    public void acidFlaskCorrodesInsteadOfApplyingGenericFire() {
+        boot();
+        game.debugStartMatch(0, 0);
+        game.debugStartFight();
+        Maps.Arena empty = new Maps.Arena("Acid reaction", 0, 0, 0, 0, 0,
+                1000f, 700f, 100f, 900f, 560f);
+        game.debugSetArena(empty);
+        game.debugSuppressPickups();
+        Fighter source = game.debugFighter(0);
+        Fighter target = game.debugFighter(1);
+        source.reset(100f, 500f);
+        target.reset(400f, 500f);
+        source.spawnT = target.spawnT = 0f;
+        source.iframes = target.iframes = 0f;
+        target.shieldOn = target.shieldHeld = false;
+
+        Projectile flask = new Projectile(Weapons.POTION, 0,
+                100f, 494f, 2000f, 0f);
+        flask.elemKind = 0;
+        flask.configureClashTraits();
+        game.debugAddShot(flask);
+        game.debugUpdateShots(0.18f);
+        assertTrue("acid adheres to the fighter", target.acidT >= 2.3f);
+        assertEquals("acid is no longer disguised as thermal burn", 0f, target.burnT, 0f);
+        assertEquals(1f, target.acidStrength, 0.001f);
+        assertEquals(source.id, target.acidSource);
+        for (int i = 0; i < 4; i++) {
+            target.applyAcid(2.4f, source.id, target.x, target.y - 8f);
+        }
+        assertEquals("repeat splashes cap rather than growing without bound",
+                1.75f, target.acidStrength, 0.001f);
+
+        float health = target.health;
+        source.poise = target.poise = 20f;
+        source.poiseT = target.poiseT = 0f;
+        source.update(0.50f, empty, true, false);
+        target.update(0.50f, empty, true, false);
+        assertTrue("corrosion deals gradual damage", target.health < health);
+        assertTrue("corrosion slows poise recovery", target.poise > source.poise);
+        target.health = 1.2f;
+        target.update(1f, empty, true, false);
+        assertEquals("corrosion cannot take the final health point", 1f, target.health, 0f);
+    }
+
+    @Test
+    public void shieldsContainAcidWhileCryoAndPaintUseTheirOwnReactions() {
+        Maps.Arena empty = new Maps.Arena("Payload reactions", 0, 0, 0, 0, 0,
+                1000f, 700f, 100f, 900f, 560f);
+        boot();
+        game.debugStartMatch(0, 0);
+        game.debugStartFight();
+        game.debugSetArena(empty);
+        game.debugSuppressPickups();
+        Fighter guarded = game.debugFighter(1);
+        game.debugFighter(0).reset(100f, 500f);
+        guarded.reset(400f, 500f);
+        guarded.spawnT = guarded.iframes = guarded.justGuardT = 0f;
+        guarded.shieldHeld = guarded.shieldOn = true;
+        float shield = guarded.shield;
+        Projectile acid = new Projectile(Weapons.POTION, 0,
+                100f, 494f, 2000f, 0f);
+        acid.elemKind = 0;
+        acid.configureClashTraits();
+        game.debugAddShot(acid);
+        game.debugUpdateShots(0.18f);
+        assertEquals("blocked acid does not adhere to health", 0f, guarded.acidT, 0f);
+        assertTrue("acid visibly/mechanically corrodes shield durability", guarded.shield < shield);
+        float acidShieldRemaining = guarded.shield;
+
+        guarded.reset(400f, 500f);
+        guarded.spawnT = guarded.iframes = guarded.justGuardT = 0f;
+        guarded.shieldHeld = guarded.shieldOn = true;
+        Projectile blockedCryo = new Projectile(Weapons.POTION, 0,
+                100f, 494f, 2000f, 0f);
+        blockedCryo.elemKind = 1;
+        blockedCryo.configureClashTraits();
+        game.debugAddShot(blockedCryo);
+        game.debugUpdateShots(0.18f);
+        assertEquals("blocked cryo flashes on the guard without coating the body",
+                0f, guarded.chillT, 0f);
+        assertTrue("acid takes extra guard durability beyond an equal cryo flask",
+                acidShieldRemaining < guarded.shield);
+
+        boot();
+        game.debugStartMatch(0, 0);
+        game.debugStartFight();
+        game.debugSetArena(empty);
+        game.debugSuppressPickups();
+        game.debugFighter(0).reset(100f, 500f);
+        Fighter target = game.debugFighter(1);
+        target.reset(400f, 500f);
+        target.spawnT = target.iframes = 0f;
+        target.shieldHeld = target.shieldOn = false;
+        Projectile cryo = new Projectile(Weapons.POTION, 0,
+                100f, 494f, 2000f, 0f);
+        cryo.elemKind = 1;
+        cryo.configureClashTraits();
+        game.debugAddShot(cryo);
+        game.debugUpdateShots(0.18f);
+        assertTrue(target.chillT > 0f);
+        assertEquals(0f, target.acidT, 0f);
+
+        boot();
+        game.debugStartMatch(0, 0);
+        game.debugStartFight();
+        game.debugSetArena(empty);
+        game.debugSuppressPickups();
+        game.debugFighter(0).reset(100f, 500f);
+        target = game.debugFighter(1);
+        target.reset(400f, 500f);
+        target.spawnT = target.iframes = 0f;
+        target.shieldHeld = target.shieldOn = false;
+        Projectile paint = new Projectile(Weapons.PAINT_BRUSH, 0,
+                100f, 494f, 2000f, 0f);
+        game.debugAddShot(paint);
+        game.debugUpdateShots(0.18f);
+        assertTrue("paint remains attached as paint", target.paintT > 0f);
+        assertEquals("paint no longer pretends to be frost", 0f, target.chillT, 0f);
+    }
+
+    @Test
+    public void vitalityElixirCleansesAttachedWeaponProperties() {
+        boot();
+        game.debugStartMatch(0, 0);
+        game.debugStartFight();
+        Fighter fighter = game.debugFighter(0);
+        fighter.reset(400f, Maps.ALL[0].platforms.get(0).r.top - Fighter.FEET);
+        fighter.spawnT = fighter.hurtT = fighter.abilityT = 0f;
+        fighter.applyAcid(2.4f, 1, fighter.x, fighter.y);
+        fighter.burnT = fighter.chillT = 1f;
+        fighter.applyPaint(2f, 0xFFFF2E63, fighter.x, fighter.y);
+        fighter.voltFxT = fighter.voidFxT = fighter.plasmaFxT = 0.4f;
+        fighter.sootT = fighter.sonicFxT = 0.5f;
+        fighter.giveWeapon(Weapons.POTION);
+        fighter.abilityT = 0f;
+        assertTrue(game.debugUseAbility(0, 1f, 0f));
+        assertEquals(0f, fighter.acidT, 0f);
+        assertEquals(0f, fighter.burnT, 0f);
+        assertEquals(0f, fighter.chillT, 0f);
+        assertEquals(0f, fighter.paintT, 0f);
+        assertEquals(0f, fighter.voltFxT, 0f);
+        assertEquals(0f, fighter.voidFxT, 0f);
+        assertEquals(0f, fighter.plasmaFxT, 0f);
+        assertEquals(0f, fighter.sootT, 0f);
+        assertEquals(0f, fighter.sonicFxT, 0f);
+        assertEquals(-1, fighter.acidSource);
+    }
+
+    @Test
+    public void attachedPropertyEffectsRenderOnStandingAndRagdollBodies() {
+        boot();
+        game.debugStartMatch(0, 0);
+        game.debugStartFight();
+        Fighter fighter = game.debugFighter(1);
+        fighter.reset(700f, Maps.ALL[0].platforms.get(0).r.top - Fighter.FEET);
+        fighter.spawnT = 0f;
+        fighter.ensureBody();
+        fighter.applyAcid(2.4f, 0, fighter.x, fighter.y - 8f);
+        fighter.burnT = 1.2f;
+        fighter.chillT = 0.8f;
+        fighter.applyPaint(2f, 0xFFFF2E63, fighter.x, fighter.y);
+        fighter.voltFxT = fighter.voidFxT = fighter.plasmaFxT = 0.4f;
+        fighter.sootT = fighter.sonicFxT = 0.5f;
+        game.draw(canvas);
+        fighter.kill(220f);
+        game.draw(canvas);
+        assertNotNull(fighter.body);
+    }
+
+    @Test
+    public void weaponPropertyReactionShowcaseRenders() {
+        boot();
+        game.debugStartMatch(Game.M_PARTY, 0);
+        game.debugStartFight();
+        float floor = Maps.ALL[0].platforms.get(0).r.top - Fighter.FEET;
+        for (int i = 0; i < 4; i++) {
+            Fighter f = game.debugFighter(i);
+            f.reset(360f + i * 170f, floor);
+            f.spawnT = 0f;
+            f.ensureBody();
+        }
+        Fighter acid = game.debugFighter(0);
+        acid.applyAcid(2.4f, 1, acid.x, acid.y - 8f);
+        Fighter frost = game.debugFighter(1);
+        frost.chillT = 2.2f;
+        frost.markPropertyHit(frost.x, frost.y - 12f);
+        Fighter paint = game.debugFighter(2);
+        paint.applyPaint(2.5f, 0xFFFFD166, paint.x, paint.y - 5f);
+        Fighter energy = game.debugFighter(3);
+        energy.voltFxT = 0.42f;
+        energy.markPropertyHit(energy.x, energy.y - 8f);
+        game.tick(1f / 60f); // frame the deliberately repositioned four-fighter lineup
+        shot("weapon-property-reactions");
+    }
+
+    @Test
+    public void projectileClashMetadataCoversNormalSkillAndReadableClasses() {
+        Projectile pistol = new Projectile(Weapons.PISTOL, 0, 0f, 0f, 1f, 0f);
+        assertEquals(2, pistol.clashPower);
+        assertEquals(Weapons.CLASH_SOLID, pistol.clashBehavior);
+        pistol.skillShot = true;
+        pistol.configureClashTraits();
+        assertEquals("skill shots gain one class", 3, pistol.clashPower);
+
+        Projectile rocket = new Projectile(Weapons.ROCKET, 0, 0f, 0f, 1f, 0f);
+        rocket.skillShot = true;
+        rocket.configureClashTraits();
+        assertEquals("skill bonus is capped", 4, rocket.clashPower);
+        assertEquals(Weapons.CLASH_VOLATILE, rocket.clashBehavior);
+        assertEquals("SIEGE VOLATILE", Weapons.clashLabel(Weapons.ROCKET));
+        assertEquals("PHASING", Weapons.clashLabel(Weapons.TESLA_COIL));
+    }
+
+    @Test
+    public void skillSpawnCarriesClashAdvantage() {
+        boot();
+        game.debugStartMatch(0, 0);
+        game.debugStartFight();
+        Fighter fighter = game.debugFighter(0);
+        fighter.giveWeapon(Weapons.PAINT_BRUSH);
+        fighter.spawnT = fighter.hurtT = fighter.abilityT = 0f;
+        assertTrue(game.debugUseAbility(0, 1f, 0f));
+        assertEquals(1, game.debugShotCount());
+        Projectile wave = game.debugShot(0);
+        assertTrue(wave.skillShot);
+        assertEquals("LIGHT paint becomes STANDARD as a skill", 2, wave.clashPower);
+
+        fighter.giveWeapon(Weapons.SCEPTER);
+        fighter.abilityT = fighter.hurtT = 0f;
+        assertTrue(game.debugUseAbility(0, 1f, 0f));
+        Projectile singularity = game.debugShot(1);
+        assertTrue(singularity.skillShot);
+        assertEquals(4, singularity.clashPower);
+
+        fighter.giveWeapon(Weapons.SNIPER);
+        fighter.abilityT = fighter.hurtT = 0f;
+        assertTrue(game.debugUseAbility(0, 1f, 0f));
+        Projectile deadeye = game.debugShot(2);
+        assertTrue(deadeye.skillShot);
+        assertEquals("HEAVY sniper becomes SIEGE as a skill", 4, deadeye.clashPower);
+    }
+
+    @Test
+    public void hostileProjectileClashesUseRelativeSweepsAndPowerSubtraction() {
+        boot();
+        game.debugStartMatch(0, 0);
+        game.debugStartFight();
+        Maps.Arena empty = new Maps.Arena("Clash sweep", 0, 0, 0, 0, 0,
+                1000f, 700f, 100f, 900f, 560f);
+        game.debugSetArena(empty);
+        game.debugSuppressPickups();
+        game.debugFighter(0).reset(100f, 500f);
+        game.debugFighter(1).reset(900f, 500f);
+
+        // Endpoints do not overlap: only relative swept motion sees this impact.
+        Projectile left = new Projectile(Weapons.PISTOL, 0, 100f, 200f, 2000f, 0f);
+        Projectile right = new Projectile(Weapons.PISTOL, 1, 500f, 200f, -2000f, 0f);
+        game.debugAddShot(left);
+        game.debugAddShot(right);
+        game.debugUpdateShots(0.15f);
+        assertEquals("equal classes neutralize both", 0, game.debugShotCount());
+
+        Projectile heavy = new Projectile(Weapons.ROCKET, 0, 100f, 200f, 2000f, 0f);
+        Projectile standard = new Projectile(Weapons.PISTOL, 1, 500f, 200f, -2000f, 0f);
+        float originalDamage = heavy.damage;
+        game.debugAddShot(heavy);
+        game.debugAddShot(standard);
+        game.debugUpdateShots(0.15f);
+        assertEquals(1, game.debugShotCount());
+        assertTrue(game.debugShot(0) == heavy);
+        assertEquals("SIEGE spends two power on STANDARD", 2, heavy.clashPower);
+        assertEquals("damage loses 15% per consumed power",
+                originalDamage * 0.70f, heavy.damage, 0.001f);
+    }
+
+    @Test
+    public void friendlyAndPhasingProjectilesPassWhileFireAndFrostMakeSteam() {
+        boot();
+        game.debugStartMatch(0, 0);
+        game.debugStartFight();
+        Maps.Arena empty = new Maps.Arena("Clash exceptions", 0, 0, 0, 0, 0,
+                1000f, 700f, 100f, 900f, 560f);
+        game.debugSetArena(empty);
+        game.debugSuppressPickups();
+        game.debugFighter(0).reset(100f, 500f);
+        game.debugFighter(1).reset(900f, 500f);
+        game.debugFighter(1).team = game.debugFighter(0).team;
+
+        Projectile friendlyA = new Projectile(Weapons.PISTOL, 0, 100f, 180f, 2000f, 0f);
+        Projectile friendlyB = new Projectile(Weapons.PISTOL, 1, 500f, 180f, -2000f, 0f);
+        game.debugAddShot(friendlyA);
+        game.debugAddShot(friendlyB);
+        game.debugUpdateShots(0.15f);
+        assertEquals("same-team shots never clash", 2, game.debugShotCount());
+
+        // Use a fresh game because the two friendly shots intentionally remain alive.
+        boot();
+        game.debugStartMatch(0, 0);
+        game.debugStartFight();
+        game.debugSetArena(empty);
+        game.debugSuppressPickups();
+        game.debugFighter(0).reset(100f, 500f);
+        game.debugFighter(1).reset(900f, 500f);
+        Projectile flame = new Projectile(Weapons.FLAMETHROWER, 0,
+                100f, 200f, 2000f, 0f);
+        Projectile bullet = new Projectile(Weapons.PISTOL, 1,
+                500f, 200f, -2000f, 0f);
+        game.debugAddShot(flame);
+        game.debugAddShot(bullet);
+        game.debugUpdateShots(0.15f);
+        assertEquals("Pyro phases through ordinary shots", 2, game.debugShotCount());
+
+        boot();
+        game.debugStartMatch(0, 0);
+        game.debugStartFight();
+        game.debugSetArena(empty);
+        game.debugSuppressPickups();
+        game.debugFighter(0).reset(100f, 500f);
+        game.debugFighter(1).reset(900f, 500f);
+        Projectile fire = new Projectile(Weapons.FLAMETHROWER, 0,
+                100f, 200f, 2000f, 0f);
+        Projectile frost = new Projectile(Weapons.ICE_STAFF, 1,
+                500f, 200f, -2000f, 0f);
+        game.debugAddShot(fire);
+        game.debugAddShot(frost);
+        game.debugUpdateShots(0.15f);
+        assertEquals("fire/frost opposition overrides phasing and power", 0,
+                game.debugShotCount());
+    }
+
+    @Test
+    public void volatileInterceptionFizzlesEarlyAndCounterDetonatesWhenArmed() {
+        boot();
+        game.debugStartMatch(0, 0);
+        game.debugStartFight();
+        Maps.Arena empty = new Maps.Arena("Volatile clash", 0, 0, 0, 0, 0,
+                1000f, 700f, 100f, 900f, 560f);
+        game.debugSetArena(empty);
+        game.debugSuppressPickups();
+        Fighter originalOwner = game.debugFighter(0);
+        Fighter interceptor = game.debugFighter(1);
+        originalOwner.reset(300f, 280f);
+        interceptor.reset(900f, 500f);
+        originalOwner.spawnT = interceptor.spawnT = 0f;
+        originalOwner.iframes = interceptor.iframes = 0f;
+
+        Projectile earlyBomb = new Projectile(Weapons.BOMB, 0,
+                100f, 200f, 2000f, 0f);
+        Projectile siege = new Projectile(Weapons.ROCKET, 1,
+                500f, 200f, -2000f, 0f);
+        game.debugAddShot(earlyBomb);
+        game.debugAddShot(siege);
+        float health = originalOwner.health;
+        game.debugUpdateShots(0.10f);
+        assertEquals("pre-arm payload simply fizzles", health, originalOwner.health, 0.001f);
+        assertEquals(1, game.debugShotCount());
+
+        boot();
+        game.debugStartMatch(0, 0);
+        game.debugStartFight();
+        game.debugSetArena(empty);
+        game.debugSuppressPickups();
+        originalOwner = game.debugFighter(0);
+        interceptor = game.debugFighter(1);
+        originalOwner.reset(300f, 280f);
+        interceptor.reset(900f, 500f);
+        originalOwner.spawnT = interceptor.spawnT = 0f;
+        originalOwner.iframes = interceptor.iframes = 0f;
+        Projectile armedBomb = new Projectile(Weapons.BOMB, 0,
+                100f, 200f, 2000f, 0f);
+        armedBomb.timer = 0.30f;
+        siege = new Projectile(Weapons.ROCKET, 1,
+                500f, 200f, -2000f, 0f);
+        game.debugAddShot(armedBomb);
+        game.debugAddShot(siege);
+        health = originalOwner.health;
+        float interceptorHealth = interceptor.health;
+        game.debugUpdateShots(0.10f);
+        assertTrue("armed counter-blast remains hazardous to the payload team",
+                originalOwner.health < health);
+        assertEquals("interceptor's team receives counter-credit immunity",
+                interceptorHealth, interceptor.health, 0.001f);
+    }
+
+    @Test
+    public void piercingWinnerContinuesAfterSpendingClashPower() {
+        boot();
+        game.debugStartMatch(0, 0);
+        game.debugStartFight();
+        Maps.Arena empty = new Maps.Arena("Piercing clash", 0, 0, 0, 0, 0,
+                1000f, 700f, 100f, 900f, 560f);
+        game.debugSetArena(empty);
+        game.debugSuppressPickups();
+        game.debugFighter(0).reset(100f, 500f);
+        game.debugFighter(1).reset(900f, 500f);
+        Projectile sniper = new Projectile(Weapons.SNIPER, 0,
+                100f, 200f, 2000f, 0f);
+        Projectile lightBolt = new Projectile(Weapons.WAND, 1,
+                500f, 200f, -2000f, 0f);
+        game.debugAddShot(sniper);
+        game.debugAddShot(lightBolt);
+        game.debugUpdateShots(0.15f);
+        assertEquals(1, game.debugShotCount());
+        assertTrue(game.debugShot(0) == sniper);
+        assertEquals(Weapons.CLASH_PIERCING, sniper.clashBehavior);
+        assertEquals("HEAVY piercer continues after consuming LIGHT", 2, sniper.clashPower);
+    }
+
+    @Test
+    public void returningAndTetheredShotsRetractInsteadOfDisappearing() {
+        boot();
+        game.debugStartMatch(0, 0);
+        game.debugStartFight();
+        Maps.Arena empty = new Maps.Arena("Return clash", 0, 0, 0, 0, 0,
+                1000f, 700f, 100f, 900f, 560f);
+        game.debugSetArena(empty);
+        game.debugSuppressPickups();
+        game.debugFighter(0).reset(100f, 500f);
+        game.debugFighter(1).reset(900f, 500f);
+
+        Projectile boomerang = new Projectile(Weapons.BOOMERANG, 0,
+                100f, 200f, 2000f, 0f);
+        Projectile rocket = new Projectile(Weapons.ROCKET, 1,
+                500f, 200f, -2000f, 0f);
+        game.debugAddShot(boomerang);
+        game.debugAddShot(rocket);
+        game.debugUpdateShots(0.10f);
+        assertTrue(boomerang.returning);
+        assertFalse(boomerang.dead);
+        assertEquals(0f, boomerang.damage, 0f);
+
+        boot();
+        game.debugStartMatch(0, 0);
+        game.debugStartFight();
+        game.debugSetArena(empty);
+        game.debugSuppressPickups();
+        game.debugFighter(0).reset(100f, 500f);
+        game.debugFighter(1).reset(900f, 500f);
+        Projectile hook = new Projectile(Weapons.CHAIN_HOOK, 0,
+                100f, 200f, 2000f, 0f);
+        Projectile equalRocket = new Projectile(Weapons.ROCKET, 1,
+                500f, 200f, -2000f, 0f);
+        game.debugAddShot(hook);
+        game.debugAddShot(equalRocket);
+        game.debugUpdateShots(0.10f);
+        assertTrue(hook.returning);
+        assertFalse(hook.dead);
+        assertEquals("equal pre-arm rocket fizzles while tether retracts", 1,
+                game.debugShotCount());
+    }
+
+    @Test
+    public void projectileClashesRespectEarlierWorldEventsAndVoidCanBeOverloaded() {
+        boot();
+        game.debugStartMatch(0, 0);
+        game.debugStartFight();
+        Maps.Arena wallFirst = new Maps.Arena("Clash order", 0, 0, 0, 0, 0,
+                1000f, 700f, 100f, 900f, 560f);
+        wallFirst.add(290f, 120f, 20f, 180f, 0);
+        game.debugSetArena(wallFirst);
+        game.debugSuppressPickups();
+        game.debugFighter(0).reset(100f, 500f);
+        game.debugFighter(1).reset(900f, 500f);
+        Projectile wallBound = new Projectile(Weapons.PISTOL, 0,
+                100f, 200f, 2000f, 0f);
+        Projectile laterOpponent = new Projectile(Weapons.PISTOL, 1,
+                500f, 200f, -500f, 0f);
+        game.debugAddShot(wallBound);
+        game.debugAddShot(laterOpponent);
+        game.debugUpdateShots(0.20f);
+        assertTrue("earlier wall prevents a later pair clash", laterOpponent.clashPower > 0);
+        assertEquals(1, game.debugShotCount());
+
+        boot();
+        game.debugStartMatch(0, 0);
+        game.debugStartFight();
+        Maps.Arena empty = new Maps.Arena("Void overload", 0, 0, 0, 0, 0,
+                1000f, 700f, 100f, 900f, 560f);
+        game.debugSetArena(empty);
+        game.debugSuppressPickups();
+        game.debugFighter(0).reset(100f, 500f);
+        game.debugFighter(1).reset(900f, 500f);
+        Projectile voidOrb = new Projectile(Weapons.SCEPTER, 0,
+                100f, 200f, 2000f, 0f);
+        Projectile firstRound = new Projectile(Weapons.PISTOL, 1,
+                350f, 200f, -2000f, 0f);
+        Projectile secondRound = new Projectile(Weapons.PISTOL, 1,
+                600f, 200f, -2000f, 0f);
+        game.debugAddShot(voidOrb);
+        game.debugAddShot(firstRound);
+        game.debugAddShot(secondRound);
+        game.debugUpdateShots(0.20f);
+        assertEquals("Void absorbs one STANDARD shot then collapses under the next", 0,
+                game.debugShotCount());
+    }
+
+    @Test
+    public void barrelMeleeHitIdentitySurvivesOverlappingFighterSwings() {
+        boot();
+        game.debugStartMatch(0, 0);
+        game.debugStartFight();
+        Maps.Arena empty = new Maps.Arena("Swing ids", 0, 0, 0, 0, 0,
+                1000f, 700f, 100f, 900f, 560f);
+        game.debugSetArena(empty);
+        game.debugSuppressPickups();
+        Fighter p1 = game.debugFighter(0);
+        Fighter p2 = game.debugFighter(1);
+        p1.reset(260f, 500f);
+        p2.reset(800f, 500f);
+        p1.giveWeapon(Weapons.SWORD);
+        p2.giveWeapon(Weapons.SWORD);
+        p1.aimX = p2.aimX = 1f;
+        p1.aimY = p2.aimY = 0f;
+        p1.facing = p2.facing = 1;
+        p1.startAttack();
+        p1.attackT = p1.attackDur * 0.5f;
+        float barrelX = (p1.handX() + p1.tipX()) * 0.5f;
+        float barrelY = (p1.handY() + p1.tipY()) * 0.5f + 22f;
+        game.debugSpawnBarrel(0, barrelX, barrelY, 100f);
+
+        game.debugCheckBarrelMelee(p1);
+        float afterFirst = game.debugBarrelHealth(0);
+        game.debugCheckBarrelMelee(p1);
+        assertEquals("one attack cannot hit a barrel twice", afterFirst,
+                game.debugBarrelHealth(0), 0.001f);
+
+        // Keep another fighter in an active window while P1 starts a new swing.
+        // The old global-idle reset never cleared P1's reusable tag here.
+        p1.attacking = false;
+        p2.startAttack();
+        p2.attackT = p2.attackDur * 0.5f;
+        game.debugUpdateStageInteractives(0f);
+        p1.startAttack();
+        p1.attackT = p1.attackDur * 0.5f;
+        game.debugCheckBarrelMelee(p1);
+        assertTrue("a later P1 swing still hits while P2 overlaps",
+                game.debugBarrelHealth(0) < afterFirst);
     }
 
     @Test

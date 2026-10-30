@@ -18,8 +18,9 @@ import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.Locale;
 import java.util.TimeZone;
-import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * Optional on-device soak recorder.
@@ -35,12 +36,19 @@ public final class Diagnostics implements FrameHealth.ReportSink {
     private static final String TAG = "StickDuelist/Diagnostics";
     private static final Diagnostics INSTANCE = new Diagnostics();
     private static final char[] HEX = "0123456789abcdef".toCharArray();
+    /**
+     * Diagnostics are best-effort and must never become an application-sized
+     * memory leak if storage stalls or disappears during a soak.
+     */
+    static final int MAX_PENDING_RECORDS = 256;
 
     public static Diagnostics get() {
         return INSTANCE;
     }
 
-    private final LinkedBlockingQueue<String> queue = new LinkedBlockingQueue<String>();
+    private final ArrayBlockingQueue<String> queue =
+            new ArrayBlockingQueue<String>(MAX_PENDING_RECORDS);
+    private final AtomicInteger droppedRecords = new AtomicInteger();
     private volatile boolean recording;
     private volatile boolean running;
     private WriterThread writerThread;
@@ -93,6 +101,10 @@ public final class Diagnostics implements FrameHealth.ReportSink {
      */
     public synchronized boolean start(Context ctx, String session) {
         stop();
+        if (writerThread != null && writerThread.isAlive()) {
+            Log.w(TAG, "Previous diagnostics writer did not stop; refusing to mix sessions");
+            return false;
+        }
         if (ctx == null) {
             Log.w(TAG, "Cannot start diagnostics without a context");
             return false;
@@ -110,10 +122,11 @@ public final class Diagnostics implements FrameHealth.ReportSink {
             Log.w(TAG, "Could not create diagnostics directory " + dir.getAbsolutePath());
             return false;
         }
-        currentFile = new File(dir, "stick-duelist-soak-" + fileStamp() + ".jsonl");
+        currentFile = uniqueReportFile(dir, fileStamp());
         currentPath = currentFile.getAbsolutePath();
         startMonoNs = System.nanoTime();
         queue.clear();
+        droppedRecords.set(0);
         running = true;
         recording = true;
         writerThread = new WriterThread();
@@ -126,13 +139,24 @@ public final class Diagnostics implements FrameHealth.ReportSink {
 
     /** Flush, write a final event and close the report. Safe to call twice. */
     public synchronized void stop() {
-        if (!recording) {
+        WriterThread t = writerThread;
+        if (!recording && t == null) {
             return;
         }
-        offer(eventLine(elapsedMs(), "recording_stopped"));
+        if (recording) {
+            // Keep two slots for overflow accounting and the terminal marker.
+            // Evicting old samples is preferable to blocking the UI thread.
+            while (queue.remainingCapacity() < 2 && queue.poll() != null) {
+                droppedRecords.incrementAndGet();
+            }
+            int dropped = droppedRecords.getAndSet(0);
+            if (dropped > 0) {
+                queue.offer(droppedLine(elapsedMs(), dropped));
+            }
+            queue.offer(eventLine(elapsedMs(), "recording_stopped"));
+        }
         running = false;
         recording = false;
-        WriterThread t = writerThread;
         if (t != null) {
             t.interrupt();
             try {
@@ -140,8 +164,14 @@ public final class Diagnostics implements FrameHealth.ReportSink {
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             }
+            if (!t.isAlive()) {
+                writerThread = null;
+            } else {
+                // Keep the reference so start() cannot let this worker consume
+                // a later session's queue and append it to the wrong file.
+                Log.w(TAG, "Diagnostics writer did not stop within 2 seconds");
+            }
         }
-        writerThread = null;
         Log.i(TAG, "Diagnostics report closed: " + currentPath);
     }
 
@@ -247,9 +277,9 @@ public final class Diagnostics implements FrameHealth.ReportSink {
         }
     }
 
-    private synchronized void offer(String line) {
-        if (line != null) {
-            queue.offer(line);
+    private void offer(String line) {
+        if (line != null && !queue.offer(line)) {
+            droppedRecords.incrementAndGet();
         }
     }
 
@@ -285,7 +315,13 @@ public final class Diagnostics implements FrameHealth.ReportSink {
                     w.flush();
                 }
             } catch (IOException e) {
-                Log.w(TAG, "Diagnostics writer failed", e);
+                // Do not leave producers feeding a dead consumer forever. The
+                // bounded queue is a final safety net; clearing the recording
+                // flag also makes the in-game status truthful immediately.
+                recording = false;
+                running = false;
+                queue.clear();
+                Log.w(TAG, "Diagnostics writer failed; recording disabled", e);
             } finally {
                 if (w != null) {
                     try {
@@ -364,6 +400,11 @@ public final class Diagnostics implements FrameHealth.ReportSink {
         return b.toString();
     }
 
+    private static String droppedLine(long t, int count) {
+        return "{\"type\":\"event\",\"t\":" + t
+                + ",\"name\":\"records_dropped\",\"count\":" + count + "}";
+    }
+
     private static void appendJsonString(StringBuilder b, String s) {
         if (s == null) {
             return;
@@ -427,7 +468,7 @@ public final class Diagnostics implements FrameHealth.ReportSink {
             return -1f;
         }
         try {
-            Object wm = ctx.getSystemService("window");
+            Object wm = ctx.getSystemService(Context.WINDOW_SERVICE);
             if (wm == null) {
                 return -1f;
             }
@@ -448,9 +489,19 @@ public final class Diagnostics implements FrameHealth.ReportSink {
     }
 
     private static String fileStamp() {
-        SimpleDateFormat f = new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US);
+        SimpleDateFormat f = new SimpleDateFormat("yyyyMMdd-HHmmss-SSS", Locale.US);
         f.setTimeZone(TimeZone.getTimeZone("UTC"));
         return f.format(new Date());
+    }
+
+    /** Never truncate an earlier soak, even across same-millisecond restarts. */
+    private static File uniqueReportFile(File dir, String stamp) {
+        String stem = "stick-duelist-soak-" + stamp;
+        File candidate = new File(dir, stem + ".jsonl");
+        for (int suffix = 2; candidate.exists(); suffix++) {
+            candidate = new File(dir, stem + "-" + suffix + ".jsonl");
+        }
+        return candidate;
     }
 
     private static void closeQuietly(java.io.Closeable c) {

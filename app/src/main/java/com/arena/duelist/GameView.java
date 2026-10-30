@@ -20,7 +20,15 @@ public final class GameView extends SurfaceView implements SurfaceHolder.Callbac
     // Seven fixed steps can consume the 100 ms elapsed cap plus one prior fraction.
     private static final int MAX_STEPS = 7;
 
+    private static final int INPUT_DOWN = 0;
+    private static final int INPUT_MOVE = 1;
+    private static final int INPUT_UP = 2;
+    private static final int INPUT_CANCEL = 3;
+    private static final int INPUT_CAPACITY = 128;
+
     private final Object loopGuard = new Object();
+    private final InputQueue inputQueue = new InputQueue();
+    private final InputSample inputSample = new InputSample();
     private volatile GameThread thread;
     private final Game game;
     private final FrameHealth frameHealth;
@@ -30,6 +38,65 @@ public final class GameView extends SurfaceView implements SurfaceHolder.Callbac
     // A fixed buffer size is not the same thing as the touch/view dimensions.
     private int viewportW, viewportH;
     private int requestedBufferW, requestedBufferH;
+
+    /**
+     * UI input has its own tiny critical section and is consumed by the game
+     * thread. Pointer callbacks therefore never queue behind a long draw while
+     * Game's monitor is held. Overflow collapses to CANCEL so no control can be
+     * left stuck; no per-event objects are allocated.
+     */
+    private static final class InputQueue {
+        private final int[] kind = new int[INPUT_CAPACITY];
+        private final int[] pointer = new int[INPUT_CAPACITY];
+        private final float[] x = new float[INPUT_CAPACITY];
+        private final float[] y = new float[INPUT_CAPACITY];
+        private int head;
+        private int size;
+
+        synchronized boolean offer(int eventKind, int pointerId, float px, float py) {
+            if (size == INPUT_CAPACITY) {
+                head = 0;
+                size = 1;
+                kind[0] = INPUT_CANCEL;
+                pointer[0] = -1;
+                x[0] = y[0] = 0f;
+                return false;
+            }
+            int tail = (head + size) % INPUT_CAPACITY;
+            kind[tail] = eventKind;
+            pointer[tail] = pointerId;
+            x[tail] = px;
+            y[tail] = py;
+            size++;
+            return true;
+        }
+
+        synchronized void cancel() {
+            head = 0;
+            size = 1;
+            kind[0] = INPUT_CANCEL;
+            pointer[0] = -1;
+            x[0] = y[0] = 0f;
+        }
+
+        synchronized boolean poll(InputSample out) {
+            if (size == 0) return false;
+            out.kind = kind[head];
+            out.pointer = pointer[head];
+            out.x = x[head];
+            out.y = y[head];
+            head = (head + 1) % INPUT_CAPACITY;
+            size--;
+            return true;
+        }
+    }
+
+    private static final class InputSample {
+        int kind;
+        int pointer;
+        float x;
+        float y;
+    }
 
     public GameView(Context context) {
         super(context);
@@ -207,8 +274,35 @@ public final class GameView extends SurfaceView implements SurfaceHolder.Callbac
     public void pauseLoop() {
         Diagnostics.get().mark("app_pause");
         foreground = false;
+        inputQueue.cancel();
         game.suspend();
         stopLoop();
+    }
+
+    private void queueInput(int kind, int pointerId, float x, float y) {
+        if (!inputQueue.offer(kind, pointerId, x, y)) {
+            Diagnostics.get().mark("input_queue_overflow");
+        }
+    }
+
+    /** Runs only on duelist-loop, making simulation input single-thread-owned. */
+    private void drainInput() {
+        while (inputQueue.poll(inputSample)) {
+            switch (inputSample.kind) {
+                case INPUT_DOWN:
+                    game.pointerDown(inputSample.pointer, inputSample.x, inputSample.y);
+                    break;
+                case INPUT_MOVE:
+                    game.pointerMove(inputSample.pointer, inputSample.x, inputSample.y);
+                    break;
+                case INPUT_UP:
+                    game.pointerUp(inputSample.pointer, inputSample.x, inputSample.y);
+                    break;
+                default:
+                    game.pointerCancel();
+                    break;
+            }
+        }
     }
 
     @Override
@@ -218,25 +312,25 @@ public final class GameView extends SurfaceView implements SurfaceHolder.Callbac
             case MotionEvent.ACTION_DOWN:
             case MotionEvent.ACTION_POINTER_DOWN: {
                 int i = e.getActionIndex();
-                game.pointerDown(e.getPointerId(i), e.getX(i), e.getY(i));
+                queueInput(INPUT_DOWN, e.getPointerId(i), e.getX(i), e.getY(i));
                 break;
             }
             case MotionEvent.ACTION_MOVE: {
                 int n = e.getPointerCount();
                 for (int i = 0; i < n; i++) {
-                    game.pointerMove(e.getPointerId(i), e.getX(i), e.getY(i));
+                    queueInput(INPUT_MOVE, e.getPointerId(i), e.getX(i), e.getY(i));
                 }
                 break;
             }
             case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_POINTER_UP: {
                 int i = e.getActionIndex();
-                game.pointerUp(e.getPointerId(i), e.getX(i), e.getY(i));
+                queueInput(INPUT_UP, e.getPointerId(i), e.getX(i), e.getY(i));
                 break;
             }
             case MotionEvent.ACTION_CANCEL: {
                 Diagnostics.get().mark("action_cancel");
-                game.pointerCancel();
+                inputQueue.cancel();
                 break;
             }
             default:
@@ -297,43 +391,61 @@ public final class GameView extends SurfaceView implements SurfaceHolder.Callbac
             StepClock clock = new StepClock(System.nanoTime());
             float lastScheduledScale = -1f;
             while (alive && running && thread == this) {
-                long now = System.nanoTime();
-                int steps = clock.advance(now, game.loopPacePercent());
+                long frameStartNs = System.nanoTime();
+                long simulationStartNs = frameStartNs;
+                drainInput();
+                int steps = clock.advance(frameStartNs, game.loopPacePercent());
+                boolean activeMatch = game.wantsHighFrameRate();
                 for (int i = 0; i < steps && alive && running && thread == this; i++) {
                     game.tick(FIXED_DT);
                 }
+                long simulationNs = System.nanoTime() - simulationStartNs;
 
                 if (!alive || !running || thread != this) break;
                 Canvas c = null;
                 boolean drawn = false, posted = false;
+                long surfaceLockNs = 0L, drawNs = 0L, surfacePostNs = 0L;
+                long surfaceLockStartNs = System.nanoTime();
                 try {
                     c = holder.lockCanvas();
+                    surfaceLockNs = System.nanoTime() - surfaceLockStartNs;
                     if (c != null) {
+                        long drawStartNs = System.nanoTime();
                         synchronized (holder) {
                             if (alive && running && thread == this) {
                                 game.drawToSurface(c);
                                 drawn = true;
                             }
                         }
+                        drawNs = System.nanoTime() - drawStartNs;
                     }
                 } catch (IllegalArgumentException | IllegalStateException e) {
+                    surfaceLockNs = System.nanoTime() - surfaceLockStartNs;
                     Log.w("StickDuelist", "Surface unavailable during rendering", e);
                 } finally {
                     if (c != null) {
+                        long postStartNs = System.nanoTime();
                         try {
                             holder.unlockCanvasAndPost(c);
                             posted = true;
                         } catch (IllegalArgumentException | IllegalStateException e) {
                             Log.w("StickDuelist", "Surface unavailable during posting", e);
+                        } finally {
+                            surfacePostNs = System.nanoTime() - postStartNs;
                         }
                     }
                 }
 
-                long spentNs = System.nanoTime() - now;
-                long targetNs = targetFrameIntervalNs(game.wantsHighFrameRate());
+                long targetNs = targetFrameIntervalNs(activeMatch);
                 if (drawn && posted) {
-                    frameHealth.onFrame(spentNs, targetNs);
-                    game.noteFrameTime(spentNs);
+                    long qualityStartNs = System.nanoTime();
+                    game.noteFrameTime(qualityStartNs - frameStartNs);
+                    simulationNs += System.nanoTime() - qualityStartNs;
+                }
+                long spentNs = System.nanoTime() - frameStartNs;
+                if (drawn && posted) {
+                    frameHealth.onFrame(spentNs, targetNs, simulationNs,
+                            surfaceLockNs, drawNs, surfacePostNs);
                     frameHealth.maybeReport(getContext(), Diagnostics.get());
                 }
                 // SurfaceHolder.setFixedSize must run on the UI thread. Read
@@ -351,9 +463,8 @@ public final class GameView extends SurfaceView implements SurfaceHolder.Callbac
                         return;
                     }
                 } else {
-                    // The frame is already over budget. Spinning straight back
-                    // into lockCanvas() pegs a core and starves the UI thread,
-                    // which needs the Game lock for pointer events.
+                    // The frame is already over budget. Yield so lifecycle and
+                    // Surface callbacks still get CPU even on a saturated core.
                     Thread.yield();
                 }
             }

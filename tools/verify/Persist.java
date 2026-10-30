@@ -34,7 +34,8 @@ public final class Persist {
         check("xp persists", q.xp==420, "xp="+q.xp);
         check("shield breaks persist", q.totalShieldBreaks==6, "sb="+q.totalShieldBreaks);
         check("max combo persists", q.maxComboEver==9, "mc="+q.maxComboEver);
-        check("custom map saves persist", q.customMapsSaved==2, "cms="+q.customMapsSaved);
+        check("legacy custom-map mutation counts normalize to one saved-map milestone",
+                q.customMapsSaved==1, "cms="+q.customMapsSaved);
         check("achUnlocked persists & evaluates", q.achUnlocked==0xFF, "au="+q.achUnlocked);
         check("achClaimed persists without auto-claiming", q.achClaimed==0b00000101, "ac="+q.achClaimed);
         check("lastDailyDay persists", q.lastDailyDay==20751L, "day="+q.lastDailyDay);
@@ -96,6 +97,17 @@ public final class Persist {
                         + " cfg=" + bp.controlConfig + " slot=" + bp.customMapSlot);
         check("out-of-range starter falls back to Fists", bp.starter == 0,
                 "starter=" + bp.starter);
+
+        int commits = android.content.MemoryPrefs.COMMIT_COUNT;
+        bp.sound = !bp.sound;
+        bp.saveAsync();
+        check("routine save uses apply without a synchronous commit",
+                android.content.MemoryPrefs.COMMIT_COUNT == commits,
+                "commits=" + android.content.MemoryPrefs.COMMIT_COUNT);
+        bp.saveDurable();
+        check("durability boundary performs exactly one commit",
+                android.content.MemoryPrefs.COMMIT_COUNT == commits + 1,
+                "commits=" + android.content.MemoryPrefs.COMMIT_COUNT);
         System.out.println("checks="+checks+" failures="+fails);
     }
 }

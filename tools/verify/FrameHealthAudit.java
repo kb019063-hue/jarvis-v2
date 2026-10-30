@@ -29,6 +29,8 @@ public final class FrameHealthAudit {
         String report = h.snapshot(new Context());
         check("snapshot includes percentile and platform fields",
                 report.contains("p50=") && report.contains("p95=")
+                        && report.contains("simAvg=") && report.contains("lockAvg=")
+                        && report.contains("drawAvg=") && report.contains("postAvg=")
                         && report.contains("dropped=") && report.contains("battery=")
                         && report.contains("thermal="),
                 report);

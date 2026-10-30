@@ -17,7 +17,9 @@ permissions:
 # lower-versioned APK as "latest" after a newer main run has completed.
 concurrency:
   group: android-apk-${{ github.ref }}
-  cancel-in-progress: false
+  # Superseded PR runs should release expensive emulator capacity immediately;
+  # main/push publication stays serialized so version ordering is preserved.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
@@ -26,26 +28,35 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
         with:
           distribution: temurin
           java-version: '17'
 
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5
         with:
           gradle-version: '8.7'
+
+      - name: Run deterministic headless gameplay battery
+        run: |
+          tools/headless/bootstrap.sh
+          tools/headless/build.sh
+          tools/headless/battery
 
       - name: Check the signing verification guard
         run: tools/test-signing/self-test.sh
 
-      - name: Compile and test
+      # lintDebug evaluates every Android API call against minSdk 24. Keep it
+      # in the same required job as compilation so API-24 regressions cannot
+      # ship just because the API-28 update emulator starts successfully.
+      - name: Compile, test, and lint for minSdk 24
         run: |
           set +e
-          gradle assembleDebug testDebugUnitTest --no-daemon --console=plain > build.log 2>&1
+          gradle assembleDebug testDebugUnitTest lintDebug --no-daemon --console=plain > build.log 2>&1
           code=$?
           tail -n 140 build.log
           exit $code
@@ -82,7 +93,8 @@ jobs:
 
       - name: Verify Android 9 in-place update keeps progress
         if: github.event_name == 'pull_request'
-        uses: reactivecircus/android-emulator-runner@v2
+        timeout-minutes: 25
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
         with:
           api-level: 28
           target: default
@@ -166,16 +178,18 @@ jobs:
 
       - name: Upload test reports
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: android-unit-test-reports
-          path: app/build/test-results/testDebugUnitTest/*.xml
+          name: android-test-and-lint-reports
+          path: |
+            app/build/test-results/testDebugUnitTest/*.xml
+            app/build/reports/lint-results-debug.*
           if-no-files-found: warn
           retention-days: 14
 
       - name: Upload APK
         if: success()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: stick-duelist-debug-apk
           path: app/build/outputs/apk/debug/*.apk

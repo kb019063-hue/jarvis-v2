@@ -12,19 +12,19 @@ From the repository root:
 tools/headless/bootstrap.sh   # once in a fresh environment
 tools/headless/build.sh       # compile stubs, API check, game, probes and test sources
 tools/headless/probe BugRegressions
-tools/headless/battery        # all 42 deterministic probes
+tools/headless/battery        # all 46 deterministic probes
 ```
 
 The toolchain is stored under `$HOME/.toolchain` by default; set `DUELIST_TOOLCHAIN` to use another location. The build checks the application sources against the real API 29 `android.jar`, then compiles/runs headless probes against hand-written Android stubs. Robolectric test sources are typechecked but cannot run in this headless toolchain. Use the Android Gradle/CI path for `assembleDebug` and `testDebugUnitTest`.
 
 ## Selected probes
 
-There are **50 top-level Java probe sources** in this directory. The battery invokes 42 of them; individual probes can also be run through `tools/headless/probe <ClassName> [args...]`. The two native-pixel `RenderSurfaceTest` methods are typechecked here but run only under Android/Robolectric CI, not the no-pixel headless JUnitSuite.
+There are **54 top-level Java probe sources** in this directory. The battery invokes 46 of them; individual probes can also be run through `tools/headless/probe <ClassName> [args...]`. The two native-pixel `RenderSurfaceTest` methods are typechecked here but run only under Android/Robolectric CI, not the no-pixel headless JUnitSuite.
 
 | Probe | Coverage |
 |---|---|
 | `BugRegressions.java` | Focused gameplay, input, map, evasion, Activity keep-awake and audio/TTS regressions; currently 90 checks |
-| `JUnitSuite.java` | Headless execution of 153 JUnit-style test methods mirrored from the app test suite |
+| `JUnitSuite.java` | Headless execution of 175 JUnit-style test methods mirrored from the app test suite |
 | `Harness.java` | Broad deterministic gameplay checks (41 checks) |
 | `Sweep.java` / `Stall.java` / `Soak.java` | Seeded full-match sweeps and long-run termination/stall checks |
 | `Fuzz.java` | 57,600 frames of randomized four-pointer input/state validation, including pointer cancels and resizes |

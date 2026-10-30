@@ -7,6 +7,37 @@ public final class Weapons {
     public static final int RANGED = 1;
     public static final int THROW = 2;
 
+    // Projectile clash capabilities. These describe how a shot behaves rather
+    // than naming a specific counter-weapon, so new weapons can join the
+    // system without extending a brittle pair-by-pair matchup table.
+    public static final int CLASH_NONE = 0;
+    public static final int CLASH_SOLID = 1;
+    public static final int CLASH_PIERCING = 2;
+    public static final int CLASH_RETURNING = 3;
+    public static final int CLASH_TETHERED = 4;
+    public static final int CLASH_VOLATILE = 5;
+    public static final int CLASH_ABSORBING = 6;
+    public static final int CLASH_PHASING = 7;
+
+    public static final int ELEMENT_NONE = 0;
+    public static final int ELEMENT_FIRE = 1;
+    public static final int ELEMENT_FROST = 2;
+    public static final int ELEMENT_VOLT = 3;
+
+    // Material/energy carried into a target. This is deliberately independent
+    // from clash behavior: a volatile flask can corrode a fighter, while its
+    // glass body still resolves against another projectile as VOLATILE.
+    public static final int IMPACT_NONE = 0;
+    public static final int IMPACT_ACID = 1;
+    public static final int IMPACT_FIRE = 2;
+    public static final int IMPACT_FROST = 3;
+    public static final int IMPACT_VOLT = 4;
+    public static final int IMPACT_VOID = 5;
+    public static final int IMPACT_PAINT = 6;
+    public static final int IMPACT_PLASMA = 7;
+    public static final int IMPACT_EXPLOSIVE = 8;
+    public static final int IMPACT_SONIC = 9;
+
     public static final class Def {
         public final String name;
         public final int type;
@@ -186,7 +217,7 @@ public final class Weapons {
             new Def("Cyber Tonfa", MELEE, 11f, 42f, 0.42f, 260f, 0xFF38BDF8, 400, 0f, -1, 0,
                     "Dual guard batons. Release: counter blitz."),
             new Def("Alchemist Flask", THROW, 17.5f, 0f, 0.52f, 290f, 0xFF4ADE80, 640, 960f, 5, 18,
-                    "Splash brew flask. Release: elixir + 3 flasks. 5 ammo."),
+                    "Acid/cryo flasks. Release: elixir + 3 brews. 5 ammo."),
             new Def("Thunder Bell", MELEE, 18.5f, 56f, 0.66f, 450f, 0xFFFBBF24, 800, 0f, -1, 0,
                     "Resonance temple bell. Release: sonic gong."),
             new Def("Rocket Launcher", RANGED, 26f, 0f, 0.68f, 560f, 0xFFFB7185, 1220, 1060f, 4, 19,
@@ -202,6 +233,152 @@ public final class Weapons {
     };
 
     public static final int COUNT = DEFS.length;
+
+    /** Base projectile class before the +1 skill-shot bonus (always capped at four). */
+    public static int clashPower(int weapon) {
+        switch (weapon) {
+            case WAND:
+            case CARDS:
+            case PAINT_BRUSH:
+            case SCROLL:
+            case POTION:
+            case FLAMETHROWER:
+            case TESLA_COIL:
+                return 1;
+            case KUNAI:
+            case BOW:
+            case PISTOL:
+            case ENERGY_BLADE:
+            case ICE_STAFF:
+            case PORTAL_GUN:
+            case GRIMOIRE:
+                return 2;
+            case BOMB:
+            case BOOMERANG:
+            case SHURIKEN:
+            case CROSSBOW:
+            case LASER_GUN:
+            case YOYO:
+            case SNIPER:
+            case LIGHT_WHEELS:
+            case METEOR_STAFF:
+            case VORTEX_BLADE:
+                return 3;
+            case CHAIN_HOOK:
+            case SCEPTER:
+            case ROCKET:
+                return 4;
+            default:
+                return 0;
+        }
+    }
+
+    /** Capability used when a projectile's clash power is depleted. */
+    public static int clashBehavior(int weapon) {
+        switch (weapon) {
+            case CROSSBOW:
+            case LASER_GUN:
+            case SNIPER:
+                return CLASH_PIERCING;
+            case BOOMERANG:
+            case YOYO:
+            case VORTEX_BLADE:
+                return CLASH_RETURNING;
+            case CHAIN_HOOK:
+                return CLASH_TETHERED;
+            case BOMB:
+            case POTION:
+            case ROCKET:
+            case METEOR_STAFF:
+                return CLASH_VOLATILE;
+            case SCEPTER:
+                return CLASH_ABSORBING;
+            case FLAMETHROWER:
+            case TESLA_COIL:
+                return CLASH_PHASING;
+            default:
+                return clashPower(weapon) > 0 ? CLASH_SOLID : CLASH_NONE;
+        }
+    }
+
+    /** Base element; cycling projectiles refine this after they are spawned. */
+    public static int clashElement(int weapon) {
+        switch (weapon) {
+            case FLAMETHROWER:
+            case METEOR_STAFF:
+                return ELEMENT_FIRE;
+            case ICE_STAFF:
+                return ELEMENT_FROST;
+            case TESLA_COIL:
+                return ELEMENT_VOLT;
+            default:
+                return ELEMENT_NONE;
+        }
+    }
+
+    /** Property applied after an unshielded hit; elemKind selects cycling payloads. */
+    public static int impactProperty(int weapon, int elemKind) {
+        switch (weapon) {
+            case POTION:
+                return elemKind == 1 ? IMPACT_FROST : IMPACT_ACID;
+            case GRIMOIRE:
+                return elemKind == 0 ? IMPACT_FIRE
+                        : (elemKind == 1 ? IMPACT_FROST : IMPACT_VOLT);
+            case FLAMETHROWER:
+            case METEOR_STAFF:
+                return IMPACT_FIRE;
+            case ICE_STAFF:
+                return IMPACT_FROST;
+            case TESLA_COIL:
+            case KATANA:
+                return IMPACT_VOLT;
+            case SCEPTER:
+            case PORTAL_GUN:
+                return IMPACT_VOID;
+            case PAINT_BRUSH:
+                return IMPACT_PAINT;
+            case ENERGY_BLADE:
+            case LASER_GUN:
+            case TWINBLADE:
+            case VORTEX_BLADE:
+                return IMPACT_PLASMA;
+            case BOMB:
+            case ROCKET:
+                return IMPACT_EXPLOSIVE;
+            case BATTLE_GUITAR:
+            case BELL:
+                return IMPACT_SONIC;
+            default:
+                return IMPACT_NONE;
+        }
+    }
+
+    public static String clashClassName(int power) {
+        switch (power) {
+            case 1: return "LIGHT";
+            case 2: return "STANDARD";
+            case 3: return "HEAVY";
+            case 4: return "SIEGE";
+            default: return "NO SHOT";
+        }
+    }
+
+    /** Concise, allocation-free capability copy for the arsenal detail card. */
+    public static String clashLabel(int weapon) {
+        int power = clashPower(weapon);
+        if (power == 0) return "MELEE";
+        switch (clashBehavior(weapon)) {
+            case CLASH_PIERCING: return power == 3 ? "HEAVY PIERCING" : "PIERCING";
+            case CLASH_RETURNING: return power == 3 ? "HEAVY RETURNING" : "RETURNING";
+            case CLASH_TETHERED: return "SIEGE TETHERED";
+            case CLASH_VOLATILE:
+                return power == 4 ? "SIEGE VOLATILE"
+                        : (power == 3 ? "HEAVY VOLATILE" : "LIGHT VOLATILE");
+            case CLASH_ABSORBING: return "SIEGE ABSORBING";
+            case CLASH_PHASING: return "PHASING";
+            default: return clashClassName(power);
+        }
+    }
 
     /**
      * Seconds an empty magazine needs before it refills.
