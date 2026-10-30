@@ -677,10 +677,20 @@ public final class Maps {
                 && y - radius >= top && y + radius <= bottom;
     }
 
-    /** Nudges a spawn x onto the nearest platform so nobody starts over a pit. */
+    /**
+     * Nudges a spawn x onto the nearest platform so nobody starts over a pit.
+     *
+     * It also steps sideways out of any hazard that covers the spawn. A custom
+     * map can paint lava or spikes directly over a spawn point, and hazards
+     * ignore spawn invulnerability, so Crown Rush and Arms Race would otherwise
+     * respawn the player into an endless instant-death loop with no way out
+     * except quitting. No curated arena has such an overlap today; this guard
+     * keeps player-built maps playable.
+     */
     public static float safeSpawnX(Arena arena, float x, float spawnY) {
         float bestX = x;
         float bestDist = Float.MAX_VALUE;
+        float left = x, right = x;
         for (int i = 0; i < arena.platforms.size(); i++) {
             Platform pl = arena.platforms.get(i);
             if (pl.r.top < spawnY - 20f) {
@@ -691,9 +701,39 @@ public final class Maps {
             if (dist < bestDist && pl.r.width() > 92f) {
                 bestDist = dist;
                 bestX = cx;
+                left = pl.r.left + 30f;
+                right = pl.r.right - 30f;
+            }
+        }
+        if (arena.hazards.isEmpty() || !spawnInsideHazard(arena, bestX, spawnY)) {
+            return bestX;
+        }
+        // Sweep across the chosen platform for the closest clear standing spot.
+        for (float step = 20f; step <= right - left; step += 20f) {
+            float rightX = bestX + step;
+            if (rightX <= right && !spawnInsideHazard(arena, rightX, spawnY)) {
+                return rightX;
+            }
+            float leftX = bestX - step;
+            if (leftX >= left && !spawnInsideHazard(arena, leftX, spawnY)) {
+                return leftX;
             }
         }
         return bestX;
+    }
+
+    /** True when a standing fighter with feet at spawnY would overlap a hazard. */
+    private static boolean spawnInsideHazard(Arena arena, float x, float spawnY) {
+        float halfW = Fighter.HALF_W;
+        float top = spawnY - Fighter.FEET - Fighter.HEAD;
+        for (int i = 0; i < arena.hazards.size(); i++) {
+            RectF r = arena.hazards.get(i).r;
+            if (x + halfW > r.left && x - halfW < r.right
+                    && spawnY > r.top && top < r.bottom) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static String[] collectNames(Arena[] arr) {
