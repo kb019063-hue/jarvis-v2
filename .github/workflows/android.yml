@@ -137,8 +137,14 @@ jobs:
           gh api -X POST "repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}/comments" \
             -f body="$(cat /tmp/body.md)" > /dev/null || echo "comment post failed"
 
+      # Only main publishes generated art. These PNGs are rendered frames of
+      # animated scenes, so two runs of the same code produce different bytes
+      # for the same image; committing a refresh from a feature branch made
+      # every open pull request conflict with main's own refresh, and the
+      # conflict was in binary files git cannot merge. Feature branches still
+      # get the screenshots as build artefacts and in the commit summary.
       - name: Publish screenshots
-        if: success() && github.event_name != 'pull_request'
+        if: success() && github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: |
           shopt -s nullglob
           files=(app/build/screenshots/*.png)
@@ -156,7 +162,12 @@ jobs:
             exit 0
           fi
           git commit -m "docs: refresh screenshots [skip ci]"
-          git push origin "HEAD:${GITHUB_REF_NAME}"
+          # A human push to main during this run would make the push below a
+          # non-fast-forward; rebase the generated commit onto whatever main is
+          # now and never fail the build over documentation art.
+          git pull --rebase --autostash origin main
+          git push origin HEAD:main \
+            || echo "screenshot push skipped: main moved during the build"
 
       - name: Summarize build
         if: success()

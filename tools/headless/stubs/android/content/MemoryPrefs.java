@@ -6,8 +6,10 @@ import java.util.Map;
 /** In-memory SharedPreferences: same values, no disk. */
 public final class MemoryPrefs implements SharedPreferences {
 
-    /** Diagnostic counter: lets headless probes assert synchronous save coalescing. */
+    /** Diagnostic counters: let headless probes assert save coalescing. */
     public static int COMMIT_COUNT;
+    /** Incremented by every apply(), including the one inside commit(). */
+    public static int APPLY_COUNT;
 
     private final Map<String, Object> values = new HashMap<String, Object>();
 
@@ -63,6 +65,7 @@ public final class MemoryPrefs implements SharedPreferences {
         }
 
         public void apply() {
+            APPLY_COUNT++;
             for (Map.Entry<String, Object> e : pending.entrySet()) {
                 if (e.getValue() == null) {
                     target.remove(e.getKey());
