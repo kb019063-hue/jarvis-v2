@@ -18,6 +18,14 @@ public final class Painter {
     public final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
     public final Paint line = new Paint(Paint.ANTI_ALIAS_FLAG);
     public final Paint text = new Paint(Paint.ANTI_ALIAS_FLAG);
+    /**
+     * Built once. Typeface.create() returns a new object rather than a cached
+     * one, so configure() used to allocate a Typeface on every drawn frame.
+     * The allocation probes only count Path/RectF/Paint/gradients, so that
+     * per-frame garbage was invisible to them.
+     */
+    private static final Typeface BOLD_TEXT =
+            Typeface.create(Typeface.DEFAULT_BOLD, Typeface.BOLD);
     private int alphaScale = 255;
 
     private static final int GRAD_CACHE_SIZE = 24;
@@ -42,7 +50,7 @@ public final class Painter {
         line.setStyle(Paint.Style.STROKE);
         line.setStrokeCap(Paint.Cap.ROUND);
         text.setAntiAlias(true);
-        text.setTypeface(Typeface.create(Typeface.DEFAULT_BOLD, Typeface.BOLD));
+        text.setTypeface(BOLD_TEXT);
         text.setColor(0xFFFFFFFF);
     }
 

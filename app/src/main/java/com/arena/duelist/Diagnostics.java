@@ -51,6 +51,13 @@ public final class Diagnostics implements FrameHealth.ReportSink {
     private final AtomicInteger droppedRecords = new AtomicInteger();
     private volatile boolean recording;
     private volatile boolean running;
+    /**
+     * Guards session state only. Blocking work (joining the writer thread) is
+     * deliberately done outside this lock: mark()/onReport() run on the render
+     * thread, and stop() used to hold the instance monitor for up to two
+     * seconds while waiting for the writer, stalling the game loop.
+     */
+    private final Object stateLock = new Object();
     private WriterThread writerThread;
     private File currentFile;
     private String currentPath = "";
@@ -61,9 +68,14 @@ public final class Diagnostics implements FrameHealth.ReportSink {
     }
 
     /** Remember an application context so export works even before start(). */
-    public synchronized void attach(Context ctx) {
-        if (ctx != null && appContext == null) {
-            appContext = ctx.getApplicationContext();
+    public void attach(Context ctx) {
+        if (ctx == null) {
+            return;
+        }
+        synchronized (stateLock) {
+            if (appContext == null) {
+                appContext = ctx.getApplicationContext();
+            }
         }
     }
 
@@ -71,27 +83,35 @@ public final class Diagnostics implements FrameHealth.ReportSink {
         return recording;
     }
 
-    public synchronized File currentFile() {
-        return currentFile;
+    public File currentFile() {
+        synchronized (stateLock) {
+            return currentFile;
+        }
     }
 
-    public synchronized String currentPath() {
-        return currentPath;
+    public String currentPath() {
+        synchronized (stateLock) {
+            return currentPath;
+        }
     }
 
-    public synchronized String currentFileName() {
-        return currentFile == null ? "stick-duelist-soak.jsonl" : currentFile.getName();
+    public String currentFileName() {
+        synchronized (stateLock) {
+            return currentFile == null ? "stick-duelist-soak.jsonl" : currentFile.getName();
+        }
     }
 
     /** Shortened path for the in-game status line. */
-    public synchronized String shortPath() {
-        if (currentPath.isEmpty()) {
-            return "";
+    public String shortPath() {
+        synchronized (stateLock) {
+            if (currentPath.isEmpty()) {
+                return "";
+            }
+            int keep = 46;
+            return currentPath.length() <= keep
+                    ? currentPath
+                    : "..." + currentPath.substring(currentPath.length() - keep);
         }
-        int keep = 46;
-        return currentPath.length() <= keep
-                ? currentPath
-                : "..." + currentPath.substring(currentPath.length() - keep);
     }
 
     /**
@@ -99,17 +119,17 @@ public final class Diagnostics implements FrameHealth.ReportSink {
      * Android/data/&lt;package&gt;/files/diagnostics/, which a normal file
      * manager can browse. No storage permission is required.
      */
-    public synchronized boolean start(Context ctx, String session) {
-        stop();
-        if (writerThread != null && writerThread.isAlive()) {
-            Log.w(TAG, "Previous diagnostics writer did not stop; refusing to mix sessions");
-            return false;
-        }
+    public boolean start(Context ctx, String session) {
+        // Close any previous session first, then wait for its writer without
+        // holding stateLock: a producer on the render thread must never queue
+        // behind this join.
+        joinWriter(finishSession());
         if (ctx == null) {
             Log.w(TAG, "Cannot start diagnostics without a context");
             return false;
         }
-        appContext = ctx.getApplicationContext();
+        // Directory creation and filename selection touch disk, so they happen
+        // before the lock as well.
         File base = ctx.getExternalFilesDir(null);
         if (base == null) {
             base = ctx.getFilesDir();
@@ -122,57 +142,87 @@ public final class Diagnostics implements FrameHealth.ReportSink {
             Log.w(TAG, "Could not create diagnostics directory " + dir.getAbsolutePath());
             return false;
         }
-        currentFile = uniqueReportFile(dir, fileStamp());
-        currentPath = currentFile.getAbsolutePath();
-        startMonoNs = System.nanoTime();
-        queue.clear();
-        droppedRecords.set(0);
-        running = true;
-        recording = true;
-        writerThread = new WriterThread();
-        writerThread.start();
-        offer(metaLine(ctx, session));
-        offer(eventLine(0L, "recording_started"));
-        Log.i(TAG, "Recording diagnostics to " + currentPath);
-        return true;
+        File report = uniqueReportFile(dir, fileStamp());
+        String path = report.getAbsolutePath();
+        synchronized (stateLock) {
+            if (writerThread != null && writerThread.isAlive()) {
+                Log.w(TAG, "Previous diagnostics writer did not stop; refusing to mix sessions");
+                return false;
+            }
+            appContext = ctx.getApplicationContext();
+            currentFile = report;
+            currentPath = path;
+            startMonoNs = System.nanoTime();
+            queue.clear();
+            droppedRecords.set(0);
+            running = true;
+            recording = true;
+            writerThread = new WriterThread();
+            writerThread.start();
+            offer(metaLine(ctx, session));
+            offer(eventLine(0L, "recording_started"));
+            Log.i(TAG, "Recording diagnostics to " + currentPath);
+            return true;
+        }
     }
 
     /** Flush, write a final event and close the report. Safe to call twice. */
-    public synchronized void stop() {
-        WriterThread t = writerThread;
-        if (!recording && t == null) {
+    public void stop() {
+        joinWriter(finishSession());
+        Log.i(TAG, "Diagnostics report closed: " + currentPath());
+    }
+
+    /**
+     * Flushes the terminal records and marks the session closed. Blocking work
+     * is NOT done here: the caller joins the writer outside stateLock so a
+     * render-thread mark() is never delayed by a slow disk.
+     */
+    private WriterThread finishSession() {
+        synchronized (stateLock) {
+            WriterThread t = writerThread;
+            if (!recording && t == null) {
+                return null;
+            }
+            if (recording) {
+                // Keep two slots for overflow accounting and the terminal marker.
+                // Evicting old samples is preferable to blocking the UI thread.
+                while (queue.remainingCapacity() < 2 && queue.poll() != null) {
+                    droppedRecords.incrementAndGet();
+                }
+                int dropped = droppedRecords.getAndSet(0);
+                if (dropped > 0) {
+                    queue.offer(droppedLine(elapsedMs(), dropped));
+                }
+                queue.offer(eventLine(elapsedMs(), "recording_stopped"));
+            }
+            running = false;
+            recording = false;
+            return t;
+        }
+    }
+
+    /** Waits for one writer outside stateLock and records whether it exited. */
+    private void joinWriter(WriterThread t) {
+        if (t == null) {
             return;
         }
-        if (recording) {
-            // Keep two slots for overflow accounting and the terminal marker.
-            // Evicting old samples is preferable to blocking the UI thread.
-            while (queue.remainingCapacity() < 2 && queue.poll() != null) {
-                droppedRecords.incrementAndGet();
-            }
-            int dropped = droppedRecords.getAndSet(0);
-            if (dropped > 0) {
-                queue.offer(droppedLine(elapsedMs(), dropped));
-            }
-            queue.offer(eventLine(elapsedMs(), "recording_stopped"));
+        t.interrupt();
+        try {
+            t.join(2000L);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
         }
-        running = false;
-        recording = false;
-        if (t != null) {
-            t.interrupt();
-            try {
-                t.join(2000L);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-            }
+        synchronized (stateLock) {
             if (!t.isAlive()) {
-                writerThread = null;
+                if (writerThread == t) {
+                    writerThread = null;
+                }
             } else {
                 // Keep the reference so start() cannot let this worker consume
                 // a later session's queue and append it to the wrong file.
                 Log.w(TAG, "Diagnostics writer did not stop within 2 seconds");
             }
         }
-        Log.i(TAG, "Diagnostics report closed: " + currentPath);
     }
 
     public void close() {
@@ -181,26 +231,30 @@ public final class Diagnostics implements FrameHealth.ReportSink {
 
     /** FrameHealth.ReportSink: receives one 5-second snapshot line. */
     @Override
-    public synchronized void onReport(String snapshot) {
-        if (!recording || snapshot == null) {
-            return;
+    public void onReport(String snapshot) {
+        synchronized (stateLock) {
+            if (!recording || snapshot == null) {
+                return;
+            }
+            offer(reportLine(snapshot, elapsedMs()));
         }
-        offer(reportLine(snapshot, elapsedMs()));
     }
 
     /** Append a timestamped event (pause, cancel, audio failure, user mark...). */
-    public synchronized void mark(String event) {
-        if (!recording || event == null) {
-            return;
+    public void mark(String event) {
+        synchronized (stateLock) {
+            if (!recording || event == null) {
+                return;
+            }
+            offer(eventLine(elapsedMs(), event));
         }
-        offer(eventLine(elapsedMs(), event));
     }
 
     /** Copy the finished report to a SAF Uri (e.g. Downloads or Drive). */
     public boolean copyTo(Uri uri) {
         File src;
         Context ctx;
-        synchronized (this) {
+        synchronized (stateLock) {
             src = currentFile;
             ctx = appContext;
         }
@@ -235,7 +289,7 @@ public final class Diagnostics implements FrameHealth.ReportSink {
      */
     public boolean copyToFile(File dest) {
         File src;
-        synchronized (this) {
+        synchronized (stateLock) {
             src = currentFile;
         }
         if (src == null || !src.exists() || dest == null) {

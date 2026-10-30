@@ -76,6 +76,26 @@ public final class Profile {
     public boolean feelReduceEffects = false;// E3: scale shake / flash / particles
     /** D4: independent records keyed by CPU weapon and difficulty. Loaded lazily. */
     private static final int RIVAL_COUNT = DIFFICULTY_COUNT * Weapons.COUNT;
+    /**
+     * Preference keys are built once. Every commit writes all 50 weapon flags,
+     * all 50 mastery values and up to 100 rival keys, and saveAsync() runs on
+     * the render thread (for example on each Survival/Boss coin award), so
+     * "wm" + i used to allocate ~400 Strings per save for no reason.
+     */
+    private static final String[] KEY_WEAPON = new String[Weapons.COUNT];
+    private static final String[] KEY_MASTERY = new String[Weapons.COUNT];
+    private static final String[] KEY_RIVAL_WINS = new String[RIVAL_COUNT];
+    private static final String[] KEY_RIVAL_LOSSES = new String[RIVAL_COUNT];
+    static {
+        for (int i = 0; i < Weapons.COUNT; i++) {
+            KEY_WEAPON[i] = "w" + i;
+            KEY_MASTERY[i] = "wm" + i;
+        }
+        for (int i = 0; i < RIVAL_COUNT; i++) {
+            KEY_RIVAL_WINS[i] = "rival_w_" + i;
+            KEY_RIVAL_LOSSES[i] = "rival_l_" + i;
+        }
+    }
     private final int[] rivalWins = new int[RIVAL_COUNT];
     private final int[] rivalLosses = new int[RIVAL_COUNT];
     private final boolean[] rivalLoaded = new boolean[RIVAL_COUNT];
@@ -175,8 +195,8 @@ public final class Profile {
         customMapSlots[2] = sp.getString("custom_map_2", "");
         customMapData = customMapSlots[0];
         for (int i = 0; i < Weapons.COUNT; i++) {
-            weaponUnlocked[i] = sp.getBoolean("w" + i, Weapons.DEFS[i].cost == 0);
-            weaponMasteryXp[i] = Math.max(0, sp.getInt("wm" + i, 0));
+            weaponUnlocked[i] = sp.getBoolean(KEY_WEAPON[i], Weapons.DEFS[i].cost == 0);
+            weaponMasteryXp[i] = Math.max(0, sp.getInt(KEY_MASTERY[i], 0));
         }
         if (starter < 0 || starter >= Weapons.COUNT || !weaponUnlocked[starter]) {
             starter = 0;
@@ -404,8 +424,8 @@ public final class Profile {
         if (rivalLoaded[key]) return;
         rivalLoaded[key] = true;
         if (!clearRivalsOnSave) {
-            rivalWins[key] = Math.max(0, sp.getInt("rival_w_" + key, 0));
-            rivalLosses[key] = Math.max(0, sp.getInt("rival_l_" + key, 0));
+            rivalWins[key] = Math.max(0, sp.getInt(KEY_RIVAL_WINS[key], 0));
+            rivalLosses[key] = Math.max(0, sp.getInt(KEY_RIVAL_LOSSES[key], 0));
         }
     }
 
@@ -471,12 +491,12 @@ public final class Profile {
         SharedPreferences.Editor e = sp.edit();
         for (int i = 0; i < RIVAL_COUNT; i++) {
             if (clearRivalsOnSave) {
-                e.remove("rival_w_" + i);
-                e.remove("rival_l_" + i);
+                e.remove(KEY_RIVAL_WINS[i]);
+                e.remove(KEY_RIVAL_LOSSES[i]);
             }
             if (rivalDirty[i]) {
-                e.putInt("rival_w_" + i, rivalWins[i]);
-                e.putInt("rival_l_" + i, rivalLosses[i]);
+                e.putInt(KEY_RIVAL_WINS[i], rivalWins[i]);
+                e.putInt(KEY_RIVAL_LOSSES[i], rivalLosses[i]);
             }
         }
         e.putInt("coins", coins);
@@ -527,8 +547,8 @@ public final class Profile {
         e.putString("custom_map_1", customMapSlots[1] == null ? "" : customMapSlots[1]);
         e.putString("custom_map_2", customMapSlots[2] == null ? "" : customMapSlots[2]);
         for (int i = 0; i < Weapons.COUNT; i++) {
-            e.putBoolean("w" + i, weaponUnlocked[i]);
-            e.putInt("wm" + i, weaponMasteryXp[i]);
+            e.putBoolean(KEY_WEAPON[i], weaponUnlocked[i]);
+            e.putInt(KEY_MASTERY[i], weaponMasteryXp[i]);
         }
         boolean accepted;
         if (durable) {

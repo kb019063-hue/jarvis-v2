@@ -85,6 +85,7 @@ public final class BugRegressions {
         testMidAirRagdollRecovery();
         testDailyBountyLobbyRestoration();
         testCustomArenaRoundTripAndValidation();
+        testSpawnIsNeverInsideAHazard();
         testEvadeDoubleMoveGestures();
         testCancelledEvadeComboReset();
         testTeslaArcShieldBreakBookkeeping();
@@ -428,6 +429,46 @@ public final class BugRegressions {
                         && corrupt.bumpers.isEmpty() && corrupt.lasers.isEmpty() && corrupt.saws.isEmpty(),
                 "platforms=" + corrupt.platforms.size() + " hazards=" + corrupt.hazards.size()
                         + " bumpers=" + corrupt.bumpers.size());
+    }
+
+    /**
+     * 12b. A custom map may paint lava or spikes over a spawn point. Hazards
+     * ignore spawn invulnerability, so Crown Rush / Arms Race would respawn the
+     * player into an endless instant-death loop. safeSpawnX must step the spawn
+     * clear of any hazard, and must leave already-clear spawns untouched.
+     */
+    static void testSpawnIsNeverInsideAHazard() {
+        Maps.Arena clear = Maps.createCustomArena();
+        float feet = clear.spawnAy + Fighter.FEET;
+        float untouched = Maps.safeSpawnX(clear, clear.spawnAx, feet);
+        boolean clearIsClear = true;
+        for (int i = 0; i < clear.hazards.size(); i++) {
+            android.graphics.RectF r = clear.hazards.get(i).r;
+            if (untouched + Fighter.HALF_W > r.left && untouched - Fighter.HALF_W < r.right
+                    && feet > r.top && feet - Fighter.FEET - Fighter.HEAD < r.bottom) {
+                clearIsClear = false;
+            }
+        }
+        check("a hazard-free spawn point is left where the arena put it",
+                Math.abs(untouched - clear.spawnAx) < 1f && clearIsClear,
+                "x=" + untouched + " spawnA=" + clear.spawnAx);
+
+        Maps.Arena blocked = Maps.createCustomArena();
+        blocked.hazards.add(new Maps.Hazard(blocked.spawnAx - 400f, blocked.spawnAy - 40f,
+                800f, 120f, Maps.HAZ_LAVA));
+        float moved = Maps.safeSpawnX(blocked, blocked.spawnAx, blocked.spawnAy + Fighter.FEET);
+        boolean stillInside = false;
+        for (int i = 0; i < blocked.hazards.size(); i++) {
+            android.graphics.RectF r = blocked.hazards.get(i).r;
+            float gy = blocked.spawnAy + Fighter.FEET;
+            if (moved + Fighter.HALF_W > r.left && moved - Fighter.HALF_W < r.right
+                    && gy > r.top && gy - Fighter.FEET - Fighter.HEAD < r.bottom) {
+                stillInside = true;
+            }
+        }
+        check("a spawn point buried in lava is moved clear of it",
+                !stillInside && Math.abs(moved - blocked.spawnAx) > 1f,
+                "x=" + moved + " spawnA=" + blocked.spawnAx);
     }
 
     /** 13. Practical-size double flicks and held nudges both produce a lateral evade. */
