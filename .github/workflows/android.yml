@@ -17,7 +17,9 @@ permissions:
 # lower-versioned APK as "latest" after a newer main run has completed.
 concurrency:
   group: android-apk-${{ github.ref }}
-  cancel-in-progress: false
+  # Superseded PR runs should release expensive emulator capacity immediately;
+  # main/push publication stays serialized so version ordering is preserved.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
@@ -91,6 +93,7 @@ jobs:
 
       - name: Verify Android 9 in-place update keeps progress
         if: github.event_name == 'pull_request'
+        timeout-minutes: 25
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
         with:
           api-level: 28
