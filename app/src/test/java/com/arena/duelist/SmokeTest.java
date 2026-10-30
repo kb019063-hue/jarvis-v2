@@ -5389,7 +5389,7 @@ public class SmokeTest {
         Fighter energy = game.debugFighter(3);
         energy.voltFxT = 0.42f;
         energy.markPropertyHit(energy.x, energy.y - 8f);
-        game.tick(0f); // snap framing to the deliberately repositioned four-fighter lineup
+        game.tick(1f / 60f); // frame the deliberately repositioned four-fighter lineup
         shot("weapon-property-reactions");
     }
 
