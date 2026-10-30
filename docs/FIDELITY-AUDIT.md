@@ -24,7 +24,7 @@ This remains an original offline game inspired by *Supreme Duelist Stickman*, no
 | Local players | 1–4 depending on mode; no network play |
 | Progression | Coins, XP/ranks, mastery, 12 achievements, daily login and Daily Bounty |
 | Rendering | Software Canvas/Surface path, direct reduced Surface buffers where available, bitmap fallback, AUTO/HIGH/BALANCED/PERFORMANCE quality |
-| Tests | 181 authored Robolectric methods in 7 suites; 177 run in the headless mirror; 54 top-level probe sources, 46 in the battery |
+| Tests | 189 authored Robolectric methods in 7 suites; 185 run in the headless mirror; 54 top-level probe sources, 46 in the battery |
 
 ## Findings fixed by this audit
 
@@ -103,7 +103,7 @@ The full Android Gradle build and Robolectric runtime were not rerun locally bec
 
 ### Follow-up remediation verification
 
-After the fixes above, `tools/headless/build.sh` passed with `STUBS=39`, `ANDROID_API_CHECK=29`, `GAME=62`, `HARNESS=118`, `TESTCHECK=17`. The complete 46-probe battery was green in about 77 seconds: `JUnitSuite` ran **177/177**, `BugRegressions` **92/92**, `Persist` **38/38**, `Fuzz` **57,600/0**, and Sweep/Stall remained **1,080/0** each. Android Gradle, `lintDebug`, APK signing and the API-28 update emulator are now required in CI and are recorded by the follow-up GitHub Actions run rather than claimed from this local sandbox. No current physical-device session was run.
+After the fixes above and the projectile-clash follow-up, `tools/headless/build.sh` passed with `STUBS=39`, `ANDROID_API_CHECK=29`, `GAME=62`, `HARNESS=118`, `TESTCHECK=17`. The complete 46-probe battery was green in about 76 seconds: `JUnitSuite` ran **185/185**, `BugRegressions` **92/92**, `Persist` **38/38**, `Fuzz` **57,600/0**, and Sweep/Stall remained **1,080/0** each. Android Gradle, `lintDebug`, APK signing and the API-28 update emulator are required in CI and are recorded by the follow-up GitHub Actions run rather than claimed from this local sandbox. No current physical-device session was run.
 
 ## Gameplay and performance conclusion
 

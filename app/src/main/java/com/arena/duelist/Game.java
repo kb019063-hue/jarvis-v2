@@ -306,13 +306,13 @@ public final class Game {
     private static final String[] GUIDE_ATTACK = {
             "ATTACK: hand or target icon.",
             "Tap/drag to aim while still.",
-            "SKILL: smaller gold-ring icon.",
-            "Tap, hold or drag to use it.",
-            "Each weapon has a skill.",
-            "Skill rings refill after use.",
+            "SKILL is the gold-ring icon.",
+            "Skills refill; shots gain +1.",
+            "Shots: LIGHT to SIEGE.",
+            "Equal cancels; stronger wins.",
+            "Cards show shot behavior.",
             "DOWN on a pickup swaps it.",
-            "Breaking poise knocks down.",
-            "Fighters recover on their own."
+            "Poise breaks cause knockdown."
     };
     private static final String[] GUIDE_CONFIG = {
             "CONFIG A: hold to attack.",
@@ -473,6 +473,11 @@ public final class Game {
     private final TextBuf qualityLabel = new TextBuf(32);
     private final Random rnd = new Random();
     private final ArrayList<Projectile> shots = new ArrayList<Projectile>();
+    /** Sorted projectile-pair contact scratch, grown only when a larger volley first appears. */
+    private int[] shotClashA = new int[32];
+    private int[] shotClashB = new int[32];
+    private float[] shotClashT = new float[32];
+    private int shotClashCount;
     private final ArrayList<Pickup> pickups = new ArrayList<Pickup>();
     /** Previous frame's DOWN input, so a pickup needs a fresh press. */
     private final boolean[] downPrev = new boolean[4];
@@ -3407,6 +3412,7 @@ public final class Game {
             p.color = p.elemKind == 0 ? 0xFF4ADE80 : 0xFF38BDF8;
             f.potionCycle = (f.potionCycle + 1) & 1;
         }
+        p.configureClashTraits();
         shots.add(p);
         if (weapon == Weapons.PISTOL || weapon == Weapons.CROSSBOW) {
             // Muzzle flash, gunsmoke puff, brass spark, and physical shooter recoil.
@@ -3676,7 +3682,7 @@ public final class Game {
                         foe.impulseT = Math.max(foe.impulseT, 0.22f);
                     }
                 }
-                spawnShot(f, w, dirX, dirY, 1.15f, 1.08f);
+                spawnShot(f, w, dirX, dirY, 1.15f, 1.08f, true);
                 break;
             }
             case Weapons.NUNCHUCKS: // Nunchucks: Dragon Flurry rapid dash-kick combo
@@ -3693,7 +3699,7 @@ public final class Game {
             case Weapons.PAINT_BRUSH: // Paint Brush: surging Chromatic Wave + rainbow slash
                 f.swingBoost = 1.25f;
                 f.startAttack();
-                spawnShot(f, w, dirX, dirY, 1.05f, 1.0f);
+                spawnShot(f, w, dirX, dirY, 1.05f, 1.0f, true);
                 fx.sparks(f.x + dirX * 26f, f.y - 6f, 0xFFFF2E63, 10, 220f);
                 fx.sparks(f.x + dirX * 26f, f.y - 6f, 0xFFFFD166, 10, 220f);
                 break;
@@ -3703,7 +3709,7 @@ public final class Game {
                 fx.sparks(f.x + dirX * 24f, f.y - 4f, 0xFFFFB703, 18, 280f);
                 break;
             case Weapons.SNIPER: // Sniper Rifle: overcharged Deadeye rail round + recoil backflip vault
-                spawnShot(f, w, dirX, dirY, 1.25f, 1.12f);
+                spawnShot(f, w, dirX, dirY, 1.25f, 1.12f, true);
                 f.vx = -dirX * 350f;
                 f.vy = -330f;
                 f.onGround = false;
@@ -4949,10 +4955,336 @@ public final class Game {
         return false;
     }
 
-    private void updateShots(float dt) {
-        for (int i = shots.size() - 1; i >= 0; i--) {
+    /**
+     * Resolves hostile projectile pairs on their relative swept segments before
+     * the ordinary world/body pass. Events are insertion-sorted by contact time
+     * so a shot can win an early clash and still hit a later wall, blade or body.
+     */
+    private void resolveProjectileClashes(int count, float dt) {
+        shotClashCount = 0;
+        for (int i = 0; i < count; i++) {
             Projectile p = shots.get(i);
-            p.update(dt);
+            p.clashWorldT = canProjectileClash(p) ? earliestNonProjectileContactT(p) : -1f;
+        }
+        for (int i = 0; i < count; i++) {
+            Projectile a = shots.get(i);
+            if (!canProjectileClash(a)) continue;
+            for (int j = i + 1; j < count; j++) {
+                Projectile b = shots.get(j);
+                if (!canProjectileClash(b) || !hostileProjectileTeams(a, b)
+                        || !projectileBehaviorsCanClash(a, b)) {
+                    continue;
+                }
+                float t = projectilePairContactT(a, b);
+                // An exact tie belongs to the existing world/body resolver;
+                // projectile pairs only pre-empt chronologically later contacts.
+                if (t < 0f || t >= a.clashWorldT || t >= b.clashWorldT) {
+                    continue;
+                }
+                insertShotClash(i, j, t);
+            }
+        }
+
+        for (int e = 0; e < shotClashCount; e++) {
+            Projectile a = shots.get(shotClashA[e]);
+            Projectile b = shots.get(shotClashB[e]);
+            if (!canProjectileClash(a) || !canProjectileClash(b)
+                    || !hostileProjectileTeams(a, b)
+                    || !projectileBehaviorsCanClash(a, b)) {
+                continue;
+            }
+            float t = shotClashT[e];
+            float ax = a.prevX + (a.x - a.prevX) * t;
+            float ay = a.prevY + (a.y - a.prevY) * t;
+            float bx = b.prevX + (b.x - b.prevX) * t;
+            float by = b.prevY + (b.y - b.prevY) * t;
+            float ix = (ax + bx) * 0.5f;
+            float iy = (ay + by) * 0.5f;
+            resolveProjectileClash(a, b, ix, iy, t, dt);
+        }
+    }
+
+    private boolean canProjectileClash(Projectile p) {
+        return !p.dead && p.damage > 0f && p.special != 13
+                && p.clashPower > 0 && p.clashCooldown <= 0f;
+    }
+
+    private boolean hostileProjectileTeams(Projectile a, Projectile b) {
+        if (a.owner == b.owner) return false;
+        if (a.owner >= 0 && a.owner < activeFighterCount
+                && b.owner >= 0 && b.owner < activeFighterCount) {
+            return fighters[a.owner].team != fighters[b.owner].team;
+        }
+        return true;
+    }
+
+    private boolean projectileBehaviorsCanClash(Projectile a, Projectile b) {
+        if (fireFrostOpposition(a, b)) return true;
+        return a.clashBehavior != Weapons.CLASH_PHASING
+                && b.clashBehavior != Weapons.CLASH_PHASING;
+    }
+
+    private boolean fireFrostOpposition(Projectile a, Projectile b) {
+        return (a.clashElement == Weapons.ELEMENT_FIRE
+                && b.clashElement == Weapons.ELEMENT_FROST)
+                || (a.clashElement == Weapons.ELEMENT_FROST
+                && b.clashElement == Weapons.ELEMENT_FIRE);
+    }
+
+    private float projectilePairContactT(Projectile a, Projectile b) {
+        float x0 = a.prevX - b.prevX;
+        float y0 = a.prevY - b.prevY;
+        float x1 = a.x - b.x;
+        float y1 = a.y - b.y;
+        float radius = a.r + b.r;
+        return Projectile.segmentCircleEntry(x0, y0, x1, y1, 0f, 0f, radius);
+    }
+
+    private void insertShotClash(int a, int b, float t) {
+        ensureShotClashCapacity(shotClashCount + 1);
+        int at = shotClashCount;
+        while (at > 0) {
+            int prev = at - 1;
+            if (shotClashT[prev] < t
+                    || (shotClashT[prev] == t && (shotClashA[prev] < a
+                    || (shotClashA[prev] == a && shotClashB[prev] <= b)))) {
+                break;
+            }
+            shotClashA[at] = shotClashA[prev];
+            shotClashB[at] = shotClashB[prev];
+            shotClashT[at] = shotClashT[prev];
+            at--;
+        }
+        shotClashA[at] = a;
+        shotClashB[at] = b;
+        shotClashT[at] = t;
+        shotClashCount++;
+    }
+
+    private void ensureShotClashCapacity(int wanted) {
+        if (wanted <= shotClashA.length) return;
+        int size = Math.max(wanted, shotClashA.length * 2);
+        int[] nextA = new int[size];
+        int[] nextB = new int[size];
+        float[] nextT = new float[size];
+        System.arraycopy(shotClashA, 0, nextA, 0, shotClashCount);
+        System.arraycopy(shotClashB, 0, nextB, 0, shotClashCount);
+        System.arraycopy(shotClashT, 0, nextT, 0, shotClashCount);
+        shotClashA = nextA;
+        shotClashB = nextB;
+        shotClashT = nextT;
+    }
+
+    /** Existing non-projectile events bound the pair pre-pass on the same segment. */
+    private float earliestNonProjectileContactT(Projectile p) {
+        if (p.dead) return -1f;
+        float first = Float.MAX_VALUE;
+        if (p.bumperCd <= 0f) {
+            for (int i = 0, n = arena.bumpers.size(); i < n; i++) {
+                Maps.Bumper b = arena.bumpers.get(i);
+                float t = Projectile.segmentCircleEntry(p.prevX, p.prevY, p.x, p.y,
+                        b.x, b.y, b.r + p.r);
+                if (t >= 0f) first = Math.min(first, t);
+            }
+        }
+        if (p.portalCd <= 0f) {
+            for (int i = 0, n = arena.portals.size(); i < n; i++) {
+                Maps.PortalPair pair = arena.portals.get(i);
+                float at = Projectile.segmentCircleEntry(p.prevX, p.prevY, p.x, p.y,
+                        pair.ax, pair.ay, 28f);
+                float bt = Projectile.segmentCircleEntry(p.prevX, p.prevY, p.x, p.y,
+                        pair.bx, pair.by, 28f);
+                if (at >= 0f) first = Math.min(first, at);
+                if (bt >= 0f) first = Math.min(first, bt);
+            }
+        }
+        if (!(p.returning && (p.special == 3 || p.special == 4 || p.special == 10))) {
+            for (int i = 0, n = arena.platforms.size(); i < n; i++) {
+                float t = Projectile.segmentRectEntry(arena.platforms.get(i).r,
+                        p.prevX, p.prevY, p.x, p.y, p.r);
+                if (t >= 0f) first = Math.min(first, t);
+            }
+        }
+        if (p.damage > 0f) {
+            for (int i = 0; i < barrels.length; i++) {
+                Barrel barrel = barrels[i];
+                if (!barrel.active) continue;
+                float t = Projectile.segmentCircleEntry(p.prevX, p.prevY, p.x, p.y,
+                        barrel.x, barrel.y - 22f, p.r + 25f);
+                if (t >= 0f) first = Math.min(first, t);
+            }
+        }
+
+        Fighter self = fighters[Math.max(0, Math.min(3, p.owner))];
+        boolean baseCanHit = p.damage > 0f
+                && ((p.special != 3 && p.special != 10)
+                || (!p.hitThisPass && p.hitCount < 2))
+                && (p.special != 8 || p.hitCount < 2);
+        for (int i = 0; i < activeFighterCount; i++) {
+            Fighter candidate = fighters[i];
+            if (candidate.team == self.team) continue;
+            if (baseCanHit && !candidate.dead && p.owner != candidate.id
+                    && !(p.special == 8 && candidate.id == p.lastHitId)
+                    && !(candidate.iframes > 0f && (p.special != 1 || candidate.evadeT > 0f))) {
+                float t = projectileContactT(candidate, p);
+                if (t >= 0f) first = Math.min(first, t);
+            }
+            float deflectT = deflectionContactT(candidate, p);
+            if (deflectT >= 0f) first = Math.min(first, deflectT);
+        }
+        return first;
+    }
+
+    private void resolveProjectileClash(Projectile a, Projectile b,
+                                        float x, float y, float eventT, float dt) {
+        if (fireFrostOpposition(a, b)) {
+            fx.dust(x, y, 0xCCF8FAFC, 12, 72f);
+            fx.sparks(x, y, 0xFFBAE6FD, 12, 180f);
+            fx.ring(x, y, 0xFFF8FAFC, 24f, 0.30f);
+            fx.floatText(x, y - 22f, "STEAM!", 0xFFF8FAFC);
+            sfx(SoundFx.SHIELD);
+            depleteClashProjectile(a, b.owner, x, y, eventT, dt, true);
+            depleteClashProjectile(b, a.owner, x, y, eventT, dt, true);
+            return;
+        }
+
+        int aPower = a.clashPower;
+        int bPower = b.clashPower;
+        fx.sparks(x, y, a.color, 8 + bPower * 2, 190f + 24f * aPower);
+        fx.sparks(x, y, b.color, 8 + aPower * 2, 190f + 24f * bPower);
+        fx.ring(x, y, 0xFFFFFFFF, 15f + 3f * Math.max(aPower, bPower), 0.22f);
+        sfx(SoundFx.SHIELD);
+        shake = Math.max(shake, 1.5f + Math.max(aPower, bPower));
+
+        if (aPower == bPower) {
+            fx.floatText(x, y - 22f, "CLASH!", 0xFFFFFFFF);
+            // Either volatile payload may transfer credit while depleting, so
+            // preserve both original owners before resolving the pair.
+            int aOwner = a.owner;
+            int bOwner = b.owner;
+            depleteClashProjectile(a, bOwner, x, y, eventT, dt, false);
+            depleteClashProjectile(b, aOwner, x, y, eventT, dt, false);
+            return;
+        }
+
+        Projectile winner = aPower > bPower ? a : b;
+        Projectile loser = winner == a ? b : a;
+        int consumed = loser.clashPower;
+        winner.clashPower = Math.max(0, winner.clashPower - consumed);
+        winner.damage *= Math.max(0.35f, 1f - 0.15f * consumed);
+        if (winner.clashBehavior == Weapons.CLASH_ABSORBING) {
+            fx.floatText(x, y - 22f, "ABSORB!", 0xFF48CAE4);
+            fx.ring(x, y, 0xFFB5179E, 28f, 0.28f);
+        } else if (winner.clashBehavior == Weapons.CLASH_PIERCING) {
+            fx.floatText(x, y - 22f, "PIERCE!", winner.color);
+        } else {
+            fx.floatText(x, y - 22f, "BREAK!", winner.color);
+        }
+        depleteClashProjectile(loser, winner.owner, x, y, eventT, dt, false);
+    }
+
+    private void depleteClashProjectile(Projectile p, int counterOwner,
+                                        float x, float y, float eventT, float dt,
+                                        boolean suppressVolatile) {
+        p.clashPower = 0;
+        p.x = x;
+        p.y = y;
+        if (p.clashBehavior == Weapons.CLASH_RETURNING
+                || p.clashBehavior == Weapons.CLASH_TETHERED) {
+            p.prevX = x;
+            p.prevY = y;
+            p.returning = true;
+            p.hitThisPass = true;
+            p.damage = 0f;
+            p.life = Math.max(p.life,
+                    p.clashBehavior == Weapons.CLASH_TETHERED ? 1.25f : 0.80f);
+            p.clashCooldown = 0.12f;
+            fx.floatText(x, y - 22f,
+                    p.clashBehavior == Weapons.CLASH_TETHERED ? "RETRACT!" : "RETURN!",
+                    p.color);
+            return;
+        }
+        if (p.clashBehavior == Weapons.CLASH_VOLATILE && !suppressVolatile) {
+            float timerAtContact = p.timer - dt + dt * eventT;
+            if (timerAtContact >= volatileArmTime(p)) {
+                counterDetonate(p, counterOwner);
+            } else {
+                p.dead = true;
+                fx.floatText(x, y - 22f, "FIZZLE!", 0xFFCBD5E1);
+                fx.dust(x, y, 0xAA94A3B8, 6, 48f);
+            }
+            return;
+        }
+        if (p.clashBehavior == Weapons.CLASH_ABSORBING) {
+            implodeSingularity(p, null);
+            fx.floatText(x, y - 22f, "COLLAPSE!", 0xFFB5179E);
+        }
+        p.dead = true;
+    }
+
+    private float volatileArmTime(Projectile p) {
+        if (p.weapon == Weapons.ROCKET) return 0.12f;
+        if (p.weapon == Weapons.POTION) return 0.16f;
+        if (p.weapon == Weapons.METEOR_STAFF) return 0.20f;
+        return 0.18f;
+    }
+
+    /** Reduced hostile blast credited to the projectile that intercepted the payload. */
+    private void counterDetonate(Projectile p, int counterOwner) {
+        p.owner = Math.max(0, Math.min(3, counterOwner));
+        p.dead = true;
+        sfx(SoundFx.KO);
+        fx.ring(p.x, p.y, p.color, 38f, 0.38f);
+        fx.ring(p.x, p.y, 0xFFFFE38A, 21f, 0.28f);
+        fx.sparks(p.x, p.y, p.color, 20, 330f);
+        fx.floatText(p.x, p.y - 24f, "COUNTER!", 0xFFFFE38A);
+        shake = Math.max(shake, 7f);
+        Fighter owner = fighters[p.owner];
+        float maxDamage = Math.max(4f, p.damage * 0.45f);
+        for (int i = 0; i < activeFighterCount; i++) {
+            Fighter f = fighters[i];
+            if (f.dead || f.iframes > 0f || f == owner || f.team == owner.team) continue;
+            float dx = f.x - p.x;
+            float dy = (f.y - 6f) - p.y;
+            float d = (float) Math.hypot(dx, dy);
+            if (d < 86f) {
+                float strength = 1f - d / 86f;
+                boolean shielded = f.shieldOn && f.shield > 0f;
+                float dealt = f.damage(maxDamage * (0.35f + strength * 0.65f),
+                        (dx >= 0f ? 1f : -1f) * (120f + 230f * strength),
+                        -70f - 150f * strength, false);
+                recordProjectileHit(owner, f, dealt, shielded, p, true);
+            }
+        }
+        for (int i = 0; i < barrels.length; i++) {
+            Barrel b = barrels[i];
+            if (b.active && Math.hypot(b.x - p.x, (b.y - 16f) - p.y) < 86f) {
+                detonateBarrel(b, p.owner);
+            }
+        }
+    }
+
+    private void updateShots(float dt) {
+        // Advance every shot before resolving any one of them. This gives the
+        // pair pre-pass both complete swept segments and removes list order
+        // from high-speed head-on clashes.
+        int existingShotCount = shots.size();
+        for (int i = existingShotCount - 1; i >= 0; i--) {
+            shots.get(i).update(dt);
+        }
+        resolveProjectileClashes(existingShotCount, dt);
+
+        // Only shots present at frame start participate in this update. Turret
+        // bolts appended below begin moving on the next frame, as before.
+        for (int i = existingShotCount - 1; i >= 0; i--) {
+            Projectile p = shots.get(i);
+            if (p.dead) {
+                if (p.special == 13) {
+                    fx.sparks(p.x, p.y, 0xFF94A3B8, 8, 140f);
+                }
+                shots.remove(i);
+                continue;
+            }
 
             Fighter self = fighters[Math.max(0, Math.min(3, p.owner))];
             // Look ahead while a projectile is in flight, including skill
@@ -4977,6 +5309,9 @@ public final class Game {
                     bolt.damage = 9.5f;
                     bolt.knock = 175f;
                     bolt.color = 0xFF38BDF8;
+                    // Turret ammunition is deliberately LIGHT even though a
+                    // hand-fired pistol round is STANDARD.
+                    bolt.clashPower = bolt.clashMaxPower = 1;
                     shots.add(bolt);
                     fx.sparks(p.x, p.y, 0xFF38BDF8, 6, 150f);
                     sfx(SoundFx.THROW);
@@ -5014,7 +5349,7 @@ public final class Game {
                     p.angle = (float) Math.atan2(p.vy, p.vx);
                 }
             }
-            if (p.special == 3 && p.damage > 0f) {
+            if (p.special == 3 && (p.damage > 0f || p.returning)) {
                 if (!p.returning && p.timer > 0.45f) {
                     p.returning = true;
                     p.hitThisPass = false; // fresh pass on the way back
@@ -5030,7 +5365,7 @@ public final class Game {
                     }
                 }
             }
-            if (p.special == 10 && p.damage > 0f) {
+            if (p.special == 10 && (p.damage > 0f || p.returning)) {
                 if (!p.returning && p.timer > 0.42f) {
                     p.returning = true;
                     p.hitThisPass = false;
@@ -5050,6 +5385,18 @@ public final class Game {
                         p.dead = true;
                     }
                 }
+            }
+            // A Chain Hook depleted by a projectile clash retracts along its
+            // tether instead of popping out of existence.
+            if (p.special == 4 && p.returning) {
+                float hx = self.dead ? self.x : self.handX();
+                float hy = self.dead ? (self.y - 6f) : self.handY();
+                float dx = hx - p.x;
+                float dy = hy - p.y;
+                float len = (float) Math.sqrt(dx * dx + dy * dy) + 0.001f;
+                p.vx = dx / len * 1120f;
+                p.vy = dy / len * 1120f;
+                if (len < 28f) p.dead = true;
             }
             if (p.special == 9 && p.damage > 0f) {
                 for (int fi = 0; fi < activeFighterCount; fi++) {
@@ -5110,7 +5457,7 @@ public final class Game {
 
             float wallT = Float.MAX_VALUE;
             RectF wallRect = null;
-            if (!((p.special == 3 || p.special == 10) && p.returning)) {
+            if (!(p.returning && (p.special == 3 || p.special == 4 || p.special == 10))) {
                 for (int k = 0; k < arena.platforms.size(); k++) {
                     RectF candR = arena.platforms.get(k).r;
                     float impactT = Projectile.segmentRectEntry(candR,
@@ -9869,11 +10216,21 @@ public final class Game {
 
         float tx = iconCx + iconR + 16f;
         float rightW = Math.min(230f, viewW * 0.30f);
-        float textW = viewW - m * 2f - (tx - m) - rightW - 24f;
-        g.size(wide ? 20f : 17f);
+        float textW = Math.max(60f, viewW - m * 2f - (tx - m) - rightW - 24f);
+        float nameWidth = textW;
+        if (Weapons.clashPower(sel) > 0) {
+            uiText.clear().append("SHOT \u00b7 ").append(Weapons.clashLabel(sel));
+            fitUiText(g, uiText, wide ? 9.5f : 8.5f, textW * 0.48f);
+            float shotLabelW = g.measureText(uiText);
+            g.text(uiText, tx + textW - shotLabelW, stripY + (wide ? 31f : 26f),
+                    0xFF7DD3FC);
+            nameWidth = Math.max(50f, textW - shotLabelW - 10f);
+        }
+        fitUiText(g, d.name, wide ? 20f : 17f, nameWidth);
         g.text(d.name, tx, stripY + (wide ? 32f : 27f), 0xFFFFFFFF);
-        g.size(wide ? 12f : 10.5f);
+        fitUiText(g, d.blurb, wide ? 12f : 10.5f, textW);
         g.text(d.blurb, tx, stripY + (wide ? 54f : 46f), 0x99FFFFFF);
+        g.size(wide ? 12f : 10.5f);
         int cdTenths = Math.round(d.cooldown * 100f);
         int mRank = profile.masteryRank(sel);
         int mXp = profile.weaponMasteryXp[sel];
@@ -9901,9 +10258,6 @@ public final class Game {
         } else {
             g.size(wide ? 13f : 11f);
             g.text("Owned", tx, stripY + (wide ? 98f : 86f), 0x889BE86B);
-        }
-        if (textW < 60f) {
-            textW = 60f;
         }
 
         float btnX = viewW - m - rightW - 12f;

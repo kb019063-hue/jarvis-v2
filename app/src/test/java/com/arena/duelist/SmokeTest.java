@@ -5158,6 +5158,307 @@ public class SmokeTest {
     }
 
     @Test
+    public void projectileClashMetadataCoversNormalSkillAndReadableClasses() {
+        Projectile pistol = new Projectile(Weapons.PISTOL, 0, 0f, 0f, 1f, 0f);
+        assertEquals(2, pistol.clashPower);
+        assertEquals(Weapons.CLASH_SOLID, pistol.clashBehavior);
+        pistol.skillShot = true;
+        pistol.configureClashTraits();
+        assertEquals("skill shots gain one class", 3, pistol.clashPower);
+
+        Projectile rocket = new Projectile(Weapons.ROCKET, 0, 0f, 0f, 1f, 0f);
+        rocket.skillShot = true;
+        rocket.configureClashTraits();
+        assertEquals("skill bonus is capped", 4, rocket.clashPower);
+        assertEquals(Weapons.CLASH_VOLATILE, rocket.clashBehavior);
+        assertEquals("SIEGE VOLATILE", Weapons.clashLabel(Weapons.ROCKET));
+        assertEquals("PHASING", Weapons.clashLabel(Weapons.TESLA_COIL));
+    }
+
+    @Test
+    public void skillSpawnCarriesClashAdvantage() {
+        boot();
+        game.debugStartMatch(0, 0);
+        game.debugStartFight();
+        Fighter fighter = game.debugFighter(0);
+        fighter.giveWeapon(Weapons.PAINT_BRUSH);
+        fighter.spawnT = fighter.hurtT = fighter.abilityT = 0f;
+        assertTrue(game.debugUseAbility(0, 1f, 0f));
+        assertEquals(1, game.debugShotCount());
+        Projectile wave = game.debugShot(0);
+        assertTrue(wave.skillShot);
+        assertEquals("LIGHT paint becomes STANDARD as a skill", 2, wave.clashPower);
+
+        fighter.giveWeapon(Weapons.SCEPTER);
+        fighter.abilityT = fighter.hurtT = 0f;
+        assertTrue(game.debugUseAbility(0, 1f, 0f));
+        Projectile singularity = game.debugShot(1);
+        assertTrue(singularity.skillShot);
+        assertEquals(4, singularity.clashPower);
+
+        fighter.giveWeapon(Weapons.SNIPER);
+        fighter.abilityT = fighter.hurtT = 0f;
+        assertTrue(game.debugUseAbility(0, 1f, 0f));
+        Projectile deadeye = game.debugShot(2);
+        assertTrue(deadeye.skillShot);
+        assertEquals("HEAVY sniper becomes SIEGE as a skill", 4, deadeye.clashPower);
+    }
+
+    @Test
+    public void hostileProjectileClashesUseRelativeSweepsAndPowerSubtraction() {
+        boot();
+        game.debugStartMatch(0, 0);
+        game.debugStartFight();
+        Maps.Arena empty = new Maps.Arena("Clash sweep", 0, 0, 0, 0, 0,
+                1000f, 700f, 100f, 900f, 560f);
+        game.debugSetArena(empty);
+        game.debugSuppressPickups();
+        game.debugFighter(0).reset(100f, 500f);
+        game.debugFighter(1).reset(900f, 500f);
+
+        // Endpoints do not overlap: only relative swept motion sees this impact.
+        Projectile left = new Projectile(Weapons.PISTOL, 0, 100f, 200f, 2000f, 0f);
+        Projectile right = new Projectile(Weapons.PISTOL, 1, 500f, 200f, -2000f, 0f);
+        game.debugAddShot(left);
+        game.debugAddShot(right);
+        game.debugUpdateShots(0.15f);
+        assertEquals("equal classes neutralize both", 0, game.debugShotCount());
+
+        Projectile heavy = new Projectile(Weapons.ROCKET, 0, 100f, 200f, 2000f, 0f);
+        Projectile standard = new Projectile(Weapons.PISTOL, 1, 500f, 200f, -2000f, 0f);
+        float originalDamage = heavy.damage;
+        game.debugAddShot(heavy);
+        game.debugAddShot(standard);
+        game.debugUpdateShots(0.15f);
+        assertEquals(1, game.debugShotCount());
+        assertTrue(game.debugShot(0) == heavy);
+        assertEquals("SIEGE spends two power on STANDARD", 2, heavy.clashPower);
+        assertEquals("damage loses 15% per consumed power",
+                originalDamage * 0.70f, heavy.damage, 0.001f);
+    }
+
+    @Test
+    public void friendlyAndPhasingProjectilesPassWhileFireAndFrostMakeSteam() {
+        boot();
+        game.debugStartMatch(0, 0);
+        game.debugStartFight();
+        Maps.Arena empty = new Maps.Arena("Clash exceptions", 0, 0, 0, 0, 0,
+                1000f, 700f, 100f, 900f, 560f);
+        game.debugSetArena(empty);
+        game.debugSuppressPickups();
+        game.debugFighter(0).reset(100f, 500f);
+        game.debugFighter(1).reset(900f, 500f);
+        game.debugFighter(1).team = game.debugFighter(0).team;
+
+        Projectile friendlyA = new Projectile(Weapons.PISTOL, 0, 100f, 180f, 2000f, 0f);
+        Projectile friendlyB = new Projectile(Weapons.PISTOL, 1, 500f, 180f, -2000f, 0f);
+        game.debugAddShot(friendlyA);
+        game.debugAddShot(friendlyB);
+        game.debugUpdateShots(0.15f);
+        assertEquals("same-team shots never clash", 2, game.debugShotCount());
+
+        // Use a fresh game because the two friendly shots intentionally remain alive.
+        boot();
+        game.debugStartMatch(0, 0);
+        game.debugStartFight();
+        game.debugSetArena(empty);
+        game.debugSuppressPickups();
+        game.debugFighter(0).reset(100f, 500f);
+        game.debugFighter(1).reset(900f, 500f);
+        Projectile flame = new Projectile(Weapons.FLAMETHROWER, 0,
+                100f, 200f, 2000f, 0f);
+        Projectile bullet = new Projectile(Weapons.PISTOL, 1,
+                500f, 200f, -2000f, 0f);
+        game.debugAddShot(flame);
+        game.debugAddShot(bullet);
+        game.debugUpdateShots(0.15f);
+        assertEquals("Pyro phases through ordinary shots", 2, game.debugShotCount());
+
+        boot();
+        game.debugStartMatch(0, 0);
+        game.debugStartFight();
+        game.debugSetArena(empty);
+        game.debugSuppressPickups();
+        game.debugFighter(0).reset(100f, 500f);
+        game.debugFighter(1).reset(900f, 500f);
+        Projectile fire = new Projectile(Weapons.FLAMETHROWER, 0,
+                100f, 200f, 2000f, 0f);
+        Projectile frost = new Projectile(Weapons.ICE_STAFF, 1,
+                500f, 200f, -2000f, 0f);
+        game.debugAddShot(fire);
+        game.debugAddShot(frost);
+        game.debugUpdateShots(0.15f);
+        assertEquals("fire/frost opposition overrides phasing and power", 0,
+                game.debugShotCount());
+    }
+
+    @Test
+    public void volatileInterceptionFizzlesEarlyAndCounterDetonatesWhenArmed() {
+        boot();
+        game.debugStartMatch(0, 0);
+        game.debugStartFight();
+        Maps.Arena empty = new Maps.Arena("Volatile clash", 0, 0, 0, 0, 0,
+                1000f, 700f, 100f, 900f, 560f);
+        game.debugSetArena(empty);
+        game.debugSuppressPickups();
+        Fighter originalOwner = game.debugFighter(0);
+        Fighter interceptor = game.debugFighter(1);
+        originalOwner.reset(300f, 280f);
+        interceptor.reset(900f, 500f);
+        originalOwner.spawnT = interceptor.spawnT = 0f;
+        originalOwner.iframes = interceptor.iframes = 0f;
+
+        Projectile earlyBomb = new Projectile(Weapons.BOMB, 0,
+                100f, 200f, 2000f, 0f);
+        Projectile siege = new Projectile(Weapons.ROCKET, 1,
+                500f, 200f, -2000f, 0f);
+        game.debugAddShot(earlyBomb);
+        game.debugAddShot(siege);
+        float health = originalOwner.health;
+        game.debugUpdateShots(0.10f);
+        assertEquals("pre-arm payload simply fizzles", health, originalOwner.health, 0.001f);
+        assertEquals(1, game.debugShotCount());
+
+        boot();
+        game.debugStartMatch(0, 0);
+        game.debugStartFight();
+        game.debugSetArena(empty);
+        game.debugSuppressPickups();
+        originalOwner = game.debugFighter(0);
+        interceptor = game.debugFighter(1);
+        originalOwner.reset(300f, 280f);
+        interceptor.reset(900f, 500f);
+        originalOwner.spawnT = interceptor.spawnT = 0f;
+        originalOwner.iframes = interceptor.iframes = 0f;
+        Projectile armedBomb = new Projectile(Weapons.BOMB, 0,
+                100f, 200f, 2000f, 0f);
+        armedBomb.timer = 0.30f;
+        siege = new Projectile(Weapons.ROCKET, 1,
+                500f, 200f, -2000f, 0f);
+        game.debugAddShot(armedBomb);
+        game.debugAddShot(siege);
+        health = originalOwner.health;
+        float interceptorHealth = interceptor.health;
+        game.debugUpdateShots(0.10f);
+        assertTrue("armed counter-blast remains hazardous to the payload team",
+                originalOwner.health < health);
+        assertEquals("interceptor's team receives counter-credit immunity",
+                interceptorHealth, interceptor.health, 0.001f);
+    }
+
+    @Test
+    public void piercingWinnerContinuesAfterSpendingClashPower() {
+        boot();
+        game.debugStartMatch(0, 0);
+        game.debugStartFight();
+        Maps.Arena empty = new Maps.Arena("Piercing clash", 0, 0, 0, 0, 0,
+                1000f, 700f, 100f, 900f, 560f);
+        game.debugSetArena(empty);
+        game.debugSuppressPickups();
+        game.debugFighter(0).reset(100f, 500f);
+        game.debugFighter(1).reset(900f, 500f);
+        Projectile sniper = new Projectile(Weapons.SNIPER, 0,
+                100f, 200f, 2000f, 0f);
+        Projectile lightBolt = new Projectile(Weapons.WAND, 1,
+                500f, 200f, -2000f, 0f);
+        game.debugAddShot(sniper);
+        game.debugAddShot(lightBolt);
+        game.debugUpdateShots(0.15f);
+        assertEquals(1, game.debugShotCount());
+        assertTrue(game.debugShot(0) == sniper);
+        assertEquals(Weapons.CLASH_PIERCING, sniper.clashBehavior);
+        assertEquals("HEAVY piercer continues after consuming LIGHT", 2, sniper.clashPower);
+    }
+
+    @Test
+    public void returningAndTetheredShotsRetractInsteadOfDisappearing() {
+        boot();
+        game.debugStartMatch(0, 0);
+        game.debugStartFight();
+        Maps.Arena empty = new Maps.Arena("Return clash", 0, 0, 0, 0, 0,
+                1000f, 700f, 100f, 900f, 560f);
+        game.debugSetArena(empty);
+        game.debugSuppressPickups();
+        game.debugFighter(0).reset(100f, 500f);
+        game.debugFighter(1).reset(900f, 500f);
+
+        Projectile boomerang = new Projectile(Weapons.BOOMERANG, 0,
+                100f, 200f, 2000f, 0f);
+        Projectile rocket = new Projectile(Weapons.ROCKET, 1,
+                500f, 200f, -2000f, 0f);
+        game.debugAddShot(boomerang);
+        game.debugAddShot(rocket);
+        game.debugUpdateShots(0.10f);
+        assertTrue(boomerang.returning);
+        assertFalse(boomerang.dead);
+        assertEquals(0f, boomerang.damage, 0f);
+
+        boot();
+        game.debugStartMatch(0, 0);
+        game.debugStartFight();
+        game.debugSetArena(empty);
+        game.debugSuppressPickups();
+        game.debugFighter(0).reset(100f, 500f);
+        game.debugFighter(1).reset(900f, 500f);
+        Projectile hook = new Projectile(Weapons.CHAIN_HOOK, 0,
+                100f, 200f, 2000f, 0f);
+        Projectile equalRocket = new Projectile(Weapons.ROCKET, 1,
+                500f, 200f, -2000f, 0f);
+        game.debugAddShot(hook);
+        game.debugAddShot(equalRocket);
+        game.debugUpdateShots(0.10f);
+        assertTrue(hook.returning);
+        assertFalse(hook.dead);
+        assertEquals("equal pre-arm rocket fizzles while tether retracts", 1,
+                game.debugShotCount());
+    }
+
+    @Test
+    public void projectileClashesRespectEarlierWorldEventsAndVoidCanBeOverloaded() {
+        boot();
+        game.debugStartMatch(0, 0);
+        game.debugStartFight();
+        Maps.Arena wallFirst = new Maps.Arena("Clash order", 0, 0, 0, 0, 0,
+                1000f, 700f, 100f, 900f, 560f);
+        wallFirst.add(290f, 120f, 20f, 180f, 0);
+        game.debugSetArena(wallFirst);
+        game.debugSuppressPickups();
+        game.debugFighter(0).reset(100f, 500f);
+        game.debugFighter(1).reset(900f, 500f);
+        Projectile wallBound = new Projectile(Weapons.PISTOL, 0,
+                100f, 200f, 2000f, 0f);
+        Projectile laterOpponent = new Projectile(Weapons.PISTOL, 1,
+                500f, 200f, -500f, 0f);
+        game.debugAddShot(wallBound);
+        game.debugAddShot(laterOpponent);
+        game.debugUpdateShots(0.20f);
+        assertTrue("earlier wall prevents a later pair clash", laterOpponent.clashPower > 0);
+        assertEquals(1, game.debugShotCount());
+
+        boot();
+        game.debugStartMatch(0, 0);
+        game.debugStartFight();
+        Maps.Arena empty = new Maps.Arena("Void overload", 0, 0, 0, 0, 0,
+                1000f, 700f, 100f, 900f, 560f);
+        game.debugSetArena(empty);
+        game.debugSuppressPickups();
+        game.debugFighter(0).reset(100f, 500f);
+        game.debugFighter(1).reset(900f, 500f);
+        Projectile voidOrb = new Projectile(Weapons.SCEPTER, 0,
+                100f, 200f, 2000f, 0f);
+        Projectile firstRound = new Projectile(Weapons.PISTOL, 1,
+                350f, 200f, -2000f, 0f);
+        Projectile secondRound = new Projectile(Weapons.PISTOL, 1,
+                600f, 200f, -2000f, 0f);
+        game.debugAddShot(voidOrb);
+        game.debugAddShot(firstRound);
+        game.debugAddShot(secondRound);
+        game.debugUpdateShots(0.20f);
+        assertEquals("Void absorbs one STANDARD shot then collapses under the next", 0,
+                game.debugShotCount());
+    }
+
+    @Test
     public void barrelMeleeHitIdentitySurvivesOverlappingFighterSwings() {
         boot();
         game.debugStartMatch(0, 0);

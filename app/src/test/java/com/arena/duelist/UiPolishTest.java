@@ -140,7 +140,10 @@ public class UiPolishTest {
             assertNotNull(c.find("02  CONTROL CONFIGS"));
             assertNotNull(c.find("03  ATTACK & SKILL"));
             assertNotNull(c.find("ATTACK: hand or target icon."));
-            assertNotNull(c.find("SKILL: smaller gold-ring icon."));
+            assertNotNull(c.find("SKILL is the gold-ring icon."));
+            assertNotNull(c.find("Shots: LIGHT to SIEGE."));
+            assertNotNull(c.find("Equal cancels; stronger wins."));
+            assertNotNull(c.find("Cards show shot behavior."));
             assertNotNull(c.find("04  MODES & ARENAS"));
             assertNotNull(c.find("B works in 1P combat only."));
             assertNotNull(c.find("2+ humans use Config A."));

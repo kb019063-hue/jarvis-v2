@@ -7,6 +7,23 @@ public final class Weapons {
     public static final int RANGED = 1;
     public static final int THROW = 2;
 
+    // Projectile clash capabilities. These describe how a shot behaves rather
+    // than naming a specific counter-weapon, so new weapons can join the
+    // system without extending a brittle pair-by-pair matchup table.
+    public static final int CLASH_NONE = 0;
+    public static final int CLASH_SOLID = 1;
+    public static final int CLASH_PIERCING = 2;
+    public static final int CLASH_RETURNING = 3;
+    public static final int CLASH_TETHERED = 4;
+    public static final int CLASH_VOLATILE = 5;
+    public static final int CLASH_ABSORBING = 6;
+    public static final int CLASH_PHASING = 7;
+
+    public static final int ELEMENT_NONE = 0;
+    public static final int ELEMENT_FIRE = 1;
+    public static final int ELEMENT_FROST = 2;
+    public static final int ELEMENT_VOLT = 3;
+
     public static final class Def {
         public final String name;
         public final int type;
@@ -202,6 +219,115 @@ public final class Weapons {
     };
 
     public static final int COUNT = DEFS.length;
+
+    /** Base projectile class before the +1 skill-shot bonus (always capped at four). */
+    public static int clashPower(int weapon) {
+        switch (weapon) {
+            case WAND:
+            case CARDS:
+            case PAINT_BRUSH:
+            case SCROLL:
+            case POTION:
+            case FLAMETHROWER:
+            case TESLA_COIL:
+                return 1;
+            case KUNAI:
+            case BOW:
+            case PISTOL:
+            case ENERGY_BLADE:
+            case ICE_STAFF:
+            case PORTAL_GUN:
+            case GRIMOIRE:
+                return 2;
+            case BOMB:
+            case BOOMERANG:
+            case SHURIKEN:
+            case CROSSBOW:
+            case LASER_GUN:
+            case YOYO:
+            case SNIPER:
+            case LIGHT_WHEELS:
+            case METEOR_STAFF:
+            case VORTEX_BLADE:
+                return 3;
+            case CHAIN_HOOK:
+            case SCEPTER:
+            case ROCKET:
+                return 4;
+            default:
+                return 0;
+        }
+    }
+
+    /** Capability used when a projectile's clash power is depleted. */
+    public static int clashBehavior(int weapon) {
+        switch (weapon) {
+            case CROSSBOW:
+            case LASER_GUN:
+            case SNIPER:
+                return CLASH_PIERCING;
+            case BOOMERANG:
+            case YOYO:
+            case VORTEX_BLADE:
+                return CLASH_RETURNING;
+            case CHAIN_HOOK:
+                return CLASH_TETHERED;
+            case BOMB:
+            case POTION:
+            case ROCKET:
+            case METEOR_STAFF:
+                return CLASH_VOLATILE;
+            case SCEPTER:
+                return CLASH_ABSORBING;
+            case FLAMETHROWER:
+            case TESLA_COIL:
+                return CLASH_PHASING;
+            default:
+                return clashPower(weapon) > 0 ? CLASH_SOLID : CLASH_NONE;
+        }
+    }
+
+    /** Base element; cycling projectiles refine this after they are spawned. */
+    public static int clashElement(int weapon) {
+        switch (weapon) {
+            case FLAMETHROWER:
+            case METEOR_STAFF:
+                return ELEMENT_FIRE;
+            case ICE_STAFF:
+                return ELEMENT_FROST;
+            case TESLA_COIL:
+                return ELEMENT_VOLT;
+            default:
+                return ELEMENT_NONE;
+        }
+    }
+
+    public static String clashClassName(int power) {
+        switch (power) {
+            case 1: return "LIGHT";
+            case 2: return "STANDARD";
+            case 3: return "HEAVY";
+            case 4: return "SIEGE";
+            default: return "NO SHOT";
+        }
+    }
+
+    /** Concise, allocation-free capability copy for the arsenal detail card. */
+    public static String clashLabel(int weapon) {
+        int power = clashPower(weapon);
+        if (power == 0) return "MELEE";
+        switch (clashBehavior(weapon)) {
+            case CLASH_PIERCING: return power == 3 ? "HEAVY PIERCING" : "PIERCING";
+            case CLASH_RETURNING: return power == 3 ? "HEAVY RETURNING" : "RETURNING";
+            case CLASH_TETHERED: return "SIEGE TETHERED";
+            case CLASH_VOLATILE:
+                return power == 4 ? "SIEGE VOLATILE"
+                        : (power == 3 ? "HEAVY VOLATILE" : "LIGHT VOLATILE");
+            case CLASH_ABSORBING: return "SIEGE ABSORBING";
+            case CLASH_PHASING: return "PHASING";
+            default: return clashClassName(power);
+        }
+    }
 
     /**
      * Seconds an empty magazine needs before it refills.
