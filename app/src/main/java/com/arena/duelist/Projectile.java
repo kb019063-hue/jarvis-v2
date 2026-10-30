@@ -47,6 +47,8 @@ public final class Projectile {
     public int clashBehavior;
     /** None, fire, frost or volt; cycling spell shots refine this at spawn time. */
     public int clashElement;
+    /** Chemical/material/energy reaction applied after hitting a fighter. */
+    public int impactProperty;
     /** Prevents a just-retracted returning/tethered shot re-clashing while overlapping. */
     public float clashCooldown;
     /** Earliest non-projectile contact for this frame; populated by Game's clash pre-pass. */
@@ -92,6 +94,7 @@ public final class Projectile {
         clashPower = clashMaxPower;
         clashBehavior = Weapons.clashBehavior(weapon);
         clashElement = Weapons.clashElement(weapon);
+        impactProperty = Weapons.impactProperty(weapon, elemKind);
         if (weapon == Weapons.GRIMOIRE) {
             clashElement = elemKind == 0 ? Weapons.ELEMENT_FIRE
                     : (elemKind == 1 ? Weapons.ELEMENT_FROST : Weapons.ELEMENT_VOLT);

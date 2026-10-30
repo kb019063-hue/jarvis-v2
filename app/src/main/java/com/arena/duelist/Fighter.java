@@ -189,6 +189,20 @@ public final class Fighter {
     public float chillT;
     /** Thermal burn DoT timer applied by Pyro Torch and Fire Grimoire bolts. */
     public float burnT;
+    /** Caustic residue: non-lethal corrosion plus slower poise recovery. */
+    public float acidT;
+    public float acidStrength;
+    public int acidSource = -1;
+    /** Body-attached property reactions; cosmetic except where noted above. */
+    public float paintT;
+    public int paintColor = 0xFF00F5D4;
+    public float voltFxT;
+    public float voidFxT;
+    public float plasmaFxT;
+    public float sootT;
+    public float sonicFxT;
+    /** Joint nearest the latest material/energy impact, used only to anchor FX. */
+    public int propertyHitJoint = Ragdoll.CHEST;
     /** Cooldown after bouncing off an arena shock bumper. */
     public float bumperCd;
     /** Cooldown after getting zapped by a stage Plasma Laser Gate so beams never multi-hit every frame. */
@@ -885,6 +899,54 @@ public final class Fighter {
         hurtT = Math.max(hurtT, t);
     }
 
+    /** Anchor a material reaction to the body part nearest the actual impact. */
+    public void markPropertyHit(float hitX, float hitY) {
+        if (body == null) {
+            propertyHitJoint = Ragdoll.CHEST;
+            return;
+        }
+        int bestJoint = Ragdoll.CHEST;
+        float best = Float.MAX_VALUE;
+        for (int i = 0; i < Ragdoll.N; i++) {
+            float dx = body.x[i] - hitX;
+            float dy = body.y[i] - hitY;
+            float d2 = dx * dx + dy * dy;
+            if (d2 < best) {
+                best = d2;
+                bestJoint = i;
+            }
+        }
+        propertyHitJoint = bestJoint;
+    }
+
+    public void applyAcid(float duration, int sourceId, float hitX, float hitY) {
+        markPropertyHit(hitX, hitY);
+        acidStrength = acidT > 0f ? Math.min(1.75f, acidStrength + 0.35f) : 1f;
+        acidT = Math.max(acidT, duration);
+        acidSource = sourceId;
+    }
+
+    public void applyPaint(float duration, int tint, float hitX, float hitY) {
+        markPropertyHit(hitX, hitY);
+        paintT = Math.max(paintT, duration);
+        paintColor = tint;
+    }
+
+    /** Vitality Elixir and round reset remove both gameplay and attached residue. */
+    public void clearWeaponProperties() {
+        chillT = 0f;
+        burnT = 0f;
+        acidT = 0f;
+        acidStrength = 0f;
+        acidSource = -1;
+        paintT = 0f;
+        voltFxT = 0f;
+        voidFxT = 0f;
+        plasmaFxT = 0f;
+        sootT = 0f;
+        sonicFxT = 0f;
+    }
+
     /** Breaker burst: once-per-round escape from hitstun. */
     public boolean tryBurst(Fighter attacker) {
         if (!burstReady || hurtT <= 0.03f || dead || down) return false;
@@ -1264,6 +1326,22 @@ public final class Fighter {
                 health = Math.max(1f, health - 3.5f * dt * damageScale);
             }
         }
+        if (acidT > 0f) {
+            acidT = Math.max(0f, acidT - dt);
+            if (!dead && !kooutMode && health > 1f) {
+                health = Math.max(1f, health - 2.1f * acidStrength * dt * damageScale);
+            }
+            if (acidT <= 0f) {
+                acidStrength = 0f;
+                acidSource = -1;
+            }
+        }
+        if (paintT > 0f) paintT = Math.max(0f, paintT - dt);
+        if (voltFxT > 0f) voltFxT = Math.max(0f, voltFxT - dt);
+        if (voidFxT > 0f) voidFxT = Math.max(0f, voidFxT - dt);
+        if (plasmaFxT > 0f) plasmaFxT = Math.max(0f, plasmaFxT - dt);
+        if (sootT > 0f) sootT = Math.max(0f, sootT - dt);
+        if (sonicFxT > 0f) sonicFxT = Math.max(0f, sonicFxT - dt);
         if (portalCd > 0f) {
             portalCd = Math.max(0f, portalCd - dt);
         }
@@ -1323,7 +1401,8 @@ public final class Fighter {
             if (poiseT > 0f) {
                 poiseT -= dt;
             } else {
-                poise = Math.max(0f, poise - POISE_REGEN * dt);
+                float corrosionRecovery = acidT > 0f ? 0.80f : 1f;
+                poise = Math.max(0f, poise - POISE_REGEN * corrosionRecovery * dt);
             }
         }
         if (down) {
@@ -2413,8 +2492,8 @@ public final class Fighter {
         skillArmorT = 0f;
         queuedSkillT = 0f;
         potionCycle = 0;
-        chillT = 0f;
-        burnT = 0f;
+        clearWeaponProperties();
+        propertyHitJoint = Ragdoll.CHEST;
         bumperCd = 0f;
         laserZapCd = 0f;
         bombTagHaste = false;
@@ -2508,7 +2587,7 @@ public final class Fighter {
     private void drawBody(Painter g) {
         drawImpactEcho(g);
         drawEvadeAfterimages(g);
-        int bodyColor = flashT > 0f ? 0xFFFFFFFF : color;
+        int bodyColor = propertyBodyColor(flashT > 0f ? 0xFFFFFFFF : color);
         boolean ghost = (spawnT > 0f && ((int) (spawnT * 20f) % 2 == 0))
                 || (iframes > 0f && evadeT <= 0f && ((int) (iframes * 20f) % 2 == 0));
         int outline = outlineColor(bodyColor);
@@ -2529,6 +2608,7 @@ public final class Fighter {
             g.alpha(120);
         }
         drawForegroundGrip(g, jx, jy, bodyColor, outline);
+        drawPropertyEffects(g, jx, jy);
         if (counterSurgeT > 0f) {
             int surgeA = Math.min(220, (int) (counterSurgeT * 340f));
             g.circle(jx[Ragdoll.HAND_R], jy[Ragdoll.HAND_R], 8.2f,
@@ -2615,7 +2695,7 @@ public final class Fighter {
     /** Same joint renderer for the customize preview; no separate cartoon pose. */
     private void drawLocal(Painter g) {
         poseNow();
-        int bodyColor = flashT > 0f ? 0xFFFFFFFF : color;
+        int bodyColor = propertyBodyColor(flashT > 0f ? 0xFFFFFFFF : color);
         boolean ghost = (spawnT > 0f && ((int) (spawnT * 20f) % 2 == 0))
                 || (iframes > 0f && ((int) (iframes * 20f) % 2 == 0));
         int outline = outlineColor(bodyColor);
@@ -2636,6 +2716,7 @@ public final class Fighter {
             g.alpha(120);
         }
         drawForegroundGrip(g, jx, jy, bodyColor, outline);
+        drawPropertyEffects(g, jx, jy);
         if (shieldOn && shield > 0f) {
             drawShield(g, (jx[Ragdoll.CHEST] + jx[Ragdoll.HIPS]) * 0.5f,
                     (jy[Ragdoll.CHEST] + jy[Ragdoll.HIPS]) * 0.5f);
@@ -2898,18 +2979,176 @@ public final class Fighter {
         }
     }
 
-    private void drawForegroundGrip(Painter g, float[] jx, float[] jy, int bodyColor, int outline) {
+    /** Full-body tint belongs to the material on the target, not to the projectile sprite. */
+    private int propertyBodyColor(int base) {
+        if (flashT > 0f) return base;
+        int result = base;
+        if (sootT > 0f) {
+            result = Painter.mix(result, 0xFF20242B, Math.min(0.34f, sootT * 0.22f));
+        }
+        if (paintT > 0f) {
+            result = Painter.mix(result, paintColor, Math.min(0.38f, paintT * 0.20f));
+        }
+        if (acidT > 0f) {
+            float pulse = 0.34f + 0.08f * (float) Math.sin(anim * 11f);
+            result = Painter.mix(result, acidT < 0.55f ? 0xFF647A24 : 0xFF7CFF4F,
+                    Math.min(0.58f, pulse + acidStrength * 0.08f));
+        }
         if (chillT > 0f) {
-            bodyColor = Painter.mix(bodyColor, 0xFF8BE9FD, Math.min(0.55f, chillT * 0.35f));
+            result = Painter.mix(result, 0xFF8BE9FD, Math.min(0.58f, chillT * 0.30f));
         } else if (burnT > 0f) {
-            bodyColor = Painter.mix(bodyColor, 0xFFFF6B35, Math.min(0.50f, burnT * 0.30f));
-            for (int e = 0; e < 3; e++) {
-                float ph = (anim * 4.2f + e * 0.37f) % 1f;
-                float ex = jx[Ragdoll.CHEST] + (float) Math.sin(anim * 9f + e * 2.1f) * 9f;
-                float ey = jy[Ragdoll.HIPS] - ph * 34f;
-                g.circle(ex, ey, 2.6f * (1f - ph * 0.55f), e == 0 ? 0xFFFFEA70 : 0xFFFF5722);
+            result = Painter.mix(result, 0xFFFF6B35, Math.min(0.50f, burnT * 0.30f));
+        }
+        if (plasmaFxT > 0f) {
+            result = Painter.mix(result, 0xFF7DF9FF, Math.min(0.25f, plasmaFxT * 0.42f));
+        }
+        return result;
+    }
+
+    /**
+     * Zero-allocation, body-attached reactions. They follow standing and ragdoll
+     * joints without ever modifying authoritative skeleton or collision data.
+     */
+    private void drawPropertyEffects(Painter g, float[] jx, float[] jy) {
+        int hit = Math.max(0, Math.min(Ragdoll.N - 1, propertyHitJoint));
+        float hx = jx[hit], hy = jy[hit];
+        boolean reduced = feel != null && feel.reduceEffects;
+
+        if (acidT > 0f) {
+            int count = reduced ? 2 : 5;
+            for (int i = 0; i < count; i++) {
+                int joint = (hit + i * 3) % Ragdoll.N;
+                float phase = (anim * (1.35f + i * 0.07f) + i * 0.21f) % 1f;
+                float ox = (float) Math.sin(anim * 7.5f + i * 2.4f) * (3f + i);
+                float drop = 3f + phase * (10f + i * 1.4f);
+                int acid = i % 2 == 0 ? 0xFF7CFF4F : 0xFFD7FF64;
+                g.circle(jx[joint] + ox, jy[joint] + phase * 3f,
+                        2.2f + acidStrength * 0.45f, acid);
+                g.stroke(jx[joint] + ox, jy[joint] + 1f,
+                        jx[joint] + ox * 0.65f, jy[joint] + drop,
+                        1.3f + acidStrength * 0.35f, Painter.withAlpha(acid, 185));
+                g.circle(jx[joint] + ox * 0.65f, jy[joint] + drop,
+                        1.4f + (1f - phase), 0xCC58751A);
+            }
+            // Pale caustic vapour and dark erosion pits sell corrosion rather
+            // than reusing orange thermal flames.
+            for (int i = 0; i < (reduced ? 1 : 3); i++) {
+                float phase = (anim * 0.85f + i * 0.33f) % 1f;
+                float sx = hx + (float) Math.sin(anim * 4f + i * 2f) * 8f;
+                float sy = hy - 5f - phase * 20f;
+                g.circle(sx, sy, 3.8f + phase * 2.2f,
+                        Painter.withAlpha(0xFFD9F99D, (int) (110f * (1f - phase))));
+            }
+            g.circle(hx - 3f, hy + 1f, 2.2f, 0xAA243B13);
+            g.circle(hx + 4f, hy - 2f, 1.6f, 0xAA365314);
+        }
+
+        if (burnT > 0f) {
+            int count = reduced ? 2 : 4;
+            for (int i = 0; i < count; i++) {
+                int joint = i == 0 ? hit : (i == 1 ? Ragdoll.CHEST
+                        : (i == 2 ? Ragdoll.HAND_R : Ragdoll.HIPS));
+                float phase = (anim * 3.8f + i * 0.27f) % 1f;
+                float fx = jx[joint] + (float) Math.sin(anim * 9f + i * 2.1f) * 4f;
+                float fy = jy[joint] - phase * 18f;
+                g.circle(fx, fy, 3.6f * (1f - phase * 0.45f), 0xDDFF5722);
+                g.circle(fx, fy + 2f, 1.8f * (1f - phase * 0.35f), 0xFFFFEA70);
+            }
+            if (!reduced) {
+                float smoke = (anim * 0.72f) % 1f;
+                g.circle(jx[Ragdoll.CHEST] + (float) Math.sin(anim * 3f) * 6f,
+                        jy[Ragdoll.CHEST] - 12f - smoke * 18f, 4f + smoke * 2f,
+                        Painter.withAlpha(0xFF475569, (int) (90f * (1f - smoke))));
             }
         }
+
+        if (chillT > 0f) {
+            int crystals = reduced ? 2 : 4;
+            for (int i = 0; i < crystals; i++) {
+                int joint = i == 0 ? hit : (i == 1 ? Ragdoll.CHEST
+                        : (i == 2 ? Ragdoll.HAND_L : Ragdoll.KNEE_R));
+                float len = 4.5f + i;
+                int ice = i % 2 == 0 ? 0xFFBAE6FD : 0xFFFFFFFF;
+                g.stroke(jx[joint] - len, jy[joint], jx[joint] + len, jy[joint], 1.3f, ice);
+                g.stroke(jx[joint], jy[joint] - len, jx[joint], jy[joint] + len, 1.3f, ice);
+                g.stroke(jx[joint] - len * 0.65f, jy[joint] - len * 0.65f,
+                        jx[joint] + len * 0.65f, jy[joint] + len * 0.65f, 1.0f, 0xCC7DD3FC);
+            }
+            float mist = (anim * 0.55f) % 1f;
+            g.circle(jx[Ragdoll.HEAD] + facing * (8f + mist * 9f),
+                    jy[Ragdoll.HEAD] + 2f - mist * 4f, 3f + mist * 2f,
+                    Painter.withAlpha(0xFFE0F2FE, (int) (95f * (1f - mist))));
+        }
+
+        if (paintT > 0f) {
+            int blobs = reduced ? 2 : 5;
+            for (int i = 0; i < blobs; i++) {
+                int joint = (hit + i * 2) % Ragdoll.N;
+                float wobble = (float) Math.sin(anim * 4.8f + i * 1.7f);
+                float px = jx[joint] + wobble * (2f + i);
+                float py = jy[joint] + i * 0.8f;
+                g.circle(px, py, 2.4f + (i % 3), Painter.withAlpha(paintColor, 220));
+                if (i < 3) {
+                    float drip = 4f + ((anim * 9f + i * 3f) % 7f);
+                    g.stroke(px, py + 1f, px + wobble, py + drip,
+                            1.2f, Painter.withAlpha(paintColor, 165));
+                }
+            }
+        }
+
+        if (voltFxT > 0f) {
+            int arcs = reduced ? 1 : 3;
+            for (int i = 0; i < arcs; i++) {
+                int target = i == 0 ? Ragdoll.HAND_R : (i == 1 ? Ragdoll.FOOT_L : Ragdoll.HEAD);
+                float mx = (hx + jx[target]) * 0.5f
+                        + (float) Math.sin(anim * 34f + i * 2.4f) * 5f;
+                float my = (hy + jy[target]) * 0.5f
+                        + (float) Math.cos(anim * 29f + i) * 4f;
+                g.stroke(hx, hy, mx, my, 2.0f, 0xFFFFFFFF);
+                g.stroke(mx, my, jx[target], jy[target], 1.6f, 0xFF22D3EE);
+            }
+        }
+
+        if (voidFxT > 0f) {
+            float pulse = 0.5f + 0.5f * (float) Math.sin(anim * 12f);
+            g.circle(hx, hy, 11f + pulse * 6f, Painter.withAlpha(0xFF3B0764, 70));
+            int motes = reduced ? 2 : 4;
+            for (int i = 0; i < motes; i++) {
+                float a = anim * (3.2f + i * 0.15f) + i * 1.57f;
+                float radius = 13f - ((anim * 7f + i * 2f) % 8f);
+                g.circle(hx + (float) Math.cos(a) * radius,
+                        hy + (float) Math.sin(a) * radius, 2.0f,
+                        i % 2 == 0 ? 0xFFB5179E : 0xFF48CAE4);
+            }
+        }
+
+        if (plasmaFxT > 0f) {
+            float fade = Math.min(1f, plasmaFxT / 0.45f);
+            float dx = facing * (8f + 5f * fade);
+            g.stroke(hx - dx, hy + 5f, hx + dx, hy - 5f,
+                    4.4f, Painter.withAlpha(0xFF22D3EE, (int) (80f * fade)));
+            g.stroke(hx - dx, hy + 5f, hx + dx, hy - 5f,
+                    1.7f, Painter.withAlpha(0xFFFFFFFF, (int) (230f * fade)));
+        }
+
+        if (sootT > 0f && !reduced) {
+            for (int i = 0; i < 3; i++) {
+                float phase = (anim * 0.62f + i * 0.31f) % 1f;
+                g.circle(jx[Ragdoll.CHEST] + (float) Math.sin(anim * 3f + i) * 8f,
+                        jy[Ragdoll.CHEST] - 8f - phase * 22f, 3.5f + phase * 2.5f,
+                        Painter.withAlpha(0xFF334155, (int) (85f * (1f - phase))));
+            }
+        }
+
+        if (sonicFxT > 0f) {
+            float u = 1f - Math.min(1f, sonicFxT / 0.55f);
+            g.line.setColor(Painter.withAlpha(0xFFFDE68A, (int) ((1f - u) * 150f)));
+            g.line.setStrokeWidth(1.8f);
+            g.c.drawCircle(hx, hy, 8f + u * 24f, g.line);
+        }
+    }
+
+    private void drawForegroundGrip(Painter g, float[] jx, float[] jy, int bodyColor, int outline) {
         bone(g, jx[Ragdoll.CHEST], jy[Ragdoll.CHEST],
                 jx[Ragdoll.ELBOW_R], jy[Ragdoll.ELBOW_R], 2.8f, bodyColor, outline);
         bone(g, jx[Ragdoll.ELBOW_R], jy[Ragdoll.ELBOW_R],

@@ -3004,8 +3004,8 @@ public class SmokeTest {
         assertTrue(game.debugUseAbility(0, 1f, 0f));
         assertTrue("Portal Gun skill warps P1 forward across space", p1.x > startX + 120f);
         step(16);
-        assertTrue("Portal Gun rift orb damages and warps foe into the air",
-                p2.health < 100f && p2.y < foeStartY - 10f);
+        assertTrue("Portal rift damages, warps and distorts the struck body",
+                p2.health < 100f && p2.y < foeStartY - 10f && p2.voidFxT > 0f);
     }
 
     @Test
@@ -3184,8 +3184,9 @@ public class SmokeTest {
         Projectile beam = new Projectile(Weapons.LASER_GUN, 0, 530f, floorY - 6f, 1950f, 0f);
         game.debugAddShot(beam);
         step(18);
-        assertTrue("Laser Gun beam pierces through first rival AND hits second rival",
-                fs[1].health < 100f && fs[2].health < 100f);
+        assertTrue("Laser beam pierces both rivals and leaves plasma cuts",
+                fs[1].health < 100f && fs[2].health < 100f
+                        && fs[1].plasmaFxT > 0f && fs[2].plasmaFxT > 0f);
 
         // 2. FLAIL: 360-degree whirlwind chain-maul rush damages foes on both sides
         fs[0].reset(700f, floorY);
@@ -3255,7 +3256,9 @@ public class SmokeTest {
         float preFoeX = fs[1].x;
         game.debugAddShot(orb);
         step(5);
-        assertTrue("Void Scepter orb tugs enemy inward before/on impact", fs[1].x < preFoeX || fs[1].health < 100f);
+        assertTrue("Void Scepter orb tugs enemy inward before/on impact",
+                fs[1].x < preFoeX || fs[1].health < 100f);
+        assertTrue("Void residue distorts the struck body", fs[1].voidFxT > 0f);
     }
 
     @Test
@@ -3445,7 +3448,7 @@ public class SmokeTest {
         step(56);
         assertTrue("Returning Yo-Yo catch charges weapon skill cooldown", p1.abilityT < 2.2f);
 
-        // PAINT_BRUSH (32): melee rainbow stroke splashes target with chill slow
+        // PAINT_BRUSH (32): melee rainbow stroke leaves body-attached paint, not fake frost
         p1.reset(560f, floorY);
         p2.reset(612f, floorY);
         p1.spawnT = p2.spawnT = 0f;
@@ -3457,7 +3460,8 @@ public class SmokeTest {
         p1.cooldown = 0f;
         p1.startAttack();
         step(12);
-        assertTrue("Paint Brush hit applies chromatic slow (chillT > 0)", p2.chillT > 0.2f);
+        assertTrue("Paint Brush hit leaves chromatic paint on the body", p2.paintT > 0.2f);
+        assertEquals("paint is not a frost slow", 0f, p2.chillT, 0f);
 
         // CHAINSAW (33): shreds +14 extra energy shield on guarded foe
         p1.reset(560f, floorY);
@@ -3869,20 +3873,21 @@ public class SmokeTest {
         step(12);
         assertTrue("Chain Whip 90f reach strikes mid-range rival", p2.health < 100f);
 
-        // 2. POTION (43): Alchemist Flask shatters on floor/foe and applies Acid Burn / Cryo Chill!
+        // 2. POTION (43): Alchemist Flask shatters and applies true corrosion / Cryo Chill
         p1.reset(640f, floorY);
         p2.reset(710f, floorY);
         p1.spawnT = p2.spawnT = 0f;
         p2.health = 100f;
         p2.burnT = 0f;
         p2.chillT = 0f;
+        p2.acidT = 0f;
         p1.giveWeapon(Weapons.POTION);
         p1.abilityT = 0f;
         assertTrue(game.debugUseAbility(0, 1f, 0f));
         assertEquals(3, game.debugShotCount());
         step(12);
-        assertTrue("Alchemist Flask Tri-Brew splashes rival with Acid/Cryo",
-                p2.health < 100f && (p2.burnT > 0f || p2.chillT > 0f));
+        assertTrue("Alchemist Tri-Brew applies corrosion or cryogenic coating",
+                p2.health < 100f && (p2.acidT > 0f || p2.chillT > 0f));
 
         // 3. BELL (44): Mystic Bell Grand Toll stuns and launches nearby foe!
         p1.reset(700f, floorY);
@@ -3893,7 +3898,8 @@ public class SmokeTest {
         p1.giveWeapon(Weapons.BELL);
         p1.abilityT = 0f;
         assertTrue(game.debugUseAbility(0, 1f, 0f));
-        assertTrue("Mystic Bell Grand Toll damages and stuns foe", p2.health < 100f && p2.hurtT > 0f);
+        assertTrue("Mystic Bell Grand Toll damages, stuns and resonates through the body",
+                p2.health < 100f && p2.hurtT > 0f && p2.sonicFxT > 0f);
 
         // 4. ROCKET (45) & METEOR_STAFF (47): AoE Rocket detonation + Solar Meteor Starfire burn!
         game.debugStartMatch(1, 0);
@@ -3908,7 +3914,8 @@ public class SmokeTest {
         Projectile rocket = new Projectile(Weapons.ROCKET, 0, 740f, floorY - 6f, 650f, 0f);
         game.debugAddShot(rocket);
         step(4);
-        assertTrue("Rocket Launcher warhead detonates for AoE blast damage", rocket.dead && p2.health < 100f);
+        assertTrue("Rocket blast damages and leaves body-attached soot",
+                rocket.dead && p2.health < 100f && p2.sootT > 0f);
 
         p2.reset(760f, floorY);
         p2.spawnT = 0f;
@@ -4224,7 +4231,8 @@ public class SmokeTest {
         Projectile volt = new Projectile(Weapons.TESLA_COIL, 0, 716f, floorY - 6f, 900f, 0f);
         game.debugAddShot(volt);
         step(3);
-        assertTrue("Tesla Cannon arc bolt damages and stuns foe", p2.health < 100f && p2.hurtT > 0f);
+        assertTrue("Tesla bolt damages, stuns and crawls across body joints",
+                p2.health < 100f && p2.hurtT > 0f && p2.voltFxT > 0f);
 
         // 2. Vortex Blade (49): Cyclone Vacuum Pull + Gyro Disc skill + deflects incoming bullet
         p1.reset(620f, floorY);
@@ -5155,6 +5163,233 @@ public class SmokeTest {
         game.debugAddShot(direct);
         game.debugUpdateShots(0.60f);
         assertTrue("fighter contact wins before farther wall", p2.health < health);
+    }
+
+    @Test
+    public void projectilePayloadPropertiesAreIndependentFromClashBehavior() {
+        Projectile acid = new Projectile(Weapons.POTION, 0, 0f, 0f, 1f, 0f);
+        acid.elemKind = 0;
+        acid.configureClashTraits();
+        assertEquals(Weapons.CLASH_VOLATILE, acid.clashBehavior);
+        assertEquals(Weapons.IMPACT_ACID, acid.impactProperty);
+
+        Projectile cryo = new Projectile(Weapons.POTION, 0, 0f, 0f, 1f, 0f);
+        cryo.elemKind = 1;
+        cryo.configureClashTraits();
+        assertEquals(Weapons.CLASH_VOLATILE, cryo.clashBehavior);
+        assertEquals(Weapons.IMPACT_FROST, cryo.impactProperty);
+
+        Projectile paint = new Projectile(Weapons.PAINT_BRUSH, 0, 0f, 0f, 1f, 0f);
+        assertEquals(Weapons.IMPACT_PAINT, paint.impactProperty);
+        assertEquals(Weapons.IMPACT_FIRE,
+                Weapons.impactProperty(Weapons.FLAMETHROWER, 0));
+        assertEquals(Weapons.IMPACT_VOLT,
+                Weapons.impactProperty(Weapons.TESLA_COIL, 0));
+        assertEquals(Weapons.IMPACT_VOID,
+                Weapons.impactProperty(Weapons.SCEPTER, 0));
+        assertEquals(Weapons.IMPACT_VOID,
+                Weapons.impactProperty(Weapons.PORTAL_GUN, 0));
+        assertEquals(Weapons.IMPACT_PLASMA,
+                Weapons.impactProperty(Weapons.LASER_GUN, 0));
+        assertEquals(Weapons.IMPACT_EXPLOSIVE,
+                Weapons.impactProperty(Weapons.ROCKET, 0));
+        assertEquals(Weapons.IMPACT_SONIC,
+                Weapons.impactProperty(Weapons.BELL, 0));
+    }
+
+    @Test
+    public void acidFlaskCorrodesInsteadOfApplyingGenericFire() {
+        boot();
+        game.debugStartMatch(0, 0);
+        game.debugStartFight();
+        Maps.Arena empty = new Maps.Arena("Acid reaction", 0, 0, 0, 0, 0,
+                1000f, 700f, 100f, 900f, 560f);
+        game.debugSetArena(empty);
+        game.debugSuppressPickups();
+        Fighter source = game.debugFighter(0);
+        Fighter target = game.debugFighter(1);
+        source.reset(100f, 500f);
+        target.reset(400f, 500f);
+        source.spawnT = target.spawnT = 0f;
+        source.iframes = target.iframes = 0f;
+        target.shieldOn = target.shieldHeld = false;
+
+        Projectile flask = new Projectile(Weapons.POTION, 0,
+                100f, 494f, 2000f, 0f);
+        flask.elemKind = 0;
+        flask.configureClashTraits();
+        game.debugAddShot(flask);
+        game.debugUpdateShots(0.18f);
+        assertTrue("acid adheres to the fighter", target.acidT >= 2.3f);
+        assertEquals("acid is no longer disguised as thermal burn", 0f, target.burnT, 0f);
+        assertEquals(1f, target.acidStrength, 0.001f);
+        assertEquals(source.id, target.acidSource);
+        for (int i = 0; i < 4; i++) {
+            target.applyAcid(2.4f, source.id, target.x, target.y - 8f);
+        }
+        assertEquals("repeat splashes cap rather than growing without bound",
+                1.75f, target.acidStrength, 0.001f);
+
+        float health = target.health;
+        source.poise = target.poise = 20f;
+        source.poiseT = target.poiseT = 0f;
+        source.update(0.50f, empty, true, false);
+        target.update(0.50f, empty, true, false);
+        assertTrue("corrosion deals gradual damage", target.health < health);
+        assertTrue("corrosion slows poise recovery", target.poise > source.poise);
+        target.health = 1.2f;
+        target.update(1f, empty, true, false);
+        assertEquals("corrosion cannot take the final health point", 1f, target.health, 0f);
+    }
+
+    @Test
+    public void shieldsContainAcidWhileCryoAndPaintUseTheirOwnReactions() {
+        Maps.Arena empty = new Maps.Arena("Payload reactions", 0, 0, 0, 0, 0,
+                1000f, 700f, 100f, 900f, 560f);
+        boot();
+        game.debugStartMatch(0, 0);
+        game.debugStartFight();
+        game.debugSetArena(empty);
+        game.debugSuppressPickups();
+        Fighter guarded = game.debugFighter(1);
+        game.debugFighter(0).reset(100f, 500f);
+        guarded.reset(400f, 500f);
+        guarded.spawnT = guarded.iframes = guarded.justGuardT = 0f;
+        guarded.shieldHeld = guarded.shieldOn = true;
+        float shield = guarded.shield;
+        Projectile acid = new Projectile(Weapons.POTION, 0,
+                100f, 494f, 2000f, 0f);
+        acid.elemKind = 0;
+        acid.configureClashTraits();
+        game.debugAddShot(acid);
+        game.debugUpdateShots(0.18f);
+        assertEquals("blocked acid does not adhere to health", 0f, guarded.acidT, 0f);
+        assertTrue("acid visibly/mechanically corrodes shield durability", guarded.shield < shield);
+        float acidShieldRemaining = guarded.shield;
+
+        guarded.reset(400f, 500f);
+        guarded.spawnT = guarded.iframes = guarded.justGuardT = 0f;
+        guarded.shieldHeld = guarded.shieldOn = true;
+        Projectile blockedCryo = new Projectile(Weapons.POTION, 0,
+                100f, 494f, 2000f, 0f);
+        blockedCryo.elemKind = 1;
+        blockedCryo.configureClashTraits();
+        game.debugAddShot(blockedCryo);
+        game.debugUpdateShots(0.18f);
+        assertEquals("blocked cryo flashes on the guard without coating the body",
+                0f, guarded.chillT, 0f);
+        assertTrue("acid takes extra guard durability beyond an equal cryo flask",
+                acidShieldRemaining < guarded.shield);
+
+        boot();
+        game.debugStartMatch(0, 0);
+        game.debugStartFight();
+        game.debugSetArena(empty);
+        game.debugSuppressPickups();
+        game.debugFighter(0).reset(100f, 500f);
+        Fighter target = game.debugFighter(1);
+        target.reset(400f, 500f);
+        target.spawnT = target.iframes = 0f;
+        target.shieldHeld = target.shieldOn = false;
+        Projectile cryo = new Projectile(Weapons.POTION, 0,
+                100f, 494f, 2000f, 0f);
+        cryo.elemKind = 1;
+        cryo.configureClashTraits();
+        game.debugAddShot(cryo);
+        game.debugUpdateShots(0.18f);
+        assertTrue(target.chillT > 0f);
+        assertEquals(0f, target.acidT, 0f);
+
+        boot();
+        game.debugStartMatch(0, 0);
+        game.debugStartFight();
+        game.debugSetArena(empty);
+        game.debugSuppressPickups();
+        game.debugFighter(0).reset(100f, 500f);
+        target = game.debugFighter(1);
+        target.reset(400f, 500f);
+        target.spawnT = target.iframes = 0f;
+        target.shieldHeld = target.shieldOn = false;
+        Projectile paint = new Projectile(Weapons.PAINT_BRUSH, 0,
+                100f, 494f, 2000f, 0f);
+        game.debugAddShot(paint);
+        game.debugUpdateShots(0.18f);
+        assertTrue("paint remains attached as paint", target.paintT > 0f);
+        assertEquals("paint no longer pretends to be frost", 0f, target.chillT, 0f);
+    }
+
+    @Test
+    public void vitalityElixirCleansesAttachedWeaponProperties() {
+        boot();
+        game.debugStartMatch(0, 0);
+        game.debugStartFight();
+        Fighter fighter = game.debugFighter(0);
+        fighter.reset(400f, Maps.ALL[0].platforms.get(0).r.top - Fighter.FEET);
+        fighter.spawnT = fighter.hurtT = fighter.abilityT = 0f;
+        fighter.applyAcid(2.4f, 1, fighter.x, fighter.y);
+        fighter.burnT = fighter.chillT = 1f;
+        fighter.applyPaint(2f, 0xFFFF2E63, fighter.x, fighter.y);
+        fighter.voltFxT = fighter.voidFxT = fighter.plasmaFxT = 0.4f;
+        fighter.sootT = fighter.sonicFxT = 0.5f;
+        fighter.giveWeapon(Weapons.POTION);
+        fighter.abilityT = 0f;
+        assertTrue(game.debugUseAbility(0, 1f, 0f));
+        assertEquals(0f, fighter.acidT, 0f);
+        assertEquals(0f, fighter.burnT, 0f);
+        assertEquals(0f, fighter.chillT, 0f);
+        assertEquals(0f, fighter.paintT, 0f);
+        assertEquals(0f, fighter.voltFxT, 0f);
+        assertEquals(0f, fighter.voidFxT, 0f);
+        assertEquals(0f, fighter.plasmaFxT, 0f);
+        assertEquals(0f, fighter.sootT, 0f);
+        assertEquals(0f, fighter.sonicFxT, 0f);
+        assertEquals(-1, fighter.acidSource);
+    }
+
+    @Test
+    public void attachedPropertyEffectsRenderOnStandingAndRagdollBodies() {
+        boot();
+        game.debugStartMatch(0, 0);
+        game.debugStartFight();
+        Fighter fighter = game.debugFighter(1);
+        fighter.reset(700f, Maps.ALL[0].platforms.get(0).r.top - Fighter.FEET);
+        fighter.spawnT = 0f;
+        fighter.ensureBody();
+        fighter.applyAcid(2.4f, 0, fighter.x, fighter.y - 8f);
+        fighter.burnT = 1.2f;
+        fighter.chillT = 0.8f;
+        fighter.applyPaint(2f, 0xFFFF2E63, fighter.x, fighter.y);
+        fighter.voltFxT = fighter.voidFxT = fighter.plasmaFxT = 0.4f;
+        fighter.sootT = fighter.sonicFxT = 0.5f;
+        game.draw(canvas);
+        fighter.kill(220f);
+        game.draw(canvas);
+        assertNotNull(fighter.body);
+    }
+
+    @Test
+    public void weaponPropertyReactionShowcaseRenders() {
+        boot();
+        game.debugStartMatch(Game.M_PARTY, 0);
+        game.debugStartFight();
+        float floor = Maps.ALL[0].platforms.get(0).r.top - Fighter.FEET;
+        for (int i = 0; i < 4; i++) {
+            Fighter f = game.debugFighter(i);
+            f.reset(360f + i * 290f, floor);
+            f.spawnT = 0f;
+            f.ensureBody();
+        }
+        Fighter acid = game.debugFighter(0);
+        acid.applyAcid(2.4f, 1, acid.x, acid.y - 8f);
+        Fighter frost = game.debugFighter(1);
+        frost.chillT = 2.2f;
+        frost.markPropertyHit(frost.x, frost.y - 12f);
+        Fighter paint = game.debugFighter(2);
+        paint.applyPaint(2.5f, 0xFFFF2E93, paint.x, paint.y - 5f);
+        Fighter energy = game.debugFighter(3);
+        energy.voltFxT = 0.42f;
+        energy.markPropertyHit(energy.x, energy.y - 8f);
+        shot("weapon-property-reactions");
     }
 
     @Test

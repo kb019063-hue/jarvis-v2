@@ -24,6 +24,20 @@ public final class Weapons {
     public static final int ELEMENT_FROST = 2;
     public static final int ELEMENT_VOLT = 3;
 
+    // Material/energy carried into a target. This is deliberately independent
+    // from clash behavior: a volatile flask can corrode a fighter, while its
+    // glass body still resolves against another projectile as VOLATILE.
+    public static final int IMPACT_NONE = 0;
+    public static final int IMPACT_ACID = 1;
+    public static final int IMPACT_FIRE = 2;
+    public static final int IMPACT_FROST = 3;
+    public static final int IMPACT_VOLT = 4;
+    public static final int IMPACT_VOID = 5;
+    public static final int IMPACT_PAINT = 6;
+    public static final int IMPACT_PLASMA = 7;
+    public static final int IMPACT_EXPLOSIVE = 8;
+    public static final int IMPACT_SONIC = 9;
+
     public static final class Def {
         public final String name;
         public final int type;
@@ -203,7 +217,7 @@ public final class Weapons {
             new Def("Cyber Tonfa", MELEE, 11f, 42f, 0.42f, 260f, 0xFF38BDF8, 400, 0f, -1, 0,
                     "Dual guard batons. Release: counter blitz."),
             new Def("Alchemist Flask", THROW, 17.5f, 0f, 0.52f, 290f, 0xFF4ADE80, 640, 960f, 5, 18,
-                    "Splash brew flask. Release: elixir + 3 flasks. 5 ammo."),
+                    "Acid/cryo flasks. Release: elixir + 3 brews. 5 ammo."),
             new Def("Thunder Bell", MELEE, 18.5f, 56f, 0.66f, 450f, 0xFFFBBF24, 800, 0f, -1, 0,
                     "Resonance temple bell. Release: sonic gong."),
             new Def("Rocket Launcher", RANGED, 26f, 0f, 0.68f, 560f, 0xFFFB7185, 1220, 1060f, 4, 19,
@@ -299,6 +313,43 @@ public final class Weapons {
                 return ELEMENT_VOLT;
             default:
                 return ELEMENT_NONE;
+        }
+    }
+
+    /** Property applied after an unshielded hit; elemKind selects cycling payloads. */
+    public static int impactProperty(int weapon, int elemKind) {
+        switch (weapon) {
+            case POTION:
+                return elemKind == 1 ? IMPACT_FROST : IMPACT_ACID;
+            case GRIMOIRE:
+                return elemKind == 0 ? IMPACT_FIRE
+                        : (elemKind == 1 ? IMPACT_FROST : IMPACT_VOLT);
+            case FLAMETHROWER:
+            case METEOR_STAFF:
+                return IMPACT_FIRE;
+            case ICE_STAFF:
+                return IMPACT_FROST;
+            case TESLA_COIL:
+            case KATANA:
+                return IMPACT_VOLT;
+            case SCEPTER:
+            case PORTAL_GUN:
+                return IMPACT_VOID;
+            case PAINT_BRUSH:
+                return IMPACT_PAINT;
+            case ENERGY_BLADE:
+            case LASER_GUN:
+            case TWINBLADE:
+            case VORTEX_BLADE:
+                return IMPACT_PLASMA;
+            case BOMB:
+            case ROCKET:
+                return IMPACT_EXPLOSIVE;
+            case BATTLE_GUITAR:
+            case BELL:
+                return IMPACT_SONIC;
+            default:
+                return IMPACT_NONE;
         }
     }
 
