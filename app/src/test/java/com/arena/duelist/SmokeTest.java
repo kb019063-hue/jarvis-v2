@@ -5375,7 +5375,7 @@ public class SmokeTest {
         float floor = Maps.ALL[0].platforms.get(0).r.top - Fighter.FEET;
         for (int i = 0; i < 4; i++) {
             Fighter f = game.debugFighter(i);
-            f.reset(360f + i * 290f, floor);
+            f.reset(360f + i * 170f, floor);
             f.spawnT = 0f;
             f.ensureBody();
         }
@@ -5385,7 +5385,7 @@ public class SmokeTest {
         frost.chillT = 2.2f;
         frost.markPropertyHit(frost.x, frost.y - 12f);
         Fighter paint = game.debugFighter(2);
-        paint.applyPaint(2.5f, 0xFFFF2E93, paint.x, paint.y - 5f);
+        paint.applyPaint(2.5f, 0xFF00F5D4, paint.x, paint.y - 5f);
         Fighter energy = game.debugFighter(3);
         energy.voltFxT = 0.42f;
         energy.markPropertyHit(energy.x, energy.y - 8f);
