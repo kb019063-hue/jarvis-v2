@@ -90,6 +90,12 @@ GitHub CI assembles the APK and runs Robolectric, signing, update and emulator c
 
 **Recommendation:** run the deterministic short probes on every PR and the full ~100-second battery on PRs or nightly. Pinning bootstrap artifacts makes this reproducible. Add `lintDebug` in the normal Gradle job.
 
+### Low — GitHub Actions runtime deprecation
+
+The green branch run warned that `actions/checkout@v4`, `actions/upload-artifact@v4` and `gradle/actions/setup-gradle@v4` target deprecated Node.js 20 and are being forced onto Node.js 24. This is not a current build failure, but it is avoidable future CI breakage.
+
+**Recommendation:** upgrade each action to its Node-24-compatible major after reviewing its migration notes, then pin full commit SHAs if stronger supply-chain control is desired.
+
 ### Low — architecture limits future optimization
 
 `Game.java` is about 12.8K lines and `Fighter.java` about 3.9K. `Game` synchronizes tick, draw and input on one monitor. This is simple and safe, but a slow software draw can delay pointer handling, and the class size makes gameplay invariants difficult to review.
@@ -112,7 +118,7 @@ On 2026-10-30:
 - `tools/test-signing/self-test.sh` — all **8** package/version/certificate/v2-signature positive and negative cases passed.
 - The previously intermittent Harness signal did not recur in the deterministic final battery. Before seeding, it had passed 130 isolated reruns after the original one-off failure.
 
-The full Android Gradle build and Robolectric runtime were not rerun locally because this checkout has no Gradle wrapper/toolchain. The latest upstream workflow before this audit was green, but these branch changes still require CI. No current physical-device session was run.
+The full Android Gradle build and Robolectric runtime were not rerun locally because this checkout has no Gradle wrapper/toolchain. Pull-request run `41027341295` subsequently passed compilation/tests, successive signed-APK verification and the Android 9 in-place-update check in 5 minutes 12 seconds. No current physical-device session was run.
 
 ## Gameplay and performance conclusion
 
