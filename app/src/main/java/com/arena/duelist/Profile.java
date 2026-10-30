@@ -158,7 +158,9 @@ public final class Profile {
         xp = sp.getInt("xp", 0);
         totalShieldBreaks = sp.getInt("shieldbreaks", 0);
         maxComboEver = sp.getInt("maxcombo", 0);
-        customMapsSaved = sp.getInt("customsaved", 0);
+        // Architect is a milestone, not a brush-mutation counter. Older builds
+        // could store dozens here after editing one map; normalize on load.
+        customMapsSaved = sp.getInt("customsaved", 0) > 0 ? 1 : 0;
         armsWins = sp.getInt("armswins", 0);
         perfectDodges = sp.getInt("perfectdodges", 0);
         bountyClears = sp.getInt("bountyclears", 0);
@@ -187,6 +189,15 @@ public final class Profile {
     }
 
     public boolean buy(int weapon) {
+        return buyInternal(weapon, true);
+    }
+
+    /** Game purchase flow equips immediately and persists both changes together. */
+    boolean buyWithoutSave(int weapon) {
+        return buyInternal(weapon, false);
+    }
+
+    private boolean buyInternal(int weapon, boolean persist) {
         if (weapon < 0 || weapon >= Weapons.COUNT || weaponUnlocked[weapon]) {
             return false;
         }
@@ -197,7 +208,9 @@ public final class Profile {
         coins -= cost;
         weaponUnlocked[weapon] = true;
         evaluateAchievements();
-        save();
+        if (persist) {
+            save();
+        }
         return true;
     }
 

@@ -1,7 +1,7 @@
 # Device soak analysis — HUAWEI ANE-LX1 (Android 9)
 
 **Report:** [`ANE-LX1-20261026-2324.jsonl`](ANE-LX1-20261026-2324.jsonl)  
-**Uploaded to `main` as:** root file `2091997` in commit `42e62dd` (no `.jsonl` extension). Copied here with a proper name for reference.  
+**Originally uploaded as:** root file `2091997` in commit `42e62dd` (no `.jsonl` extension). The byte-identical root duplicate was removed in the 2026-10-30 audit; this named report is the retained source of truth.
 **Retrieved with:** `git fetch origin main && git show origin/main:2091997`  
 **Analysed:** 2026-10-27.
 

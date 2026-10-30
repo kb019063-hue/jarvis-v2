@@ -34,7 +34,8 @@ public final class Persist {
         check("xp persists", q.xp==420, "xp="+q.xp);
         check("shield breaks persist", q.totalShieldBreaks==6, "sb="+q.totalShieldBreaks);
         check("max combo persists", q.maxComboEver==9, "mc="+q.maxComboEver);
-        check("custom map saves persist", q.customMapsSaved==2, "cms="+q.customMapsSaved);
+        check("legacy custom-map mutation counts normalize to one saved-map milestone",
+                q.customMapsSaved==1, "cms="+q.customMapsSaved);
         check("achUnlocked persists & evaluates", q.achUnlocked==0xFF, "au="+q.achUnlocked);
         check("achClaimed persists without auto-claiming", q.achClaimed==0b00000101, "ac="+q.achClaimed);
         check("lastDailyDay persists", q.lastDailyDay==20751L, "day="+q.lastDailyDay);

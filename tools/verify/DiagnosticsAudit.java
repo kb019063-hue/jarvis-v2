@@ -9,6 +9,7 @@ import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.lang.reflect.Field;
+import java.util.concurrent.BlockingQueue;
 
 /** Proves the on-device recorder writes parseable JSONL and exports a copy. */
 public final class DiagnosticsAudit {
@@ -62,6 +63,12 @@ public final class DiagnosticsAudit {
         check("recording flag is on", d.isRecording(), "");
         check("path points at diagnostics dir", d.currentPath().contains("diagnostics"),
                 d.currentPath());
+        Field queueField = Diagnostics.class.getDeclaredField("queue");
+        queueField.setAccessible(true);
+        BlockingQueue<?> queue = (BlockingQueue<?>) queueField.get(d);
+        int queueCapacity = queue.size() + queue.remainingCapacity();
+        check("pending record queue is bounded", queueCapacity == 256,
+                "capacity=" + queueCapacity);
 
         // Direct snapshot parsing.
         d.onReport("frames=300 p50=8.2ms p95=17.9ms p99=31.4ms dropped=12 "
@@ -105,6 +112,18 @@ public final class DiagnosticsAudit {
         boolean copied = d.copyTo(Uri.fromFile(exported));
         check("copyTo exports a file", copied && exported.exists(), "");
         check("exported bytes match source", copied && readAll(exported).equals(text), "");
+
+        // A quick stop/start used to reuse the second-resolution filename and
+        // silently truncate the report that the user had just recorded.
+        check("second session starts", d.start(ctx, "RAPID RESTART"), "");
+        File second = d.currentFile();
+        d.mark("second_session_marker");
+        d.stop();
+        check("rapid restart keeps distinct complete reports",
+                second != null && !second.equals(src) && second.exists()
+                        && readAll(src).equals(text)
+                        && readAll(second).contains("second_session_marker"),
+                second == null ? "null" : second.getName());
 
         System.out.println("checks=" + checks + " failures=" + fails);
         if (fails > 0) {

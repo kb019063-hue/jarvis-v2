@@ -2692,6 +2692,8 @@ public class SmokeTest {
         assertEquals(1, custom.pads.size());
         assertEquals(1, custom.barrelSpawns.size());
         assertEquals(1, custom.hazards.size());
+        assertEquals("editor mutations count as one saved custom map, not one save per brush tap",
+                1, game.profile.customMapsSaved);
         assertTrue("saving custom map unlocks Architect achievement",
                 game.profile.isAchievementUnlocked(7));
 

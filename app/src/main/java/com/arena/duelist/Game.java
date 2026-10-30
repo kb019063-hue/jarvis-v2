@@ -687,6 +687,9 @@ public final class Game {
     private final Maps.Arena customArena = Maps.createCustomArena();
     private boolean useCustomArena;
     private boolean mapEditorOpen;
+    /** Coalesces rapid editor mutations into one durable profile commit. */
+    private boolean customMapSavePending;
+    private float customMapSaveDelay;
     private int editorTool;
     private final RectF editorCanvasRect = new RectF();
     private boolean trophiesOpen;
@@ -1274,6 +1277,9 @@ public final class Game {
                 announce(useCustomArena ? "Custom Stage" : Maps.ALL[arenaIndex].name);
                 break;
             case A_MAP_EDITOR_TOGGLE:
+                if (mapEditorOpen) {
+                    flushCustomArenaSave();
+                }
                 mapEditorOpen = !mapEditorOpen;
                 if (mapEditorOpen) {
                     useCustomArena = true;
@@ -1289,6 +1295,8 @@ public final class Game {
                 profile.setActiveCustomMap(Maps.serializeCustom(customArena));
                 profile.customMapSlot = (profile.customMapSlot + 1) % Profile.CUSTOM_SLOTS;
                 profile.save();
+                customMapSavePending = false;
+                customMapSaveDelay = 0f;
                 String slotData = profile.getActiveCustomMap();
                 if (slotData != null && !slotData.isEmpty()) {
                     Maps.deserializeCustom(customArena, slotData);
@@ -1307,6 +1315,7 @@ public final class Game {
                 announce("Cleared to base floor");
                 break;
             case A_PLAY_CUSTOM:
+                flushCustomArenaSave();
                 mapEditorOpen = false;
                 useCustomArena = true;
                 arenaRandom = false;
@@ -1380,14 +1389,16 @@ public final class Game {
                     announce("Need " + price + " coins");
                     break;
                 }
-                profile.buy(idx);
+                if (!profile.buyWithoutSave(idx)) {
+                    break;
+                }
                 if (screen == S_LOADOUT && p2WeaponsOpen && !p1WeaponsOpen && p2WeaponCursor == idx) {
                     p2WeaponChoice = idx;
                 } else {
                     p1RandomWeapon = false;
                     profile.starter = idx;
                 }
-                profile.save(); // buy() saved before starter was assigned
+                profile.save(); // purchase + starter assignment in one durable commit
                 announce("Unlocked " + Weapons.name(idx));
                 vibrate(20);
                 break;
@@ -1447,6 +1458,7 @@ public final class Game {
                 screen = S_HOW;
                 break;
             case A_BACK:
+                flushCustomArenaSave();
                 p1WeaponsOpen = false;
                 p2WeaponsOpen = false;
                 mapEditorOpen = false;
@@ -1480,7 +1492,11 @@ public final class Game {
                 restoreDailyBountyLobby();
                 paused = false;
                 screen = S_TITLE;
-                profile.save();
+                if (customMapSavePending) {
+                    flushCustomArenaSave(); // also persists all other profile fields
+                } else {
+                    profile.save();
+                }
                 break;
             case A_REMATCH:
                 restoreDailyBountyLobby();
@@ -1677,6 +1693,7 @@ public final class Game {
 
     /** System interruptions pause explicitly; resuming requires a deliberate tap. */
     public synchronized void suspend() {
+        flushCustomArenaSave();
         releaseControls();
         if (screen == S_PLAY) {
             paused = true;
@@ -1720,6 +1737,7 @@ public final class Game {
             return true;
         }
         if (screen != S_TITLE) {
+            flushCustomArenaSave();
             restoreDailyBountyLobby();
             screen = S_TITLE;
             confirmReset = false;
@@ -1748,6 +1766,12 @@ public final class Game {
             return;
         }
         dt = Math.min(dt, 0.05f);
+        if (customMapSavePending) {
+            customMapSaveDelay -= dt;
+            if (customMapSaveDelay <= 0f) {
+                flushCustomArenaSave();
+            }
+        }
         updateScreenPolicy();
         time += dt;
         fx.update(dt);
@@ -10959,9 +10983,21 @@ public final class Game {
         useCustomArena = true;
         arenaRandom = false;
         profile.setActiveCustomMap(Maps.serializeCustom(customArena));
-        profile.customMapsSaved++;
+        // This field backs the one-time Architect achievement. Counting every
+        // brush tap as another "saved map" made the statistic meaningless.
+        profile.customMapsSaved = Math.max(1, profile.customMapsSaved);
         profile.evaluateAchievements();
+        customMapSavePending = true;
+        customMapSaveDelay = 1.25f;
+    }
+
+    private void flushCustomArenaSave() {
+        if (!customMapSavePending) {
+            return;
+        }
         profile.save();
+        customMapSavePending = false;
+        customMapSaveDelay = 0f;
     }
 
     private static String arenaHazardTag(Maps.Arena a) {

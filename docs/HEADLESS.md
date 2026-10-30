@@ -17,11 +17,11 @@ calls the phone executes.
 
 ```
 $ tools/headless/build.sh
-STUBS=36
+STUBS=38
 ANDROID_API_CHECK=29
-GAME=56
-HARNESS=108
-TESTCHECK=9
+GAME=60
+HARNESS=117
+TESTCHECK=17
 
 $ tools/headless/battery
 Harness          ok    checks=41 failures=0
@@ -37,7 +37,7 @@ all probes green
 tools/headless/bootstrap.sh   # once per sandbox; fetches a JRE, javac and android.jar
 tools/headless/build.sh       # ~6 s
 tools/headless/probe Harness  # run one probe
-tools/headless/battery        # all 44 probes, ~90 s
+tools/headless/battery        # all 46 probes, ~100 s
 tools/headless/parity-baseline # neutral-stage combat traces against shipped v0.3.33
 ```
 
@@ -46,9 +46,9 @@ places the sandbox allows:
 
 | What | Where from | Size |
 |---|---|---|
-| JRE 25 (Temurin) | the `jdk4py` wheel on PyPI | 104 MB |
-| `javac` 1.8.0_131 | the `dataslope-tools-jar` npm package, `package/tools.jar` | 18 MB |
-| `android.jar` (API 29) | `Sable/android-platforms` on GitHub, sparse checkout of `android-29/` | 21 MB |
+| JRE 25.0.2 (Temurin) | pinned `jdk4py==25.0.2.1` wheel on PyPI | 104 MB |
+| `javac` 1.8.0_131 | pinned `dataslope-tools-jar@1.0.0` npm package; SHA-256 checked | 18 MB |
+| `android.jar` (API 29) | pinned `Sable/android-platforms` commit, sparse `android-29/`; SHA-256 checked | 21 MB |
 
 `~/.toolchain` (override with `DUELIST_TOOLCHAIN`) holds `tools.jar`,
 `android.jar`, `java` and the build outputs: 39 MB. `java` is a symlink to the
@@ -114,13 +114,14 @@ defect got past the previous one.
 | Stage | Output | What it proves |
 |---|---|---|
 | **STUBS** | `STUBS=38` | The `android.*` stand-ins compile. They are compiled with `-bootclasspath android.jar`, so their signatures are checked against the real API 29 rather than against themselves. |
-| **ANDROID_API_CHECK** | `ANDROID_API_CHECK=29` | The game compiles against **`android.jar` alone** — no stubs on the path. Every platform symbol it uses exists in API 29, the same check the SDK build does. This catches "it compiles against my stubs but not on a phone". |
+| **ANDROID_API_CHECK** | `ANDROID_API_CHECK=29` | The game compiles against **`android.jar` alone** — no stubs on the path. This catches stub-only symbols and APIs newer than 29. It does **not** prove the declared API-24 minimum; Android lint or an API-24 compatibility check is still required for that. |
 | **GAME** | `GAME=60` | The game compiles against the stubs. This is the build the probes run: same sources, silent platform. |
 | **HARNESS** | `HARNESS=117` | All 54 top-level probes in `tools/verify` compile against the game. |
-| **TESTCHECK** | `TESTCHECK=13` | The Robolectric sources in `app/src/test` still **compile** against the engine, using the JUnit/Robolectric annotations in `tools/headless/fakes`. |
+| **TESTCHECK** | `TESTCHECK=17` | The Robolectric sources in `app/src/test` still **compile** against the engine, using the JUnit/Robolectric annotations in `tools/headless/fakes`. |
 
-Stages 1, 3, 4 and 5 run every time; stage 2 is the one that fails if someone
-uses a newer API by accident.
+Stages 1, 3, 4 and 5 run every time; stage 2 fails on accidental API-30+
+usage. Because the app supports API 24, CI should also run Android lint to catch
+unguarded API-25..29 calls that this API-29 compile intentionally cannot detect.
 
 ### The stub library
 
@@ -160,8 +161,8 @@ $JRE -cp ~/.toolchain/stubs/classes:~/.toolchain/game:~/.toolchain/harness <Prob
 ```
 
 Probes print `checks=N failures=M` (or `matches=`, `frames=`, `stalls=`) and
-`battery` greps that line, so a probe that starts failing shows up as a single
-`FAIL` row.
+`battery` greps that line. Passing probes stay one row each; for a failure the
+battery now also prints the complete probe output so the assertion is preserved.
 
 `parity-baseline` compares the same seeded combat on a wide, flat custom stage
 in both versions, isolating combat rules from the intentional v0.4.2 arena
@@ -209,14 +210,14 @@ Expected numbers on a healthy tree — if you see these, the engine is the same 
 this documentation was written against:
 
 ```
-Harness 41/0    BugRegressions 90/0    JUnitSuite 156/0    PickerFlow 88/0
+Harness 41/0    BugRegressions 90/0    JUnitSuite 175/0    PickerFlow 88/0
 LayoutAudit 120/0    InputAudit 26/0    ModeAudit 59/0    GameplayRegressions 11/0
 Draw 2/0 (0.00 objects/frame)    TestMirror 23/0    WeaponHandling 13/0
 ShieldTests 4/0    ClockTests 7/0    CpuClimb 217/0    CpuHazardAudit 1/0
-DiagnosticsAudit 18/0    FrameHealthAudit 8/0    MultiTouchAudit 5/0
+DiagnosticsAudit 22/0    FrameHealthAudit 8/0    MultiTouchAudit 5/0
 RealismAudit 25/0    CombatFeelAudit 49/0    QualityAudit 43/0
 SmartCameraAudit 13/0    ArenaExpansionAudit 14/0
-SurfacePerformanceAudit 20/0    AllocAudit 4/0
+SurfacePerformanceAudit 20/0    AllocAudit 5/0
 Countdown 186/0  Timing 10/0  Persist 36/0  Risky 139/0
 Zoom 0/5734     MapAudit 0    MenuGraph 0    ProbeFair SYMMETRIC
 Sweep matches=1080 stalls=0    ModeSweep checks=45 failures=0    Stall 0/1080
