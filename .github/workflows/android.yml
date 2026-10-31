@@ -197,7 +197,7 @@ jobs:
             app/build/test-results/testDebugUnitTest/*.xml
             app/build/reports/lint-results-debug.*
           if-no-files-found: warn
-          retention-days: 14
+          retention-days: 1
 
       - name: Upload APK
         if: success()
@@ -207,7 +207,7 @@ jobs:
           name: stick-duelist-debug-apk
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 1
 
       # Publish only main so branch builds cannot become a misleading "latest"
       # or have a lower versionCode than a newer main build on the phone.
