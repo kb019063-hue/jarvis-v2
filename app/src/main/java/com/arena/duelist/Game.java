@@ -10,6 +10,7 @@ import android.graphics.RectF;
 
 import java.util.ArrayList;
 import java.util.Random;
+import java.util.TimeZone;
 
 /** Whole game: screens, match flow, combat resolution, HUD, touch controls. */
 public final class Game {
@@ -88,14 +89,22 @@ public final class Game {
     private static final float JUMP_STICK_RELEASE = -0.38f;
 
     // Finger-friendly thresholds for the lateral double-move dodge gesture.
-    private static final float EVADE_STICK_X = 0.32f;
-    private static final float EVADE_DIAGONAL_RATIO = 0.70f;
-    private static final float EVADE_NEUTRAL_X = 0.28f;
-    private static final float EVADE_NEUTRAL_MAG = 0.50f;
-    private static final float EVADE_FIRST_NUDGE_TIMEOUT = 0.34f;
-    private static final float EVADE_SECOND_NUDGE_TIMEOUT = 0.42f;
-    private static final float EVADE_FLICK_MAX_HOLD = 0.30f;
-    private static final float EVADE_FLICK_GAP = 0.42f;
+    // Tuned for capacitive thumb input: the diagonal ratio is generous so
+    // players who drag slightly up/down while evading still trigger; the
+    // neutral window is wide enough that you do not need a pixel-perfect
+    // return-to-center; and the timeouts are long enough for a relaxed
+    // double-tap. See docs/SCREEN-CLUTTER-PASS.md for visual feedback notes.
+    private static final float EVADE_STICK_X = 0.28f;
+    private static final float EVADE_DIAGONAL_RATIO = 0.55f;
+    private static final float EVADE_NEUTRAL_X = 0.32f;
+    private static final float EVADE_NEUTRAL_MAG = 0.58f;
+    private static final float EVADE_FIRST_NUDGE_TIMEOUT = 0.42f;
+    private static final float EVADE_SECOND_NUDGE_TIMEOUT = 0.52f;
+    private static final float EVADE_FLICK_MAX_HOLD = 0.36f;
+    private static final float EVADE_FLICK_GAP = 0.50f;
+    /** A single swipe exceeding this unit magnitude within the first hold window
+     *  counts as a fast-flick evade (no second tap required). */
+    private static final float EVADE_FAST_FLICK_MAG = 0.62f;
     /**
      * Human skill presses are remembered this long when the fighter cannot act
      * yet (hitstun, mantle, respawn, or the last sliver of cooldown). Before
@@ -306,9 +315,9 @@ public final class Game {
             "DRAG the joystick to move.",
             "Tap UP to hop; hold to jump.",
             "Hold DOWN to shield, if on.",
-            "Double-nudge to evade.",
-            "Re-center after each dodge.",
-            "In Config A, keep thumb down."
+            "Flick sideways to evade.",
+            "Or double-tap a direction.",
+            "Quick swipe = dodge roll."
     };
     private static final String[] GUIDE_ATTACK = {
             "ATTACK: hand or target icon.",
@@ -712,6 +721,8 @@ public final class Game {
     private final PowerOrb[] powerOrbs = new PowerOrb[2];
     private float orbSpawnTimer = 9.5f;
     private final float[] padPulse = new float[4];
+    /** Reusable 2-float scratch for findSafeBlinkPoint() to avoid per-skill allocations. */
+    private final float[] blinkScratch = new float[2];
 
     // Custom Map Editor & Progression UI state
     private final Maps.Arena customArena = Maps.createCustomArena();
@@ -3011,6 +3022,16 @@ public final class Game {
             applyStick(f, s, atkB, sklB, dt);
         } else {
             s.tickIdle(dt);
+            // Consume fast-flick evade posted by the previous pointerUp
+            // (this is the branch taken the frame after a flick release, when
+            // the stick is no longer active and applyStick() would not run).
+            if (s.pendingFlickEvadeDir != 0) {
+                int dir = s.pendingFlickEvadeDir;
+                s.pendingFlickEvadeDir = 0;
+                if (!isFootball() && phase == PH_FIGHT) {
+                    triggerFighterEvade(f, dir);
+                }
+            }
             if (atkHeld) {
                 resolveButtonAim(f, null, atkB, false);
                 f.input(0f, tmpAimX, tmpAimY, false, true, false);
@@ -3147,6 +3168,20 @@ public final class Game {
 
     /** Supreme-Duelist-style one-stick input with quick double-move evasion, live blade-whip & downward parry. */
     private void applyStick(Fighter f, Stick s, ActionBtn atkB, ActionBtn sklB, float dt) {
+        // Consume any fast-flick evade posted by the release callback last frame
+        // (we defer it out of pointerUp so the fighter state always updates from
+        // the step thread). The fighter is already grounded and in PH_FIGHT by
+        // the time readControls() calls us, so triggerFighterEvade() is safe.
+        if (s.pendingFlickEvadeDir != 0) {
+            int dir = s.pendingFlickEvadeDir;
+            s.pendingFlickEvadeDir = 0;
+            s.tapGapT = 0f;
+            s.tapDir = 0;
+            s.nudgePhase = 0;
+            if (!isFootball() && phase == PH_FIGHT) {
+                triggerFighterEvade(f, dir);
+            }
+        }
         float jx = s.dx;
         float jy = s.dy;
         float mag = (float) Math.sqrt(jx * jx + jy * jy);
@@ -3166,6 +3201,8 @@ public final class Game {
             int curDir = jx > 0f ? 1 : -1;
             if (horizStrong) {
                 s.peakHorizDir = curDir;
+                float hm = Math.abs(jx);
+                if (hm > s.peakHorizMag) s.peakHorizMag = hm;
             }
             if (s.tapGapT > 0f) {
                 s.tapGapT = Math.max(0f, s.tapGapT - dt);
@@ -3390,10 +3427,9 @@ public final class Game {
         } else {
             fx.ring(f.x, f.y - 6f, 0xFF38BDF8, 18f, 0.22f);
         }
-        String evTag = f.evadeKind == 2 ? "AIR DASH!"
-                : (f.evadeKind == 1 ? "GUARD ROLL!" : "EVADE!");
+        // Evade text was cluttering fights; spark + ring + haptic read clearly
+        // on their own, and PERFECT DODGE is still called out on a near-miss.
         if (!f.cpu) {
-            fx.floatText(f.x, f.y - 48f, evTag, col);
             vibrate(10);
         }
         return true;
@@ -3427,7 +3463,7 @@ public final class Game {
             f.ammo--;
             if (f.ammo == 0) {
                 f.reloadT = Weapons.reloadTime(f.weapon);
-                fx.floatText(f.x, f.y - 60, "RELOADING", 0x88FFFFFF);
+                // reload state is shown in the HUD ammo slot, no mid-air label
             }
         }
     }
@@ -3585,7 +3621,7 @@ public final class Game {
                         desiredStep = Math.min(185f, gap + 34f);
                     }
                 }
-                float[] blink = new float[2];
+                float[] blink = blinkScratch;
                 if (findSafeBlinkPoint(f, dirX, dirY, desiredStep, 0.45f, blink)) {
                     fx.ring(ox, oy - 6f, 0xFF64DFDF, 26f, 0.28f);
                     fx.sparks(ox, oy - 6f, 0xFF9EEAF9, 14, 240f);
@@ -3633,7 +3669,7 @@ public final class Game {
                     float heal = Math.min(f.maxHealth - f.health, 7f);
                     if (heal > 0.2f) {
                         f.health += heal;
-                        fx.floatText(f.x, f.y - 66f, "+" + Math.max(1, Math.round(heal)) + " HP", 0xFFC77DFF);
+                        fx.ring(f.x, f.y - 6f, 0xFFC77DFF, 18f, 0.30f);
                     }
                 }
                 break;
@@ -3676,7 +3712,7 @@ public final class Game {
                         blinkDist = Math.max(95f, gap - 105f);
                     }
                 }
-                float[] blink = new float[2];
+                float[] blink = blinkScratch;
                 if (findSafeBlinkPoint(f, blinkDirX, dirY, blinkDist, 0.60f, blink)) {
                     fx.ring(ox, oy - 6f, 0xFF38BDF8, 28f, 0.32f);
                     fx.sparks(ox, oy - 6f, 0xFF7DD3FC, 14, 240f);
@@ -3856,7 +3892,7 @@ public final class Game {
                         blinkDist = Math.max(92f, gap - 95f);
                     }
                 }
-                float[] blink = new float[2];
+                float[] blink = blinkScratch;
                 fx.dust(ox, oy, 0xCC94A3B8, 12, 95f);
                 fx.sparks(ox, oy - 6f, 0xFFFDE047, 14, 220f);
                 if (findSafeBlinkPoint(f, blinkDirX, 0f, blinkDist, 0f, blink)) {
@@ -3902,7 +3938,7 @@ public final class Game {
                 float heal = Math.min(f.maxHealth - f.health, 6f);
                 if (heal > 0.2f) {
                     f.health += heal;
-                    fx.floatText(f.x, f.y - 64f, "+" + Math.max(1, Math.round(heal)) + " HP", 0xFF4ADE80);
+                    fx.ring(f.x, f.y - 6f, 0xFF4ADE80, 22f, 0.30f);
                 }
                 f.clearWeaponProperties();
                 spreadShots(f, w, angle, 3, 0.19f, 0.78f, 1.04f);
@@ -4880,14 +4916,12 @@ public final class Game {
                 p.y = by;
                 shatterPotion(p, true, foe.id);
                 p.dead = true;
-                fx.floatText(bx, by - 26f, "SHATTER!", 0xFF4ADE80);
                 return true;
             }
             // Tethered Yo-Yos & Boomerangs get knocked back onto their return arc without stealing string ownership!
             if (p.special == 3 || p.special == 10) {
                 sfx(SoundFx.SHIELD);
                 fx.sparks(bx, by, 0xFFFFE38A, 14, 260f);
-                fx.floatText(bx, by - 26f, "PARRY!", 0xFFFFE38A);
                 p.returning = true;
                 p.hitThisPass = true;
                 p.vx = -p.vx * 0.55f;
@@ -4898,7 +4932,6 @@ public final class Game {
             if (p.special == 4) {
                 sfx(SoundFx.SHIELD);
                 fx.sparks(bx, by, 0xFFFFE38A, 14, 260f);
-                fx.floatText(bx, by - 26f, "PARRY!", 0xFFFFE38A);
                 p.damage = 0f;
                 p.vx = -p.vx * 0.35f;
                 p.vy = -240f;
@@ -4959,7 +4992,6 @@ public final class Game {
                 p.vx = rdx * 620f;
                 p.vy = Math.min(-220f, rdy * 420f - 180f);
                 p.deflected = true;
-                fx.floatText(bx, iy - 26f, "BATTED!", 0xFFFFD166);
             } else if (foe.weapon == Weapons.SWORD
                     || foe.weapon == Weapons.KATANA
                     || foe.weapon == Weapons.UMBRELLA
@@ -4981,7 +5013,6 @@ public final class Game {
                 p.hitThisPass = false;
                 p.deflected = true;
                 p.life = Math.max(p.life, 1.1f);
-                fx.floatText(bx, iy - 26f, "DEFLECT!", 0xFF7BFFFF);
             } else {
                 p.damage = 0f;
                 p.owner = foe.id;
@@ -4989,7 +5020,6 @@ public final class Game {
                 p.vy = -280f;
                 p.life = 0.14f;
                 p.deflected = true;
-                fx.floatText(bx, iy - 26f, "PARRY!", 0xFFFFE38A);
             }
             return true;
         }
@@ -5008,7 +5038,6 @@ public final class Game {
             foe.limp = Math.min(0.24f, foe.limp + 0.08f);
             sfx(SoundFx.SHIELD);
             fx.sparks(bx, by, 0xFFFFE38A, 12, 260f);
-            fx.floatText(bx, by - 24f, "CLANG!", 0xFFDDEEFF);
             p.x = bx;
             p.y = by;
             p.prevX = bx;
@@ -5210,7 +5239,6 @@ public final class Game {
             fx.dust(x, y, 0xCCF8FAFC, 12, 72f);
             fx.sparks(x, y, 0xFFBAE6FD, 12, 180f);
             fx.ring(x, y, 0xFFF8FAFC, 24f, 0.30f);
-            fx.floatText(x, y - 22f, "STEAM!", 0xFFF8FAFC);
             sfx(SoundFx.SHIELD);
             depleteClashProjectile(a, b.owner, x, y, eventT, dt, true);
             depleteClashProjectile(b, a.owner, x, y, eventT, dt, true);
@@ -5226,9 +5254,7 @@ public final class Game {
         shake = Math.max(shake, 1.5f + Math.max(aPower, bPower));
 
         if (aPower == bPower) {
-            fx.floatText(x, y - 22f, "CLASH!", 0xFFFFFFFF);
-            // Either volatile payload may transfer credit while depleting, so
-            // preserve both original owners before resolving the pair.
+            // mid-air projectile-vs-projectile clash shown with sparks + ring only
             int aOwner = a.owner;
             int bOwner = b.owner;
             depleteClashProjectile(a, bOwner, x, y, eventT, dt, false);
@@ -5242,12 +5268,7 @@ public final class Game {
         winner.clashPower = Math.max(0, winner.clashPower - consumed);
         winner.damage *= Math.max(0.35f, 1f - 0.15f * consumed);
         if (winner.clashBehavior == Weapons.CLASH_ABSORBING) {
-            fx.floatText(x, y - 22f, "ABSORB!", 0xFF48CAE4);
             fx.ring(x, y, 0xFFB5179E, 28f, 0.28f);
-        } else if (winner.clashBehavior == Weapons.CLASH_PIERCING) {
-            fx.floatText(x, y - 22f, "PIERCE!", winner.color);
-        } else {
-            fx.floatText(x, y - 22f, "BREAK!", winner.color);
         }
         depleteClashProjectile(loser, winner.owner, x, y, eventT, dt, false);
     }
@@ -5268,9 +5289,6 @@ public final class Game {
             p.life = Math.max(p.life,
                     p.clashBehavior == Weapons.CLASH_TETHERED ? 1.25f : 0.80f);
             p.clashCooldown = 0.12f;
-            fx.floatText(x, y - 22f,
-                    p.clashBehavior == Weapons.CLASH_TETHERED ? "RETRACT!" : "RETURN!",
-                    p.color);
             return;
         }
         if (p.clashBehavior == Weapons.CLASH_VOLATILE && !suppressVolatile) {
@@ -5279,14 +5297,12 @@ public final class Game {
                 counterDetonate(p, counterOwner);
             } else {
                 p.dead = true;
-                fx.floatText(x, y - 22f, "FIZZLE!", 0xFFCBD5E1);
                 fx.dust(x, y, 0xAA94A3B8, 6, 48f);
             }
             return;
         }
         if (p.clashBehavior == Weapons.CLASH_ABSORBING) {
             implodeSingularity(p, null);
-            fx.floatText(x, y - 22f, "COLLAPSE!", 0xFFB5179E);
         }
         p.dead = true;
     }
@@ -5306,7 +5322,6 @@ public final class Game {
         fx.ring(p.x, p.y, p.color, 38f, 0.38f);
         fx.ring(p.x, p.y, 0xFFFFE38A, 21f, 0.28f);
         fx.sparks(p.x, p.y, p.color, 20, 330f);
-        fx.floatText(p.x, p.y - 24f, "COUNTER!", 0xFFFFE38A);
         shake = Math.max(shake, 7f);
         Fighter owner = fighters[p.owner];
         float maxDamage = Math.max(4f, p.damage * 0.45f);
@@ -5408,7 +5423,6 @@ public final class Game {
                     target.shieldBroken = true;
                     target.stun(0.45f);
                 }
-                fx.floatText(target.x, target.y - 48f, "SHIELD CORRODE", 0xFFB7F34A);
                 break;
             case Weapons.IMPACT_FIRE:
                 fx.sparks(p.x, p.y, 0xFFFFEA70, 10, 205f);
@@ -5450,7 +5464,6 @@ public final class Game {
                 fx.dust(p.x, p.y, 0xAAC4F052, 8, 52f);
                 fx.ring(p.x, p.y, 0xFFB7F34A, 25f, 0.30f);
                 if (announce) {
-                    fx.floatText(target.x, target.y - 48f, "CORRODED!", 0xFF7CFF4F);
                     sfxCue(SoundFx.THROW, 0.24f, 0.68f);
                 }
                 break;
@@ -5461,18 +5474,15 @@ public final class Game {
                     target.burnT = 0f;
                     fx.dust(p.x, p.y, 0xCCF8FAFC, 10, 64f);
                     fx.ring(p.x, p.y, 0xFFF8FAFC, 24f, 0.28f);
-                    if (announce) fx.floatText(target.x, target.y - 48f, "STEAM!", 0xFFF8FAFC);
                 } else {
                     float fireDuration = p.weapon == Weapons.FLAMETHROWER ? 2.2f : 2.0f;
                     if (p.skillShot) fireDuration += 0.20f;
                     target.burnT = Math.max(target.burnT, fireDuration);
                     fx.sparks(p.x, p.y, 0xFFFFEA70, 12, 210f);
-                    if (announce) fx.floatText(target.x, target.y - 48f, "IGNITED!", 0xFFFF6B35);
                 }
                 break;
             case Weapons.IMPACT_FROST:
                 target.markPropertyHit(p.x, p.y);
-                boolean extinguished = target.burnT > 0f;
                 target.burnT = 0f;
                 float frostDuration = p.weapon == Weapons.ICE_STAFF ? 2.2f
                         : (p.weapon == Weapons.POTION ? 1.9f : 1.85f);
@@ -5480,10 +5490,6 @@ public final class Game {
                 target.chillT = Math.max(target.chillT, frostDuration);
                 fx.ring(p.x, p.y, 0xFF8BE9FD, 25f, 0.30f);
                 fx.sparks(p.x, p.y, 0xFFBAE6FD, 12, 185f);
-                if (announce) {
-                    fx.floatText(target.x, target.y - 48f,
-                            extinguished ? "FROST QUENCH!" : "FROZEN!", 0xFF8BE9FD);
-                }
                 break;
             case Weapons.IMPACT_VOLT:
                 target.markPropertyHit(p.x, p.y);
@@ -5492,26 +5498,22 @@ public final class Game {
                         : (p.skillShot ? 0.24f : 0.16f));
                 fx.ring(p.x, p.y, 0xFF22D3EE, 27f, 0.27f);
                 fx.sparks(p.x, p.y, 0xFFFACC15, 14, 245f);
-                if (announce) fx.floatText(target.x, target.y - 48f, "ARC SHOCK!", 0xFF22D3EE);
                 break;
             case Weapons.IMPACT_VOID:
                 target.markPropertyHit(p.x, p.y);
                 target.voidFxT = Math.max(target.voidFxT, p.skillShot ? 1.05f : 0.78f);
                 fx.ring(p.x, p.y, 0xFFB5179E, 31f, 0.32f);
-                if (announce) fx.floatText(target.x, target.y - 48f, "VOID PULL!", 0xFF48CAE4);
                 break;
             case Weapons.IMPACT_PAINT:
                 target.applyPaint(p.skillShot ? 3.2f : 2.5f, p.color, p.x, p.y);
                 fx.sparks(p.x, p.y, p.color, 13, 185f);
                 fx.sparks(p.x, p.y, 0xFFFFFFFF, 5, 110f);
-                if (announce) fx.floatText(target.x, target.y - 48f, "PAINTED!", p.color);
                 break;
             case Weapons.IMPACT_PLASMA:
                 target.markPropertyHit(p.x, p.y);
                 target.plasmaFxT = Math.max(target.plasmaFxT, p.skillShot ? 0.62f : 0.45f);
                 fx.sparks(p.x, p.y, 0xFFFFFFFF, 9, 240f);
                 fx.ring(p.x, p.y, p.color, 22f, 0.22f);
-                if (announce) fx.floatText(target.x, target.y - 48f, "PLASMA CUT!", p.color);
                 break;
             case Weapons.IMPACT_EXPLOSIVE:
                 target.markPropertyHit(p.x, p.y);
@@ -5520,7 +5522,6 @@ public final class Game {
             case Weapons.IMPACT_SONIC:
                 target.markPropertyHit(p.x, p.y);
                 target.sonicFxT = Math.max(target.sonicFxT, 0.55f);
-                if (announce) fx.floatText(target.x, target.y - 48f, "RESONANCE!", 0xFFFDE68A);
                 break;
             default:
                 break;
@@ -5535,7 +5536,6 @@ public final class Game {
                 target.applyPaint(2.2f, Weapons.color(source.weapon), hitX, hitY);
                 fx.sparks(hitX, hitY, 0xFFFF2E63, 7, 190f);
                 fx.sparks(hitX, hitY, 0xFF00F5D4, 7, 190f);
-                fx.floatText(target.x, target.y - 48f, "PAINTED!", 0xFF00F5D4);
                 break;
             case Weapons.IMPACT_PLASMA:
                 target.markPropertyHit(hitX, hitY);
@@ -5551,7 +5551,6 @@ public final class Game {
                 target.markPropertyHit(hitX, hitY);
                 target.sonicFxT = Math.max(target.sonicFxT, 0.55f);
                 fx.ring(hitX, hitY, 0xFFFDE68A, 26f, 0.30f);
-                fx.floatText(target.x, target.y - 48f, "RESONANCE!", 0xFFFDE68A);
                 break;
             default:
                 break;
@@ -6048,9 +6047,6 @@ public final class Game {
                             }
                         } else if (dealt > 0f) {
                             sfx(SoundFx.HIT);
-                            if (counterStrike) {
-                                fx.floatText(foe.x, foe.y - 54f, "COUNTER!", 0xFF38BDF8);
-                            }
                             if (zone == 2 && self.abilityT > 0f) {
                                 self.abilityT = Math.max(0f, self.abilityT - 0.35f);
                             }
@@ -6064,15 +6060,11 @@ public final class Game {
                                         self.abilityT = Math.max(0f, self.abilityT - 0.65f);
                                     }
                                 }
-                                fx.floatText(foe.x, foe.y - 48f, "HOOKED!", 0xFF7AE582);
                             } else {
                                 // The projectile is only the carrier. Material and
                                 // energy reactions now attach to the fighter here.
                                 if (p.special == 18) {
                                     shatterPotion(p, true);
-                                    fx.floatText(foe.x, foe.y - 48f,
-                                            p.elemKind == 0 ? "CORRODED!" : "CRYO BREW!",
-                                            p.elemKind == 0 ? 0xFF7CFF4F : 0xFF38BDF8);
                                 } else {
                                     applyProjectilePropertyContact(foe, p,
                                             PROPERTY_CONTACT_BODY, true);
@@ -6094,14 +6086,12 @@ public final class Game {
                                     foe.vy = Math.min(foe.vy, liftVy);
                                     foe.onGround = false;
                                     fx.ring(foe.x, foe.y - 6f, 0xFFFF8C42, 26f, 0.30f);
-                                    fx.floatText(foe.x, foe.y - 48f, "WARPED!", 0xFFFF8C42);
                                 } else if (p.special == 9) {
                                     implodeSingularity(p, foe);
                                 } else if (p.special == 16) {
                                     fx.ring(p.x, p.y, 0xFFFDE047, 30f, 0.30f);
                                     fx.sparks(p.x, p.y, 0xFFEF4444, 14, 240f);
                                     foe.vy = Math.min(foe.vy, -190f);
-                                    fx.floatText(foe.x, foe.y - 48f, "SEAL BURST!", 0xFFFDE047);
                                 } else if (p.special == 21) {
                                     for (int ci = 0; ci < activeFighterCount; ci++) {
                                         Fighter ch = fighters[ci];
@@ -6472,7 +6462,6 @@ public final class Game {
                     sfx(SoundFx.PICKUP);
                     fx.ring(sp.x, sp.y - 26f, sp.color, 30f, 0.34f);
                     fx.sparks(sp.x, sp.y - 26f, sp.color, 14, 220f);
-                    fx.floatText(f.x, f.y - 54f, "SKILL READY!", sp.color);
                     return;
                 }
             }
@@ -6501,8 +6490,6 @@ public final class Game {
                 }
                 fx.ring(lg.x, f.y - 6f, lg.color, 26f, 0.28f);
                 fx.sparks(lg.x, f.y - 6f, 0xFFFFFFFF, 14, 240f);
-                fx.floatText(f.x, f.y - 52f, shielded ? "LASER GUARD" : "ZAPPED!",
-                        shielded ? 0xFF8FF0FF : lg.color);
                 sfx(shielded ? SoundFx.SHIELD : SoundFx.HIT);
                 return;
             }
@@ -6528,8 +6515,6 @@ public final class Game {
                 f.sawHitCd = 0.72f;
                 fx.ring(sx, sy, sw.color, sw.r + 10f, 0.26f);
                 fx.sparks(sx, sy, 0xFFFFFFFF, 16, 280f);
-                fx.floatText(f.x, f.y - 52f, shielded ? "SAW GUARD" : "SLICED!",
-                        shielded ? 0xFF8FF0FF : sw.color);
                 sfx(shielded ? SoundFx.SHIELD : SoundFx.HIT);
                 shake = Math.max(shake, 5.5f);
                 return;
@@ -6714,6 +6699,8 @@ public final class Game {
         bombTagCarrier = (roundNumber - 1) & 1;
         bombTagFuse = BOMBTAG_FUSE_START;
         bombTagPassCd = 0f;
+        crownRespawnT[0] = 0f;
+        crownRespawnT[1] = 0f;
         fighters[0].bombTagHaste = (mode == M_BOMBTAG && bombTagCarrier == 0);
         fighters[1].bombTagHaste = (mode == M_BOMBTAG && bombTagCarrier == 1);
     }
@@ -6747,20 +6734,60 @@ public final class Game {
                 fighters[i].health = fighters[i].maxHealth;
             }
         }
+        Fighter carrier = fighters[cIdx];
+
+        // Mid-round respawn with fuse still ticking: hazard-aware safe spawn
+        // (mirrors Crown Rush / Arms Race) so a killed carrier doesn't get
+        // spawn-killed again on the same hazard tile.
+        if (carrier.dead && bombTagFuse > 0f) {
+            if (crownRespawnT[cIdx] <= 0f) {
+                crownRespawnT[cIdx] = 1.35f;
+            } else {
+                crownRespawnT[cIdx] -= dt;
+                if (crownRespawnT[cIdx] <= 0f) {
+                    crownRespawnT[cIdx] = 0f;
+                    int rival = 1 - cIdx;
+                    float sx = Maps.safeSpawnX(arena,
+                            cIdx == 0 ? arena.spawnAx : arena.spawnBx,
+                            (cIdx == 0 ? arena.spawnAy : arena.spawnBy) + Fighter.FEET);
+                    float sy = cIdx == 0 ? arena.spawnAy : arena.spawnBy;
+                    boolean farSpawn = fighters[rival].dead
+                            || Math.abs(sx - fighters[rival].x) >= 220f;
+                    if (!farSpawn) {
+                        float other = Maps.safeSpawnX(arena,
+                                cIdx == 0 ? arena.spawnBx : arena.spawnAx,
+                                (cIdx == 0 ? arena.spawnBy : arena.spawnAy) + Fighter.FEET);
+                        if (Math.abs(other - fighters[rival].x) > Math.abs(sx - fighters[rival].x)) {
+                            sx = other;
+                            sy = cIdx == 0 ? arena.spawnBy : arena.spawnAy;
+                        }
+                    }
+                    carrier.reset(sx, sy);
+                    carrier.faceDirection(rival == 0 ? -1 : 1);
+                    carrier.giveWeapon(cIdx == 0 ? resolveP1Weapon() : resolveP2Weapon());
+                    carrier.spawnT = 0.75f;
+                    applyBattleModifiers();
+                    bombTagFuse = Math.max(bombTagFuse, 1.6f);
+                    fx.ring(carrier.x, carrier.y - 6f, carrier.color, 30f, 0.32f);
+                }
+            }
+            return; // fuse paused while carrier is respawning; no tag/detonation
+        }
+
         // Close-body tag when carrier sprints into opponent
         if (bombTagPassCd <= 0f && !fighters[0].dead && !fighters[1].dead
                 && Math.abs(fighters[0].x - fighters[1].x) < 38f
                 && Math.abs(fighters[0].y - fighters[1].y) < 54f) {
             passBombTag(1 - cIdx);
             cIdx = bombTagCarrier;
+            carrier = fighters[cIdx];
         }
-        Fighter carrier = fighters[cIdx];
-        if (!carrier.dead && rnd.nextFloat() < dt * (bombTagFuse < 3.0f ? 22f : 11f)) {
+        if (rnd.nextFloat() < dt * (bombTagFuse < 3.0f ? 22f : 11f)) {
             fx.sparks(carrier.x + 8f, carrier.y - Fighter.HEAD - 26f,
                     bombTagFuse < 3.0f ? 0xFFFF3864 : 0xFFFFEA70, 2, 95f);
         }
         bombTagFuse = Math.max(0f, bombTagFuse - dt);
-        if (bombTagFuse <= 0f && !carrier.dead) {
+        if (bombTagFuse <= 0f) {
             float bx = carrier.x;
             float by = carrier.y - 12f;
             fx.ring(bx, by, 0xFFFFEA70, 32f, 0.42f);
@@ -7179,14 +7206,12 @@ public final class Game {
                         f.health = Math.min(f.maxHealth, f.health + 26f);
                         fx.ring(orb.x, orb.y, 0xFF38F29A, 24f, 0.34f);
                         fx.sparks(orb.x, orb.y, 0xFF8FFFD0, 12, 180f);
-                        fx.floatText(f.x, f.y - 48f, "+26 HP", 0xFF38F29A);
                     } else {
                         f.abilityT = 0f;
                         f.shield = f.maxShield;
                         f.shieldBroken = false;
                         fx.ring(orb.x, orb.y, 0xFFFFD166, 26f, 0.36f);
                         fx.sparks(orb.x, orb.y, 0xFFFFF3B0, 14, 210f);
-                        fx.floatText(f.x, f.y - 48f, "OVERCHARGE!", 0xFFFFD166);
                     }
                     break;
                 }
@@ -7235,7 +7260,6 @@ public final class Game {
                     ft.giveWeapon(pk.weapon);
                     sfx(SoundFx.PICKUP);
                     fx.ring(pk.x, pk.y, Weapons.color(pk.weapon), 18, 0.35f);
-                    fx.floatText(pk.x, pk.y - 40f, Weapons.name(pk.weapon), Weapons.color(pk.weapon));
                     pickups.remove(i);
                     // Leave what you were carrying on the floor, so a swap is
                     // never a loss and the old weapon can be picked back up.
@@ -7267,7 +7291,7 @@ public final class Game {
     }
 
     private void checkHazards(Fighter f, float dt) {
-        if (f.dead) {
+        if (f.dead || f.iframes > 0f || f.spawnT > 0f) {
             return;
         }
         for (int i = 0; i < arena.hazards.size(); i++) {
@@ -7295,8 +7319,12 @@ public final class Game {
                 return;
             }
             float dps = hz.type == Maps.HAZ_LAVA ? 45f : (hz.type == Maps.HAZ_SPIKES ? 35f : 26f);
-            f.health -= dps * dt;
+            // Route through f.damage() so shields, perfect guard, skill armor
+            // and poise apply consistently with every other damage source.
+            // ignoreShield=false means a held shield blocks hazard damage.
+            f.damage(dps * dt, 0f, 0f, false);
             f.flashT = 0.08f;
+            f.shieldDelay = Fighter.SHIELD_REGEN_DELAY;
             if (rnd.nextFloat() < dt * 11f) {
                 int hCol = hz.type == Maps.HAZ_LAVA ? 0xFFFF7A3C
                         : (hz.type == Maps.HAZ_SPIKES ? 0xFFFF5277 : 0xFF7BE8FF);
@@ -7318,7 +7346,7 @@ public final class Game {
     }
 
     private void checkBounds(Fighter f) {
-        if (f.dead) {
+        if (f.dead || f.iframes > 0f || f.spawnT > 0f) {
             return;
         }
         if (mode == M_KOOUT) {
@@ -7865,7 +7893,6 @@ public final class Game {
                 f.limp = 1f; // the body it already has goes fully limp
                 fx.dust(f.x, f.y + Fighter.FEET, 0x77FFFFFF, 7, 30f);
                 fx.ring(f.x, f.y + Fighter.FEET - 10f, 0xFFFFE38A, 24, 0.3f);
-                fx.floatText(f.x, f.y - 70f, "DOWN!", 0xFFFFC46B);
                 shake = Math.max(shake, 7f);
                 sfx(SoundFx.HIT);
                 vibrate(25);
@@ -8287,7 +8314,10 @@ public final class Game {
             painter.beginFrame(canvas);
         }
         Painter g = painter;
-        canvas.drawColor(0xFF0B0F17);
+        // Both drawWorld() and drawMenuBackground() issue a full-screen
+        // gradient as their first primitive, so a redundant drawColor()
+        // here is just full-screen overdraw (~2.6 M blended px/frame at
+        // 1080p) that is completely overpainted. Removed.
 
         if (screen == S_PLAY || screen == S_RESULT) {
             drawWorld(g);
@@ -9833,7 +9863,12 @@ public final class Game {
     }
 
     private long currentEpochDay() {
-        return System.currentTimeMillis() / 86_400_000L;
+        // Use local midnight rather than UTC midnight so daily rewards / streaks
+        // / bounty resets roll over at the player's wall-clock midnight, not
+        // 00:00 UTC (which was 4-5 PM the previous day for PST players, etc.).
+        long now = System.currentTimeMillis();
+        int offset = TimeZone.getDefault().getOffset(now);
+        return (now + offset) / 86_400_000L;
     }
 
     private void drawRankPill(Painter g, float x, float y, float w, float h) {
@@ -13396,12 +13431,16 @@ public final class Game {
         boolean skillFiredThisHold;
         boolean actionBtnUsedThisHold;
         int peakHorizDir;
+        float peakHorizMag;
         int tapDir;
         float tapGapT;
         int nudgeDir;
         int nudgePhase;
         float nudgeTimer;
         boolean prevHorizStrong;
+        /** Set to +1/-1 by release() when a fast single-flick evade fires;
+         *  consumed at the top of applyStick() on the next frame. */
+        int pendingFlickEvadeDir;
 
         void setBase(float x, float y, float r) {
             homeX = x;
@@ -13485,6 +13524,22 @@ public final class Game {
 
         void release(int id) {
             if (pointer == id) {
+                // Fast single-flick evade: a short, decisive lateral swipe with
+                // the thumb — held too short to walk and too quick for a skill —
+                // triggers evade immediately on release. Without this path the
+                // only ways to evade were a double-tap or a nudge-relax-nudge,
+                // which are easy to fumble on a touchscreen.
+                boolean fastFlick = !skillFiredThisHold && holdAge > 0f
+                        && holdAge <= EVADE_FLICK_MAX_HOLD
+                        && peakHorizDir != 0
+                        && peakHorizMag >= EVADE_FAST_FLICK_MAG;
+                if (fastFlick) {
+                    // Fire the evade *now* from the release callback. The
+                    // pendingFlickEvadeDir flag is consumed by applyStick()
+                    // during the next readControls() frame so we don't mutate
+                    // Fighter state from the input thread before the step.
+                    pendingFlickEvadeDir = peakHorizDir;
+                }
                 if (!skillFiredThisHold && holdAge > 0f
                         && holdAge <= EVADE_FLICK_MAX_HOLD && peakHorizDir != 0) {
                     tapDir = peakHorizDir;
@@ -13506,15 +13561,23 @@ public final class Game {
                 skillFiredThisHold = false;
                 actionBtnUsedThisHold = false;
                 peakHorizDir = 0;
+                peakHorizMag = 0f;
                 nudgePhase = 0;
                 nudgeTimer = 0f;
                 prevHorizStrong = false;
+                // Do NOT clear pendingFlickEvadeDir here: it was set above and
+                // must survive the dx/dy reset so applyStick() sees it next frame.
                 baseX = homeX;
                 baseY = homeY;
             }
         }
 
         void tickIdle(float dt) {
+            if (pendingFlickEvadeDir != 0 && pointer == -1) {
+                // If applyStick hasn't consumed it by now (e.g. round ended),
+                // let it expire so it doesn't fire an evade into a fresh round.
+                pendingFlickEvadeDir = 0;
+            }
             if (tapGapT > 0f) {
                 tapGapT = Math.max(0f, tapGapT - dt);
                 if (tapGapT <= 0f) {
@@ -13545,12 +13608,14 @@ public final class Game {
             skillFiredThisHold = false;
             actionBtnUsedThisHold = false;
             peakHorizDir = 0;
+            peakHorizMag = 0f;
             tapDir = 0;
             tapGapT = 0f;
             nudgeDir = 0;
             nudgePhase = 0;
             nudgeTimer = 0f;
             prevHorizStrong = false;
+            pendingFlickEvadeDir = 0;
             baseX = homeX;
             baseY = homeY;
         }
