@@ -255,10 +255,13 @@ public final class FeelFx {
 
     /** D3: combo readout grows with the streak and jars on the break. */
     private void drawCombo(Painter g, CombatFeel f, float viewW, int combo) {
+        // Only show the combo banner once the streak is meaningful; short
+        // 2-3 hit trades don't warrant a center-screen readout.
         boolean broken = combo < 2 && f.comboBreak > 0f;
         int shown = broken ? f.comboPeak : combo;
-        if (shown < 2) return;
-        float size = Math.min(30f, 16f + shown * 1.5f);
+        int threshold = 4;
+        if (shown < threshold) return;
+        float size = Math.min(30f, 14f + shown * 1.4f);
         float jitter = broken ? (f.comboBreak / 0.45f) * 3.5f : 0f;
         label.clear().append(shown).append(" HIT COMBO");
         g.size(size);

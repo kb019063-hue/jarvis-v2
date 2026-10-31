@@ -189,7 +189,15 @@ public final class FrameHealth {
     }
 
     private long percentile(double q) {
-        int idx = (int) Math.floor(q * count);
+        // Nearest-rank upper definition: ceil(q * N) gives the smallest index
+        // whose rank is >= q * N. floor(q * count) was a lower-nearest-rank
+        // estimate that systematically underestimated tail latencies at small
+        // sample counts (e.g. at 300 frames, p99 used the 297th sample = 3rd
+        // fastest, not the slowest).
+        int idx = (int) Math.ceil(q * count) - 1;
+        if (idx < 0) {
+            idx = 0;
+        }
         if (idx >= count) {
             idx = count - 1;
         }

@@ -3624,11 +3624,17 @@ public final class Fighter {
                 drawBlade(g, 2.5f, 46f, 2.7f, c);
                 break;
             case Weapons.KUNAI:
+                // Leaf-shaped throwing knife with a big ring pommel you actually
+                // see at combat resolution, so a new player can tell "throwable."
                 g.line.setColor(fadeColor(0xFF9EA8B8, opacity));
                 g.line.setStrokeWidth(1.6f);
-                g.c.drawCircle(-10f, 0f, 2.6f, g.line);
-                g.rrect(-8f, -2f, 9f, 4f, 1.5f, fadeColor(0xFF76552D, opacity));
-                drawBlade(g, 0f, 24f, 4f, c);
+                g.c.drawCircle(-10f, 0f, 3.8f, g.line);
+                g.rrect(-8f, -2.3f, 9f, 4.6f, 1.6f, fadeColor(0xFF4A3220, opacity));
+                // cloth wrap on grip
+                g.rrect(-6.5f, -2.6f, 5f, 5.2f, 1f, fadeColor(0xFF2B2233, opacity));
+                g.stroke(-5.5f, -2f, -2f, 2f, 1f, fadeColor(0xFFD84B6B, opacity));
+                drawBlade(g, 0f, 26f, 4.4f, c);
+                g.stroke(2f, -2.2f, 22f, -1f, 0.9f, fadeColor(0xAAFFFFFF, opacity));
                 break;
             case Weapons.HAMMER:
                 // Two-handed warhammer haft with rear counterweight pommel.
@@ -3666,30 +3672,73 @@ public final class Fighter {
                 break;
             }
             case Weapons.WAND:
-                g.stroke(-9f, 0f, 28f, 0f, 3.4f, fadeColor(0xFF8A6B3A, opacity));
-                g.circle(30f, 0f, 5.5f, c);
-                g.circle(30f, 0f, 2.4f, fadeColor(Painter.mix(rawColor, 0xFFFFFFFF, 0.7f), opacity));
+                // Mage wand: slender darkwood shaft capped by a glowing crystal
+                // orbited by tiny sparkles so it reads as a magic caster at a
+                // glance (previously it was just a stick with a static dot).
+                g.stroke(-9f, 0f, 24f, 0f, 3.0f, fadeColor(0xFF3C2A1E, opacity));
+                g.rrect(-3f, -2.2f, 7f, 4.4f, 1.2f, fadeColor(0xFF9C7A4A, opacity));
+                float orbPulse = 0.85f + 0.25f * (float) Math.sin(anim * 7f);
+                g.circle(28f, 0f, 8f * orbPulse, fadeColor(Painter.mix(rawColor, 0xFFFFFFFF, 0.35f), opacity));
+                g.circle(28f, 0f, 5f, c);
+                g.circle(28f, 0f, 2.2f, fadeColor(Painter.mix(rawColor, 0xFFFFFFFF, 0.85f), opacity));
+                // 3 orbiting sparkles
+                for (int si = 0; si < 3; si++) {
+                    float sa = anim * 4f + si * 2.094f;
+                    float sr = 11f + (si % 2 == 0 ? 1.4f : 0f) * (float) Math.sin(anim * 9f + si);
+                    g.circle(28f + (float) Math.cos(sa) * sr,
+                            (float) Math.sin(sa) * sr,
+                            1.6f, fadeColor(0xFFFFFFFF, opacity));
+                }
                 break;
             case Weapons.BOMB:
-                g.circle(3f, 0f, 6.5f, fadeColor(0xFF303039, opacity));
-                g.rrect(5f, -5f, 8f, 10f, 2f, c);
-                g.stroke(8f, -5f, 13f, -9f, 1.6f, fadeColor(0xFFD8A45A, opacity));
-                g.circle(13.5f, -9.5f, 2.3f, fadeColor(0xFFFFE38A, opacity));
+                // Classic cartoon round-bomb: big black iron sphere, thick fuse,
+                // visible spark and a skull/band highlight so the explosive
+                // nature reads instantly (previously 6.5px radius was too small).
+                g.circle(3f, 0f, 8.5f, fadeColor(0xFF1E1F26, opacity));
+                g.circle(0.5f, -2.5f, 2.6f, fadeColor(0x55FFFFFF, opacity));
+                g.rrect(-3f, -3f, 6f, 3f, 1f, fadeColor(c, opacity));
+                g.rrect(7f, -7f, 4f, 5f, 1.6f, fadeColor(0xFF8B6F3A, opacity));
+                g.stroke(9f, -7f, 14f, -12f, 1.9f, fadeColor(0xFFB08540, opacity));
+                float fuseFlick = 1.5f + 0.8f * (float) Math.sin(anim * 24f);
+                g.circle(14.5f, -12.5f, fuseFlick, fadeColor(0xFFFFC233, opacity));
+                g.circle(14.5f, -12.5f, fuseFlick * 0.55f, fadeColor(0xFFFF5C3A, opacity));
                 break;
             case Weapons.BOOMERANG:
-                g.stroke(-4f, 9f, 8f, 0f, 3.8f, c);
-                g.stroke(8f, 0f, -4f, -9f, 3.8f, c);
-                g.stroke(-2f, 7f, 6f, 0f, 1.4f, fadeColor(0x88FFFFFF, opacity));
+                // Classic bent-wing boomerang: two swept airfoil arms meeting
+                // at an elbow, thick enough to read at distance (previously
+                // two thin chevron strokes looked more like a > sign).
+                Path boom = scratchPath;
+                boom.reset();
+                boom.moveTo(-10f, 4f);
+                boom.quadTo(-2f, 2f, 8f, -8f);
+                boom.lineTo(11f, -5f);
+                boom.quadTo(0f, 5f, -7f, 8f);
+                boom.close();
+                g.path(boom, c);
+                g.stroke(-8f, 5f, 6f, -5f, 1.2f, fadeColor(0xAAFFFFFF, opacity));
+                g.circle(6f, -4f, 1.5f, fadeColor(0xFFFFFFFF, opacity));
                 break;
             case Weapons.PISTOL: {
                 // Keep grip pointing down and sights on top even when aiming left!
+                // Extended slide + muzzle + visible hammer + trigger guard so it
+                // reads as a handgun at combat distance (previously the grip was
+                // 9 px tall and the whole gun looked like a small grey brick).
                 if (Math.cos(wAng) < 0.0) {
                     g.c.scale(1f, -1f);
                 }
-                g.rrect(-4f, 0f, 7f, 9f, 1.8f, fadeColor(0xFF282C36, opacity));
-                g.rrect(-4f, -5.5f, 23f, 6.5f, 2f, fadeColor(0xFF525866, opacity));
-                g.rrect(13f, -4f, 8f, 3f, 1f, c);
-                g.rrect(-2f, -7f, 3f, 2f, 0.8f, fadeColor(0xFFDDE4F0, opacity));
+                g.rrect(-4f, 0f, 8f, 10f, 2f, fadeColor(0xFF282C36, opacity));
+                g.rrect(-5f, -6f, 27f, 7f, 2f, fadeColor(0xFF525866, opacity));
+                // ejection port
+                g.rrect(1f, -5.4f, 7f, 2f, 0.6f, fadeColor(0xFF1A1F27, opacity));
+                // muzzle + front sight post
+                g.rrect(19f, -4.4f, 6f, 3.2f, 1f, fadeColor(0xFF1E222B, opacity));
+                g.rrect(22.5f, -7.5f, 2f, 2f, 0.5f, fadeColor(0xFFDDE4F0, opacity));
+                // rear sight
+                g.rrect(-1f, -7.5f, 3f, 2f, 0.5f, fadeColor(0xFFDDE4F0, opacity));
+                // trigger guard
+                g.rrect(-1f, 4f, 6f, 3f, 1f, fadeColor(0xFF3A404C, opacity));
+                // brass accent on the grip
+                g.rrect(-4f, 7f, 8f, 2f, 0.6f, fadeColor(c, opacity));
                 break;
             }
             case Weapons.ENERGY_BLADE:
@@ -3777,11 +3826,27 @@ public final class Fighter {
                 break;
             }
             case Weapons.HOVER_BOOTS: {
-                // Kinetic jet-thruster emitter on lead strike limb
-                g.rrect(-4f, -4.5f, 12f, 9f, 3f, c);
-                g.circle(9f, 0f, 3.2f, fadeColor(0xEEFFFFFF, opacity));
+                // A boot-shaped thruster pack worn on the fist/foot: boot sole
+                // contour + exhaust port so it reads "jet boots" (previously
+                // it was a single rounded rectangle).
+                Path boot = scratchPath;
+                boot.reset();
+                boot.moveTo(-6f, -5f);
+                boot.lineTo(8f, -5f);
+                boot.lineTo(11f, -1f);
+                boot.lineTo(11f, 4f);
+                boot.lineTo(-6f, 4f);
+                boot.close();
+                g.path(boot, c);
+                // ankle cuff
+                g.rrect(-8f, -4f, 4f, 8f, 2f, fadeColor(0xFF2C3E50, opacity));
+                // exhaust ring
+                g.circle(12f, 0f, 3.4f, fadeColor(0xFFFFFFFF, opacity));
+                g.circle(12f, 0f, 1.8f, fadeColor(0xFF4AD8FF, opacity));
                 if (attacking) {
-                    g.stroke(9f, 0f, 22f, 0f, 4.2f, fadeColor(0xAA4AD8FF, opacity));
+                    float fl = 3.8f + (float) Math.sin(anim * 30f) * 1.4f;
+                    g.stroke(12f, 0f, 28f + fl * 1.5f, 0f, 5f, fadeColor(0x884AD8FF, opacity));
+                    g.stroke(14f, 0f, 24f, 0f, 2.5f, fadeColor(0xFFFFFFFF, opacity));
                 }
                 break;
             }
@@ -3877,9 +3942,18 @@ public final class Fighter {
                 break;
             }
             case Weapons.CARDS: {
-                g.rrect(1f, -8f, 10f, 14f, 1.8f, fadeColor(0xFFF8FAFC, opacity));
-                g.rrect(4f, -6f, 10f, 14f, 1.8f, c);
-                g.circle(9f, 1f, 2.2f, fadeColor(0xFFFFFFFF, opacity));
+                // Fanned-out razor card deck: three cards splayed apart with
+                // pip/suit markings so it reads as a "hand of throwing cards"
+                // rather than two stacked white rectangles.
+                g.rrect(-1f, -9f, 10f, 14f, 1.6f, fadeColor(0xFFF8FAFC, opacity));
+                g.rrect(-1f, -9f, 10f, 14f, 1.6f, fadeColor(0x22FF0000, opacity));
+                g.circle(4f, -2f, 1.4f, fadeColor(0xFFE63946, opacity));
+                g.rrect(2f, -10f, 10f, 14f, 1.6f, fadeColor(0xFFF8FAFC, opacity));
+                g.circle(7f, -3f, 1.4f, fadeColor(c, opacity));
+                g.rrect(5f, -9f, 10f, 14f, 1.8f, c);
+                g.circle(10f, -2f, 2f, fadeColor(0xFFFFFFFF, opacity));
+                // spade pip on the top card
+                g.circle(10f, -2f, 0.9f, c);
                 break;
             }
             case Weapons.PICKAXE: {
@@ -3914,27 +3988,54 @@ public final class Fighter {
                 break;
             }
             case Weapons.SCEPTER: {
+                // Void Scepter: dark crowned haft with a swirling black-hole orb
+                // ringed by an accretion disc - reads as a gravity/singularity
+                // caster at a glance (previously a plain purple dot on a stick).
                 float orbX = 42f;
-                g.stroke(-14f, 0f, orbX - 5f, 0f, 3.4f, fadeColor(0xFF4A2545, opacity));
-                g.circle(orbX, 0f, 7.2f, fadeColor(0xAA3A0CA3, opacity));
-                g.circle(orbX, 0f, 4.6f, c);
-                g.circle(orbX, 0f, 2.1f, fadeColor(0xFF48CAE4, opacity));
+                g.stroke(-14f, 0f, orbX - 8f, 0f, 3.6f, fadeColor(0xFF2D1B4E, opacity));
+                g.rrect(-6f, -3f, 10f, 6f, 1.4f, fadeColor(0xFF9D4EDD, opacity));
+                g.rrect(orbX - 11f, -2.4f, 5f, 4.8f, 1f, fadeColor(0xFFFFD700, opacity));
+                // swirling accretion disc
+                float ring = 7.5f + 1.4f * (float) Math.sin(anim * 5f);
+                g.stroke(orbX - ring * 1.3f, -ring * 0.35f, orbX + ring * 1.3f, ring * 0.35f,
+                        2.0f, fadeColor(0xFFE0AAFF, opacity));
+                g.circle(orbX, 0f, 6.0f, fadeColor(0x55000000, opacity));
+                g.circle(orbX, 0f, 4.2f, c);
+                g.circle(orbX - 1.2f, -1.2f, 1.6f, fadeColor(0xFF7B2CBF, opacity));
+                g.circle(orbX + 2f, 1f, 0.9f, fadeColor(0xFFFFFFFF, opacity));
                 break;
             }
             case Weapons.NUNCHUCKS: {
-                float swingSpin = attacking ? (float) Math.sin(anim * 28f) * 11f : 5.5f;
-                g.stroke(-4f, 0f, 20f, 0f, 4.2f, fadeColor(0xFF7C4D2B, opacity));
-                g.stroke(16f, 0f, 20f, 0f, 4.2f, c);
-                g.circle(23f, swingSpin * 0.35f, 2.0f, fadeColor(0xFFE2E8F0, opacity));
-                g.stroke(25f, swingSpin * 0.5f, d.reach, swingSpin, 4.2f, fadeColor(0xFF7C4D2B, opacity));
-                g.stroke(d.reach - 5f, swingSpin * 0.9f, d.reach, swingSpin, 4.2f, c);
+                // Two octagonal batons linked by a short chain (3 visible
+                // links) that spins during attacks, so the tethered nature of
+                // the nunchaku reads even at rest (previously a single solid
+                // stroke hid the fact that they're two sticks on a cord).
+                float swingSpin = attacking ? (float) Math.sin(anim * 28f) * 11f : 0f;
+                g.stroke(-4f, 0f, 14f, 0f, 4.4f, fadeColor(0xFF7C4D2B, opacity));
+                g.rrect(-4f, -3f, 18f, 6f, 2f, c);
+                // chain links between the two batons
+                for (int li = 0; li < 3; li++) {
+                    float cx = 16f + li * 4f;
+                    float cy = (float) Math.sin(anim * 16f + li) * 1.2f;
+                    g.circle(cx, cy, 1.4f, fadeColor(0xFFCBD5E1, opacity));
+                }
+                g.stroke(28f, swingSpin * 0.3f, d.reach - 2f, swingSpin, 4.4f, fadeColor(0xFF7C4D2B, opacity));
+                g.rrect(28f, swingSpin * 0.3f - 3f, d.reach - 30f, 6f, 2f, c);
                 break;
             }
             case Weapons.YOYO: {
-                g.stroke(0f, 0f, 8f, 2f, 1.6f, fadeColor(0xFFE2E8F0, opacity));
-                g.circle(10f, 2f, 7.0f, c);
-                g.circle(10f, 2f, 4.0f, fadeColor(0xFF1E293B, opacity));
-                g.circle(10f, 2f, 1.8f, fadeColor(0xFFFFFFFF, opacity));
+                // Tethered trick toy: the string runs from the hand to the axle,
+                // with the axle visible at the disc centre (previously a stub
+                // 2 px line and a circle - the tether mechanic was invisible).
+                float yy = 10f + (attacking ? (float) Math.sin(anim * 14f) * 8f : 2f);
+                g.stroke(0f, 0f, 10f, yy - 7f, 1.4f, fadeColor(0xFFE2E8F0, opacity));
+                g.circle(10f, yy, 8.5f, c);
+                g.circle(10f, yy, 5.2f, fadeColor(0xFFFFFAF0, opacity));
+                g.circle(10f, yy, 2.4f, fadeColor(0xFF1E293B, opacity));
+                g.rrect(8.5f, yy - 1f, 3f, 2f, 0.4f, fadeColor(0xFFFFFFFF, opacity));
+                // star decal
+                g.stroke(7f, yy - 3f, 13f, yy + 3f, 1f, fadeColor(0xFF1E293B, opacity));
+                g.stroke(7f, yy + 3f, 13f, yy - 3f, 1f, fadeColor(0xFF1E293B, opacity));
                 break;
             }
             case Weapons.PAINT_BRUSH: {
@@ -3981,17 +4082,47 @@ public final class Fighter {
                 break;
             }
             case Weapons.TITAN_GAUNTLET:
-                if (abilityT <= 0f && !dead && !down) {
-                    g.circle(4f, 0f, 8.5f, fadeColor(0x33FFD166, opacity));
+                // Six-gem cosmic infinity gauntlet: a chunky gold bracer over
+                // the fist with coloured gems in a row, so players can tell
+                // at a glance this is a legendary powerhouse.
+                g.rrect(-8f, -6f, 20f, 12f, 4f, fadeColor(0xFFB8860B, opacity));
+                g.rrect(-7f, -5f, 18f, 10f, 3f, fadeColor(0xFFFFD700, opacity));
+                // six gems in ROYGBIV-ish order
+                int[] gems = { 0xFFEF4444, 0xFFF97316, 0xFFFACC15, 0xFF22C55E,
+                               0xFF3B82F6, 0xFFA855F7 };
+                for (int gi = 0; gi < 6; gi++) {
+                    float gx = -4f + gi * 3.2f;
+                    g.circle(gx, 0f, 1.5f, fadeColor(gems[gi], opacity));
                 }
+                // big central power gem + glow
+                float pg = 1.4f + 0.6f * (float) Math.sin(anim * 8f);
+                if (abilityT <= 0f && !dead && !down) {
+                    g.circle(8f, 0f, 8.5f, fadeColor(0x33FFD166, opacity));
+                }
+                g.circle(8f, 0f, pg + 2.6f, fadeColor(0xFFFFD166, opacity));
+                g.circle(8f, 0f, pg + 0.6f, fadeColor(0xFFFFFFFF, opacity));
                 break;
             case Weapons.WRENCH: {
-                float headX = d.reach - 9f;
-                g.rrect(-12f, -3.2f, 11f, 6.4f, 2f, fadeColor(0xFFEF4444, opacity));
-                g.stroke(-2f, 0f, headX - 3f, 0f, 5.2f, fadeColor(0xFF475569, opacity));
-                g.stroke(-2f, 0f, headX - 3f, 0f, 3.0f, c);
-                g.circle(headX, 0f, 7.6f, c);
-                g.rect(headX + 1.5f, -3.4f, 7.5f, 6.8f, fadeColor(0xFF0F172A, opacity));
+                // Engineer's pipe wrench with an open crescent jaw at the tip
+                // (and a red rubberized grip so it reads as a "tool that can
+                // build things" rather than a plain pipe). Tiny gear icon near
+                // the crosshead hints at the auto-turret deploy.
+                float headX = d.reach - 10f;
+                g.rrect(-14f, -3.4f, 12f, 6.8f, 2f, fadeColor(0xFF3A2E24, opacity));
+                // rubber grip texture
+                for (int gi = 0; gi < 4; gi++) {
+                    g.rrect(-13f + gi * 2.6f, -3.7f, 1.2f, 7.4f, 0.5f, fadeColor(0xFFEF4444, opacity));
+                }
+                g.stroke(-2f, 0f, headX - 4f, 0f, 5.4f, fadeColor(0xFF475569, opacity));
+                g.stroke(-2f, 0f, headX - 4f, 0f, 3.0f, c);
+                // adjustable wrench crescent jaw
+                g.rrect(headX - 4f, -10f, 6f, 5.5f, 2f, c);
+                g.rrect(headX - 4f, 4.5f, 6f, 5.5f, 2f, c);
+                g.rrect(headX + 1f, -10f, 8f, 20f, 1.4f, fadeColor(0xFF3A2E24, opacity));
+                // gear hint
+                float gs = 1.0f + 0.3f * (float) Math.sin(anim * 5f);
+                g.circle(-8f, 0f, gs + 2.2f, fadeColor(0xFFFBBF24, opacity));
+                g.circle(-8f, 0f, gs + 0.8f, fadeColor(0xFF0F172A, opacity));
                 break;
             }
             case Weapons.FLAMETHROWER: {
@@ -4101,13 +4232,33 @@ public final class Fighter {
                 break;
             }
             case Weapons.METEOR_STAFF: {
-                g.stroke(-16f, 0f, 34f, 0f, 4.2f, fadeColor(0xFF7C2D12, opacity));
-                g.circle(38f, 0f, 8.8f, fadeColor(0x44FB923C, opacity));
-                g.line.setColor(fadeColor(0xFFFACC15, opacity));
+                // Sun-tipped solar staff: dark ironwood haft with a crowned sun
+                // disc + trailing embers so it reads as a fire/meteor caster.
+                g.stroke(-16f, 0f, 30f, 0f, 4.2f, fadeColor(0xFF4A2A16, opacity));
+                g.rrect(-4f, -3f, 8f, 6f, 1.4f, fadeColor(0xFFB45309, opacity));
+                // sun rays
+                for (int si = 0; si < 8; si++) {
+                    float ra = si * 0.785f + anim * 0.6f;
+                    g.stroke(34f + (float) Math.cos(ra) * 9f,
+                            (float) Math.sin(ra) * 9f,
+                            34f + (float) Math.cos(ra) * 13f,
+                            (float) Math.sin(ra) * 13f,
+                            1.6f, fadeColor(0xFFFACC15, opacity));
+                }
+                g.circle(34f, 0f, 8.8f, fadeColor(0x55FB923C, opacity));
+                g.line.setColor(fadeColor(0xFFF97316, opacity));
                 g.line.setStrokeWidth(2.0f);
-                g.c.drawCircle(38f, 0f, 7.6f, g.line);
-                g.circle(38f, 0f, 4.4f, c);
-                g.circle(38f, 0f, 2.0f, fadeColor(0xFFFFFFFF, opacity));
+                g.c.drawCircle(34f, 0f, 7.6f, g.line);
+                g.circle(34f, 0f, 4.4f, c);
+                g.circle(34f, 0f, 2.0f, fadeColor(0xFFFFFFFF, opacity));
+                // trailing embers
+                for (int ei = 0; ei < 3; ei++) {
+                    float ea = anim * 2.2f + ei * 2.1f;
+                    g.circle(34f - 6f - ei * 7f,
+                            (float) Math.sin(ea) * 2.4f,
+                            1.3f + (ei == 1 ? 0.6f : 0f),
+                            fadeColor(ei == 0 ? 0xFFFBBF24 : 0xFFFB923C, opacity));
+                }
                 break;
             }
             case Weapons.TESLA_COIL: {

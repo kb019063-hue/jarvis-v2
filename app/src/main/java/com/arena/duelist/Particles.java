@@ -142,10 +142,10 @@ public final class Particles {
     }
 
     public void floatText(float x, float y, String label, int color) {
-        P p = make(TEXT, x, y, color, 20, 0.9f);
+        P p = make(TEXT, x, y, color, 20, 0.75f);
         p.label = label;
-        p.vy = -70;
-        p.gravity = -10;
+        p.vy = -80;
+        p.gravity = -5;
         list.add(p);
     }
 
