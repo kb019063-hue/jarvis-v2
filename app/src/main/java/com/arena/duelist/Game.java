@@ -9862,13 +9862,24 @@ public final class Game {
         c.restore();
     }
 
+    /** Cached local-timezone offset for epoch-day computation so title draw
+     *  does not touch TimeZone.getDefault() every frame (it allocates). */
+    private static final int LOCAL_TZ_OFFSET_MILLIS = initLocalTzOffsetMillis();
+    private static int initLocalTzOffsetMillis() {
+        int off = 0;
+        try {
+            off = java.util.TimeZone.getDefault().getOffset(System.currentTimeMillis());
+        } catch (Throwable ignored) {
+            off = 0;
+        }
+        return off;
+    }
+
     private long currentEpochDay() {
         // Use local midnight rather than UTC midnight so daily rewards / streaks
         // / bounty resets roll over at the player's wall-clock midnight, not
         // 00:00 UTC (which was 4-5 PM the previous day for PST players, etc.).
-        long now = System.currentTimeMillis();
-        int offset = TimeZone.getDefault().getOffset(now);
-        return (now + offset) / 86_400_000L;
+        return (System.currentTimeMillis() + LOCAL_TZ_OFFSET_MILLIS) / 86_400_000L;
     }
 
     private void drawRankPill(Painter g, float x, float y, float w, float h) {
