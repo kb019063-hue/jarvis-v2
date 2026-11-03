@@ -184,6 +184,8 @@ public final class Fighter {
     public float spawnT = 1f;
     public float anim;
     public float walkPhase;
+    /** v0.4.8: last foot-strike bucket (walkPhase / PI) for footstep dust. */
+    public int lastStep;
     public float landSquashT;
     /** Frost-slow timer applied by Ice Staff hits and Blizzard Nova. */
     public float chillT;
@@ -2833,6 +2835,35 @@ public final class Fighter {
             g.stroke(nx - 5.8f, ny + 4.6f, nx + 5.8f, ny + 4.6f, 4.2f, 0xFF283246);
             g.stroke(nx - 3.5f, ny + 4.3f, nx + 3.5f, ny + 4.3f, 1.0f, accent);
         }
+    }
+
+    /**
+     * v0.4.8: short draw-only motion lines trailing a fast grounded runner.
+     * Purely cosmetic; gated on speed so walkers and fliers stay clean.
+     */
+    private void drawRunStreaks(Painter g, float[] jx, float[] jy) {
+        if (dead || down || !onGround || spawnT > 0f) {
+            return;
+        }
+        float sp = Math.abs(vx);
+        if (sp < 235f) {
+            return;
+        }
+        float a = Math.min(1f, (sp - 235f) / 120f);
+        int alpha = (int) (110f * a);
+        if (alpha <= 6) {
+            return;
+        }
+        int col = Painter.withAlpha(0xFFFFFFFF, alpha);
+        float dir = vx > 0f ? -1f : 1f;
+        float cx = jx[Ragdoll.CHEST];
+        float cy = jy[Ragdoll.CHEST];
+        float hx = jx[Ragdoll.HIPS];
+        float hy = jy[Ragdoll.HIPS];
+        float len = 10f + a * 14f;
+        g.stroke(cx + dir * 10f, cy - 4f, cx + dir * (10f + len), cy - 4f, 2.2f, col);
+        g.stroke(hx + dir * 8f, hy + 2f, hx + dir * (8f + len * 0.8f), hy + 2f, 2.0f, col);
+        g.stroke(cx + dir * 12f, cy + 5f, cx + dir * (12f + len * 0.6f), cy + 5f, 1.6f, col);
     }
 
     private void drawBackGear(Painter g, float[] jx, float[] jy, int outline) {

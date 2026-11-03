@@ -2774,6 +2774,9 @@ public final class Game {
                 fx.dust(f.x, f.y + Fighter.FEET, surfaceDustColor(f.groundStyle), dustCount, dustSpd);
                 if (preVy > 620f) {
                     f.wobY += 2.2f;
+                    // v0.4.8: heavy landings kick a visible ground ripple.
+                    fx.ring(f.x, f.y + Fighter.FEET - 1f,
+                            Painter.withAlpha(0xFFFFFFFF, 90), 26f, 0.30f);
                 }
                 f.landed = false;
             } else if (f.onGround && Math.abs(f.vx) > 205f
@@ -2781,6 +2784,18 @@ public final class Game {
                     && rnd.nextFloat() < dt * 18f) {
                 fx.dust(f.x - (f.vx > 0 ? 8f : -8f), f.y + Fighter.FEET,
                         surfaceDustColor(f.groundStyle), 2, 24f);
+            }
+            // v0.4.8: footstep puffs at each foot strike while running. Driven by
+            // walkPhase only (never Game.rnd) so authoritative traces are unchanged.
+            if (f.onGround && !f.dead && !f.down && Math.abs(f.vx) > 110f) {
+                int step = (int) (f.walkPhase / (float) Math.PI);
+                if (step != f.lastStep) {
+                    f.lastStep = step;
+                    fx.dust(f.x - (f.vx > 0 ? 6f : -6f), f.y + Fighter.FEET,
+                            surfaceDustColor(f.groundStyle), 2, 16f);
+                }
+            } else {
+                f.lastStep = (int) (f.walkPhase / (float) Math.PI);
             }
         }
 

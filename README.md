@@ -6,6 +6,14 @@ A native Android 2D stick-fighting game inspired by Neron's Brother's *Supreme D
 
 **Install (latest test build):** download the APK from the [latest release](https://github.com/kb019063-hue/jarvis-v2/releases/latest) and side-load it on Android 7.0 or newer (allow unknown sources). Landscape, touch-only and offline. From v0.4.3 the debug APKs use a stable, deliberately public test signing key so later compatible builds can update in place. The first stable-key build cannot update an older build signed by a different key; uninstalling an old build erases its local data. Install these public-key test APKs only from this repository; they are not store-ready production packages. See [test signing](tools/test-signing/README.md) and the [current bug and performance audit](docs/FIDELITY-AUDIT.md).
 
+## Movement polish (0.4.8)
+
+Fighters now leave small dust puffs at each foot strike while running (timed to the real walk gait), heavy landings kick a visible ground ripple ring, and fast grounded sprinters trail short motion streaks. All are cosmetic: footstep timing is derived from `walkPhase` only (never the gameplay RNG), streaks are draw-only, and authoritative combat traces are unchanged. [Implementation and verification details](docs/IMPLEMENTATION-0.4.8.md).
+
+## Weapon grip presentation (0.4.7)
+
+How fighters hold their weapons got a draw-only polish pass: idle carry poses are now per weapon family (blades forward with tip low, polearms shouldered up, heavy tools and thrown gear low, guns lowered), two-handed weapons show grip wraps where both fists meet the shaft, the weapon braces behind the shield dome while guarding and lags behind phantom evades, and guns dip during reload with a small recoil kick on firing. Combat angles, hit windows, damage and movement are untouched — active swings render the exact hit-test angle as before. [Implementation and verification details](docs/IMPLEMENTATION-0.4.7.md).
+
 ## Arcade UI refresh (0.4.6)
 
 The title screen now shows full mode names, labelled Settings/Help/Rewards shortcuts and clearer mode cards. Settings have explicit ON/OFF switches; the guide is grouped into movement, controls, attacks and mode rules. The lobby's character choices and other tappable pills are easier to recognize. The match HUD separates fighters' names, weapon and ammunition from the central clock and score, and keeps its labels within their lanes on square as well as landscape screens.
@@ -521,7 +529,7 @@ gradle assembleDebug
 gradle testDebugUnitTest
 ```
 
-No Gradle wrapper is committed. CI installs Gradle 8.7 and the SDK, then publishes `stick-duelist-<run>.apk`. The current version is `0.4.7`; local debug builds default to `versionCode 45` and CI APKs use `100000 + GITHUB_RUN_NUMBER`. CI verifies two separately assembled APKs share the pinned public test-signing certificate and use increasing version codes.
+No Gradle wrapper is committed. CI installs Gradle 8.7 and the SDK, then publishes `stick-duelist-<run>.apk`. The current version is `0.4.8`; local debug builds default to `versionCode 46` and CI APKs use `100000 + GITHUB_RUN_NUMBER`. CI verifies two separately assembled APKs share the pinned public test-signing certificate and use increasing version codes.
 
 ## Structure
 
