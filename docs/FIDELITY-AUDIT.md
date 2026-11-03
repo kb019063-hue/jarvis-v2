@@ -2,7 +2,7 @@
 
 **Reviewed:** 2026-10-30
 
-**Source:** `0.4.6` (`versionCode 44`)
+**Source:** `0.4.7` (`versionCode 45`)
 
 **Scope:** production Android/game code, persistence, diagnostics, audio, rendering, controls, gameplay state machines, headless tooling, CI/signing scripts, tests and existing device evidence.
 

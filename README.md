@@ -521,7 +521,7 @@ gradle assembleDebug
 gradle testDebugUnitTest
 ```
 
-No Gradle wrapper is committed. CI installs Gradle 8.7 and the SDK, then publishes `stick-duelist-<run>.apk`. The current version is `0.4.6`; local debug builds default to `versionCode 44` and CI APKs use `100000 + GITHUB_RUN_NUMBER`. CI verifies two separately assembled APKs share the pinned public test-signing certificate and use increasing version codes.
+No Gradle wrapper is committed. CI installs Gradle 8.7 and the SDK, then publishes `stick-duelist-<run>.apk`. The current version is `0.4.7`; local debug builds default to `versionCode 45` and CI APKs use `100000 + GITHUB_RUN_NUMBER`. CI verifies two separately assembled APKs share the pinned public test-signing certificate and use increasing version codes.
 
 ## Structure
 

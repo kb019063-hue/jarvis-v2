@@ -3565,7 +3565,7 @@ public final class Fighter {
         int c = fadeColor(Painter.mix(rawColor, 0xFFFFFFFF, 0.18f), opacity);
         g.c.save();
         g.c.translate(lx, ly);
-        g.c.rotate((float) Math.toDegrees(offHandWeaponAngle));
+        g.c.rotate((float) Math.toDegrees(presentationAngle(offHandWeaponAngle)));
         if (reachScale != 1f) {
             g.c.scale(reachScale, reachScale);
         }
@@ -3582,6 +3582,145 @@ public final class Fighter {
         g.reset();
     }
 
+    /**
+     * DRAW-ONLY grip presentation helpers (v0.4.7). Every bias below is
+     * applied only outside any combat contact window — visualContactActive()
+     * forces the exact hit-test angle — and only while alive, so meleeActive() /
+     * whipMeleeActive() sweeps, blade clashes and projectile spawns keep using
+     * currentWeaponAngle() and handX()/handY() unchanged. Nothing here moves a
+     * joint, a hitbox or a timer.
+     */
+    private boolean idleCarry() {
+        return !dead && !down && !attacking && !shieldOn && !visualContactActive()
+                && whipSlashT <= 0f && Math.abs(bladeAngVel) < 4.5f
+                && skillCastT <= 0f && mantleT <= 0f && spawnT <= 0f;
+    }
+
+    /** Per-family at-rest carry angle bias, toward the facing side (draw-only). */
+    private float carryBias() {
+        float sign = facing >= 0 ? 1f : -1f;
+        switch (weapon) {
+            case Weapons.SWORD:
+            case Weapons.KATANA:
+            case Weapons.ENERGY_BLADE:
+            case Weapons.DUAL_SABERS:
+            case Weapons.BLINK_DAGGER:
+            case Weapons.TWINBLADE:
+            case Weapons.VORTEX_BLADE:
+                return sign * 0.30f;    // blades carried forward, tip low
+            case Weapons.SPEAR:
+            case Weapons.TRIDENT:
+            case Weapons.WHIP:
+            case Weapons.SCYTHE:
+                return -sign * 0.16f;   // polearms shouldered slightly up
+            case Weapons.WAND:
+            case Weapons.ICE_STAFF:
+            case Weapons.SCEPTER:
+            case Weapons.METEOR_STAFF:
+                return -sign * 0.10f;   // staffs held high
+            case Weapons.HAMMER:
+            case Weapons.PICKAXE:
+            case Weapons.BELL:
+            case Weapons.BATTLE_GUITAR:
+            case Weapons.FLAIL:
+            case Weapons.UMBRELLA:
+            case Weapons.PAINT_BRUSH:
+            case Weapons.CHAINSAW:
+            case Weapons.WRENCH:
+            case Weapons.NUNCHUCKS:
+            case Weapons.YOYO:
+                return sign * 0.52f;    // heavy tools carried low
+            case Weapons.BOW:
+                return sign * 0.34f;    // bow lowered at rest
+            case Weapons.KUNAI:
+            case Weapons.SHURIKEN:
+            case Weapons.CARDS:
+            case Weapons.BOMB:
+            case Weapons.BOOMERANG:
+            case Weapons.POTION:
+            case Weapons.SCROLL:
+            case Weapons.GRIMOIRE:
+                return sign * 0.46f;    // thrown gear low and ready
+            default:
+                // guns and launchers rest lowered and slightly tucked
+                return sign * 0.58f;
+        }
+    }
+
+    /**
+     * Presentation-only weapon angle for the draw path. The combat angle
+     * (currentWeaponAngle) is never modified; biases only apply in states that
+     * cannot be part of a hit window.
+     */
+    private float presentationAngle(float base) {
+        if (dead || down || visualContactActive()) {
+            return base;
+        }
+        float sign = facing >= 0 ? 1f : -1f;
+        if (shieldOn && !attacking) {
+            // Braced behind the Aegis dome: weapon angled back and up.
+            return (facing >= 0 ? (float) Math.PI : 0f) + sign * 0.45f;
+        }
+        if (evadeT > 0f && evadeDir != 0f) {
+            // The weapon lags behind the phantom roll, then settles.
+            float u = 1f - evadeT / EVADE_DUR;
+            return base - evadeDir * 0.38f * (float) Math.sin(u * Math.PI);
+        }
+        if (idleCarry()) {
+            return base + carryBias();
+        }
+        if (reloadT > 0f && Weapons.DEFS[weapon].type != Weapons.MELEE) {
+            // Ranged reload dip: gun tips down mid-cycle and rises back.
+            float total = Weapons.reloadTime(weapon);
+            float p = total > 0f ? reloadT / total : 0f;
+            return base + sign * 0.85f * (float) Math.sin(Math.PI * (1f - p));
+        }
+        if (attacking && Weapons.DEFS[weapon].type != Weapons.MELEE) {
+            // Draw-only recoil kick for guns; ranged swings have no melee window.
+            float progress = attackDur > 0f ? 1f - attackT / attackDur : 0f;
+            return base - sign * 0.10f * (float) Math.sin(Math.PI * Math.min(1f, progress * 1.4f));
+        }
+        return base;
+    }
+
+    /** True for weapons whose off-hand braces on the same weapon (not dual-wield or bow). */
+    private static boolean isTwoHanded(int w) {
+        switch (w) {
+            case Weapons.SPEAR:
+            case Weapons.SCYTHE:
+            case Weapons.TRIDENT:
+            case Weapons.TWINBLADE:
+            case Weapons.VORTEX_BLADE:
+            case Weapons.HAMMER:
+            case Weapons.BATTLE_GUITAR:
+            case Weapons.FLAIL:
+            case Weapons.PICKAXE:
+            case Weapons.UMBRELLA:
+            case Weapons.PAINT_BRUSH:
+            case Weapons.CHAINSAW:
+            case Weapons.WRENCH:
+            case Weapons.BELL:
+            case Weapons.SWORD:
+            case Weapons.KATANA:
+            case Weapons.ENERGY_BLADE:
+            case Weapons.ICE_STAFF:
+            case Weapons.SCEPTER:
+            case Weapons.METEOR_STAFF:
+            case Weapons.CROSSBOW:
+            case Weapons.SNIPER:
+            case Weapons.FLAMETHROWER:
+            case Weapons.ROCKET:
+            case Weapons.PISTOL:
+            case Weapons.CHAIN_HOOK:
+            case Weapons.PORTAL_GUN:
+            case Weapons.LASER_GUN:
+            case Weapons.TESLA_COIL:
+                return true;
+            default:
+                return false;
+        }
+    }
+
     private void drawWeapon(Painter g, float hx, float hy, float lx, float ly, float opacity) {
         opacity = Math.max(0f, Math.min(1f, opacity));
         if (opacity <= 0f || isFistStyle()) {
@@ -3591,7 +3730,7 @@ public final class Fighter {
         Weapons.Def d = Weapons.DEFS[w];
         int rawColor = abilityT <= 0f ? d.color : Painter.mix(d.color, 0xFF4A4A55, 0.55f);
         int c = fadeColor(rawColor, opacity);
-        float wAng = visualAngle();
+        float wAng = presentationAngle(visualAngle());
         g.c.save();
         g.c.translate(hx, hy);
         // The hilt stays at the physical hand. Flexible blade geometry bends

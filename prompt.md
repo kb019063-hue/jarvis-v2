@@ -18,7 +18,7 @@ moves/jumps/shields/evades; football and every local multiplayer mode always use
 weapon unlocks (plus a developer
 4-digit unlock code `7777` in `SETTINGS` -> `ENTER CODE` to unlock all 50
 weapons for testing), the arena and mode structure, the menu. Current release is
-**0.4.0**, `versionCode 38` (bump `versionCode` and `versionName` on every round of changes).
+**0.4.7**, `versionCode 45` (bump `versionCode` and `versionName` on every round of changes).
 17 source files in `app/src/main/java/com/arena/duelist`.
 
 Shipped so far: 50 weapons (crowned by Tesla Cannon & Vortex Blade, `Balance`
