@@ -52,8 +52,12 @@ More frames, including every arena and ragdoll states, are in [`docs/screenshots
   - **Special Skills** are unleashed **exclusively** with the zero-text **Special Skill button** (**Weapon-specific skill emblem** + 360° gold charge ring) via quick tap, stationary hold, or 360° drag-to-aim.
 - **`CONFIG A · JOYSTICK` (Selectable in `SETTINGS` — all modes, and mandatory for local multiplayer):**
   - Classic one-stick mode (separate Attack/Skill buttons are hidden): holding a stick direction moves, aims, stick-whips, and basic-attacks automatically on cooldown, and releasing a held golden stick unleashes your weapon's Special Move.
-- **Developer Unlock Code (`SETTINGS` → `ENTER CODE` → `7777`):**
+  - **Developer Unlock Code (`SETTINGS` → `ENTER CODE` → `7777`):**
   - Opens an in-game numeric keypad modal in `SETTINGS`; entering **`7777`** permanently unlocks **all `50/50` weapons** across `ARSENAL` and `1P`/`2P` Loadout drawers without spending coins so every weapon can be tested immediately.
+- **`MOVE STICK` (`SETTINGS`, beside the `Fixed 1P joystick` switch — v0.4.1):**
+  - Opens a joystick placement editor that draws the real player-1 ring over a dimmed Settings screen, with a ghost of the default home and the placement box it is allowed to occupy. Drag the ring where your thumb actually rests — the old hard-coded corner is often under a case, a gesture bar or simply out of reach.
+  - `RESET` returns to the layout default, `SAVE` keeps the position (`BACK` cancels), and the position is stored as an offset in logical units, so it follows every mode, window size, aspect change and display cutout instead of pinning one device's pixels. `(0,0)` is the historical position, so nobody's stick moves until they move it.
+  - With `Fixed 1P joystick` on, the standing ring can now be grabbed **anywhere** on screen — the old left-half-only grab gate would have made a hand-placed anchor dead.
 
 | Input | Action |
 |---|---|
@@ -69,7 +73,9 @@ More frames, including every arena and ragdoll states, are in [`docs/screenshots
 - **1P combat:** touch anywhere on the left half for the floating movement stick; with Config B the dedicated Attack (**Hand** / **Target**) and **Weapon Skill** buttons sit in the lower-right arcade cluster with live magazine/reload and skill-charge rings. With Config A those buttons are hidden and the stick is the only control.
 - **Local 2P, Football and 2P objective modes:** Config A is always used. Both players get one joystick each with independent multi-touch pointer IDs; dedicated Attack/Skill buttons are hidden.
 - **Party Arena (1–4 humans / CPU):** supports `4P FFA`, `2V2 TEAM`, and `3P FFA` with 1 to 4 simultaneous corner joysticks (bottom-left `P1`, bottom-right `P2`, top-left `P3`, top-right `P4`) and CPU bots filling any remaining slots. With 2–4 humans, Config B is intentionally disabled and every stick uses Config A.
-- The outer ring refills after a skill. A release with insufficient stick deflection does not spend the skill.
+- The outer ring refills after a skill. The gold chevron on the stick arms at exactly the deflection a release needs to spend the skill, and a release below it does not spend anything.
+- The pause glyph has an enlarged invisible touch target (about 45 dp on a 1080p phone instead of 27 dp), and the whole control layout is offset by the display cutout, so a landscape notch no longer sits on top of the 3P/4P corner sticks. The two stick columns are also excluded from Android's back-gesture edge zones.
+- A steady stick deflection is always movement: the double-nudge dodge needs a real push-out → return-to-centre → push-out (or two quick lift-and-flicks). See [`docs/CONTROLS-AUDIT.md`](docs/CONTROLS-AUDIT.md).
 
 ## What's in it
 
@@ -194,7 +200,7 @@ what makes the picker the shop:
 | Owned card | drawn in the weapon's colour, with EQUIPPED or OWNED under it |
 | Locked card | greyed, padlock in the corner, price tag with the coin icon |
 | Detail strip | icon, name, description, damage, reach, cooldown, and the price |
-| **BUY n** | the only control that spends coins; it charges once, unlocks and equips |
+| **BUY n** | the only control that spends coins; it charges once, unlocks and equips, and only on a tap that ends on the button (sliding across it never charges) |
 | **EQUIP** | for an owned weapon that is not equipped |
 | **CHOOSE ARENA** | carries the loadout on to the arena grid |
 

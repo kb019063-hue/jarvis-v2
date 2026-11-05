@@ -37,7 +37,7 @@ all probes green
 tools/headless/bootstrap.sh   # once per sandbox; fetches a JRE, javac and android.jar
 tools/headless/build.sh       # ~6 s
 tools/headless/probe Harness  # run one probe
-tools/headless/battery        # all 46 probes, ~100 s
+tools/headless/battery        # all 48 probes, ~100 s
 tools/headless/parity-baseline # neutral-stage combat traces against shipped v0.3.33
 ```
 
@@ -196,6 +196,8 @@ The regression-first `battery` includes the `PaceAudit` alongside the other head
 | `ArenaExpansionAudit` | all 36 wings, mirrored features, functional interactions, custom/football geometry and draw culling |
 | `SurfacePerformanceAudit` | direct Surface scaling, fallback, resize/recreation, touch and lean hit effects |
 | `MultiTouchAudit` | four simultaneous pointers in 4P Party with random cancels/resizes |
+| `ControlsAudit` | stick gesture thresholds, released-skill arming, pause target, safe-area layout, input-queue coalescing and loop wake-up |
+| `StickPlacement` | the player-placed joystick: settings row, placement editor drag/clamp/SAVE/BACK, offset persistence, every mode's layout, and a fixed stick grabbable right of centre |
 | `Fuzz` | four-pointer random input/state validation over 57,600 frames |
 | `TestMirror` | the invariants the Robolectric suite asserts, mirrored headlessly |
 | `WeaponHandling`, `ShieldTests`, `ClockTests`, `CpuClimb`, `CpuHazardAudit`, `Countdown` | weapon rules, shield regen/break, match clocks, CPU engagement/hazard safety, the 3-2-1 |

@@ -51,4 +51,10 @@ public class View {
     public void removeCallbacks(Runnable r) { }
 
     public boolean onTouchEvent(MotionEvent event) { return false; }
+
+    /** No window in a headless build: the cutout geometry is simply absent. */
+    public WindowInsets getRootWindowInsets() { return null; }
+
+    /** API 29; accepted and ignored. The game only uses it for OS gesture edges. */
+    public void setSystemGestureExclusionRects(java.util.List<android.graphics.Rect> rects) { }
 }

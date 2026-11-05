@@ -30,6 +30,18 @@ public class RectF {
         bottom = b;
     }
 
+    public void set(RectF src) {
+        set(src.left, src.top, src.right, src.bottom);
+    }
+
+    /** Same semantics as Android: positive values shrink, negative grow. */
+    public void inset(float dx, float dy) {
+        left += dx;
+        top += dy;
+        right -= dx;
+        bottom -= dy;
+    }
+
     public void setEmpty() {
         set(0f, 0f, 0f, 0f);
     }

@@ -2,10 +2,17 @@ package com.arena.duelist;
 
 import android.content.Context;
 import android.graphics.Canvas;
+import android.graphics.Rect;
+import android.os.Build;
+import android.view.DisplayCutout;
 import android.view.MotionEvent;
 import android.util.Log;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
+import android.view.WindowInsets;
+
+import java.util.Arrays;
+import java.util.Collections;
 
 /**
  * Game surface. Owns the world + render loop. Input is forwarded as simple
@@ -38,6 +45,10 @@ public final class GameView extends SurfaceView implements SurfaceHolder.Callbac
     // A fixed buffer size is not the same thing as the touch/view dimensions.
     private int viewportW, viewportH;
     private int requestedBufferW, requestedBufferH;
+    /** Scratch {left, right} logical insets for the system-gesture exclusion. */
+    private final float[] gestureInset = new float[2];
+    /** Last exclusion widths actually applied, so surface churn allocates nothing. */
+    private int appliedExclusionLeft = -1, appliedExclusionRight = -1;
 
     /**
      * UI input has its own tiny critical section and is consumed by the game
@@ -54,12 +65,31 @@ public final class GameView extends SurfaceView implements SurfaceHolder.Callbac
         private int size;
 
         synchronized boolean offer(int eventKind, int pointerId, float px, float py) {
+            // Coalesce drags. A finger reports up to two MOVE events per frame,
+            // and a hitch of a few hundred milliseconds used to fill all 128
+            // slots and collapse the whole queue to CANCEL - every stick and
+            // button released at once, in the middle of a fight. Only the
+            // newest position per pointer can matter, so overwrite it. DOWN,
+            // UP and CANCEL always take their own slot, so a release can never
+            // be lost to coalescing.
+            if (eventKind == INPUT_MOVE && size > 0) {
+                int idx = head;
+                for (int i = 0; i < size; i++) {
+                    if (kind[idx] == INPUT_MOVE && pointer[idx] == pointerId) {
+                        x[idx] = px;
+                        y[idx] = py;
+                        return true;
+                    }
+                    idx = (idx + 1) % INPUT_CAPACITY;
+                }
+            }
             if (size == INPUT_CAPACITY) {
                 head = 0;
                 size = 1;
                 kind[0] = INPUT_CANCEL;
                 pointer[0] = -1;
                 x[0] = y[0] = 0f;
+                notifyAll();
                 return false;
             }
             int tail = (head + size) % INPUT_CAPACITY;
@@ -68,6 +98,7 @@ public final class GameView extends SurfaceView implements SurfaceHolder.Callbac
             x[tail] = px;
             y[tail] = py;
             size++;
+            notifyAll();
             return true;
         }
 
@@ -77,6 +108,22 @@ public final class GameView extends SurfaceView implements SurfaceHolder.Callbac
             kind[0] = INPUT_CANCEL;
             pointer[0] = -1;
             x[0] = y[0] = 0f;
+            notifyAll();
+        }
+
+        /**
+         * True when a press or a release is waiting. Those change what the
+         * next frame shows, so the render loop stops sleeping for them; a
+         * MOVE-only backlog does not, which keeps an idle menu at its 30 Hz
+         * budget instead of redrawing for every drag sample.
+         */
+        synchronized boolean hasPendingPress() {
+            int idx = head;
+            for (int i = 0; i < size; i++) {
+                if (kind[idx] != INPUT_MOVE) return true;
+                idx = (idx + 1) % INPUT_CAPACITY;
+            }
+            return false;
         }
 
         synchronized boolean poll(InputSample out) {
@@ -190,6 +237,9 @@ public final class GameView extends SurfaceView implements SurfaceHolder.Callbac
         if (game == null) return; // defensive if a platform lays out during construction
         updateViewport(width, height);
         updateSurfaceSize();
+        // Insets can still be zero during the first traversal; re-read them
+        // from the message queue once the layout has settled.
+        post(safeInsetUpdate);
     }
 
     @Override
@@ -203,11 +253,77 @@ public final class GameView extends SurfaceView implements SurfaceHolder.Callbac
     }
 
     private void updateViewport(int width, int height) {
-        if (width <= 0 || height <= 0 || (viewportW == width && viewportH == height)) return;
-        viewportW = width;
-        viewportH = height;
-        game.resize(width, height);
+        if (width <= 0 || height <= 0) return;
+        if (viewportW != width || viewportH != height) {
+            viewportW = width;
+            viewportH = height;
+            game.resize(width, height);
+        }
+        updateSafeInsets();
     }
+
+    /**
+     * Feed display-cutout and system-gesture geometry to the game. The app runs
+     * edge to edge (LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES), so without this
+     * the 3P/4P corner sticks and the pause glyph sat underneath a landscape
+     * notch, and a thumb resting near either edge could be claimed by the
+     * system back gesture instead of the stick.
+     */
+    private void updateSafeInsets() {
+        if (game == null) return;
+        int l = 0, t = 0, r = 0, b = 0;
+        if (Build.VERSION.SDK_INT >= 28) {
+            try {
+                WindowInsets insets = getRootWindowInsets();
+                DisplayCutout cutout = insets == null ? null : insets.getDisplayCutout();
+                if (cutout != null) {
+                    l = cutout.getSafeInsetLeft();
+                    t = cutout.getSafeInsetTop();
+                    r = cutout.getSafeInsetRight();
+                    b = cutout.getSafeInsetBottom();
+                }
+            } catch (RuntimeException e) {
+                // Some OEM builds throw from getRootWindowInsets() while the
+                // window is being re-created. Edge-to-edge geometry is a
+                // cosmetic constraint, never a reason to crash a match.
+                Diagnostics.get().mark("insets_failed");
+                Log.w("StickDuelist", "Could not read display cutout insets", e);
+            }
+        }
+        game.setSafeInsets(l, t, r, b);
+        applyGestureExclusion();
+    }
+
+    /** Keeps the system back gesture out of the two on-screen stick columns. */
+    private void applyGestureExclusion() {
+        if (Build.VERSION.SDK_INT < 29) return;
+        int w = viewportW, h = viewportH;
+        if (w <= 0 || h <= 0) return;
+        game.controlGestureExclusion(gestureInset);
+        float unitsToPx = h / 540f;
+        int left = Math.min(w / 2, Math.round(gestureInset[0] * unitsToPx));
+        int right = Math.min(w / 2, Math.round(gestureInset[1] * unitsToPx));
+        if (left == appliedExclusionLeft && right == appliedExclusionRight) return;
+        try {
+            appliedExclusionLeft = left;
+            appliedExclusionRight = right;
+            if (left <= 0 && right <= 0) {
+                setSystemGestureExclusionRects(Collections.<Rect>emptyList());
+            } else {
+                setSystemGestureExclusionRects(Arrays.asList(
+                        new Rect(0, 0, left, h),
+                        new Rect(w - right, 0, w, h)));
+            }
+        } catch (RuntimeException e) {
+            Diagnostics.get().mark("gesture_exclusion_failed");
+            Log.w("StickDuelist", "Could not set gesture exclusion rects", e);
+        }
+    }
+
+    /** Re-reads insets once the first layout pass has produced them. */
+    private final Runnable safeInsetUpdate = new Runnable() {
+        @Override public void run() { updateSafeInsets(); }
+    };
 
     /** Called only on the view/UI thread; setFixedSize itself requests layout. */
     private void updateSurfaceSize() {
@@ -299,6 +415,29 @@ public final class GameView extends SurfaceView implements SurfaceHolder.Callbac
         if (!inputQueue.offer(kind, pointerId, x, y)) {
             Diagnostics.get().mark("input_queue_overflow");
         }
+    }
+
+    /**
+     * Sleeps out the rest of the frame, but wakes immediately for a press or a
+     * release. Sleeping a full 33 ms idle frame before reading a tap added a
+     * whole frame of input latency to every menu, and the same wait existed in
+     * combat. The queue monitor doubles as the wake-up channel, so a press that
+     * arrives between the check and the wait cannot be missed.
+     */
+    private boolean idleWait(long sleepNs) {
+        if (sleepNs <= 0L) return true;
+        long ms = sleepNs / 1_000_000L;
+        int nsPart = (int) (sleepNs % 1_000_000L);
+        synchronized (inputQueue) {
+            if (!inputQueue.hasPendingPress()) {
+                try {
+                    inputQueue.wait(ms, nsPart);
+                } catch (InterruptedException ie) {
+                    return false;
+                }
+            }
+        }
+        return true;
     }
 
     /** Runs only on duelist-loop, making simulation input single-thread-owned. */
@@ -473,11 +612,7 @@ public final class GameView extends SurfaceView implements SurfaceHolder.Callbac
                 }
                 long sleepNs = targetNs - spentNs;
                 if (sleepNs > 0L) {
-                    try {
-                        Thread.sleep(sleepNs / 1_000_000L, (int) (sleepNs % 1_000_000L));
-                    } catch (InterruptedException ie) {
-                        return;
-                    }
+                    if (!idleWait(sleepNs)) return;
                 } else {
                     // The frame is already over budget. Yield so lifecycle and
                     // Surface callbacks still get CPU even on a saturated core.

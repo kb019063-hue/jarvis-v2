@@ -31,6 +31,8 @@ run PickerFlow
 run MenuGraph
 run LayoutAudit
 run InputAudit
+run ControlsAudit
+run StickPlacement
 run JumpFeel
 run ModeAudit
 run GameplayRegressions
