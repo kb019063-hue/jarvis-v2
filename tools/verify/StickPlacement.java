@@ -200,6 +200,14 @@ public final class StickPlacement {
                 g.profile.stickOffsetX == 0f && g.profile.stickOffsetY == 0f,
                 "dx=" + g.profile.stickOffsetX + " dy=" + g.profile.stickOffsetY);
 
+        // The default home must keep the full stick column excluded from the
+        // system back gesture, exactly as before this feature.
+        float[] exDefault = new float[2];
+        call(g, "controlGestureExclusion", new Class<?>[] { float[].class }, exDefault);
+        check("the default layout still excludes the whole stick column",
+                Math.abs(exDefault[0] - 200f) < 0.5f && exDefault[1] > 0f,
+                "left=" + Math.round(exDefault[0]) + " right=" + Math.round(exDefault[1]));
+
         // ---------------------------------------------------------------- 2
         // Title -> SETTINGS: the fixed-stick switch now has a companion control.
         tapButton(g, A_SETTINGS);
@@ -333,6 +341,15 @@ public final class StickPlacement {
             g.pointerUp(8, (baseX(g) + 50f) * sc3, baseY(g) * sc3);
             check("and it is still grabbable there (no left-half gate)",
                     f(g, 0).x > px + 1f, "dx=" + Math.round(f(g, 0).x - px));
+
+            // A ring this far inboard must not inflate the gesture-exclusion
+            // strips: Android discards *both* rects once either exceeds 200 dp,
+            // which would unprotect the right-hand button column as well.
+            float[] exPlaced = new float[2];
+            call(g, "controlGestureExclusion", new Class<?>[] { float[].class }, exPlaced);
+            check("a placed ring cannot inflate the gesture-exclusion strips",
+                    exPlaced[0] <= 220.5f && exPlaced[1] <= 220.5f && exPlaced[1] > 40f,
+                    "left=" + Math.round(exPlaced[0]) + " right=" + Math.round(exPlaced[1]));
         }
 
         // ---------------------------------------------------------------- 10

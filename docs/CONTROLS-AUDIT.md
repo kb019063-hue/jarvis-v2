@@ -2,7 +2,7 @@
 
 **Date:** 2026-11-05 · **Branch:** `arena/d232afe4-jarvis-v2` · **Scope:** the whole touch-control path — `GameView` input plumbing, the `Stick`/`ActionBtn` gesture readers, the two control configurations, the 1P/2P/4P layouts, and the render loop that paces all of it.
 
-> **Verdict.** The control scheme is rich and mostly well hardened — buffered skill presses, pointer-ID multi-touch, hit-stop-safe evade deferral and a padded skill drag threshold are all genuinely good engineering. This pass found **eight real defects**, one of them player-visible in every match: *walking slowly sideways made the fighter dodge on its own*. All eight are fixed; `ControlsAudit` pins the seven control regressions (17 checks) and the new `StickPlacement` probe pins the player-placeable joystick (§2.8, 28 checks). The rest of the document lists what was measured, what was deliberately not changed, and the ranked improvement list.
+> **Verdict.** The control scheme is rich and mostly well hardened — buffered skill presses, pointer-ID multi-touch, hit-stop-safe evade deferral and a padded skill drag threshold are all genuinely good engineering. This pass found **eight real defects**, one of them player-visible in every match: *walking slowly sideways made the fighter dodge on its own*. All eight are fixed; `ControlsAudit` pins the seven control regressions (17 checks) and the new `StickPlacement` probe pins the player-placeable joystick (§2.8, 30 checks). The rest of the document lists what was measured, what was deliberately not changed, and the ranked improvement list.
 
 ---
 
@@ -12,7 +12,7 @@
 |---|---|
 | `tools/headless/build.sh` | `STUBS=40 ANDROID_API_CHECK=29 GAME=63 HARNESS=125 TESTCHECK=17` |
 | `tools/headless/probe ControlsAudit` (new) | `checks=17 failures=0` |
-| `tools/headless/probe StickPlacement` (new) | `checks=28 failures=0` |
+| `tools/headless/probe StickPlacement` (new) | `checks=30 failures=0` |
 | `tools/headless/battery` | **48/48 probes green**, including `InputAudit 26/0`, `MultiTouchAudit 5/0`, `ControlConfigAudit 73/0`, `SkillReliabilityAudit 27/0`, `JumpFeel`, `AllocAudit`, `Fuzz` (57,600 frames) and `Sweep` (1,080 matches) |
 
 The battery was green *before* the changes too — every defect below was invisible to the existing 47 probes, which is why they survived. Each one was reproduced with a throw-away probe first, then fixed, then pinned in `ControlsAudit`.
@@ -105,8 +105,10 @@ completed while the thumb was completely still. `nudgePhase == 2` also accepted 
 - `layoutControls` derives P1's home as `default + offset` and clamps it into a **placement box** (at least 26 units from the safe edge, at most 62 % of the width, at least 30 % of the height, at least 26 units off the bottom), then writes the clamped value back - so a thumb dragged past the limit resumes moving the ring the moment it comes back instead of first unwinding an invisible overshoot.
 - **Settings, MOVE STICK** (new, on the same row as the existing `Fixed 1P joystick` switch) opens a placement editor that draws the *real* control at the real size over a dimmed settings screen, with a ghost of the default home and the placement box drawn in. Dragging writes straight into the profile offset, so the preview is literally the next match's layout. `RESET` restores the default, `SAVE` persists, and `BACK` - plus pausing or leaving the screen - restores the placement that was in use before the editor opened.
 - The 1P `pointerDown` path grabs a **fixed** stick before the left-half gate (the gate still guards the floating stick), which is what makes an anchor anywhere on the screen playable.
+- Turning `Fixed 1P joystick` on now announces that `MOVE STICK` repositions it - the switch alone gives no hint that the position is editable.
+- `controlGestureExclusion` is capped at 220 logical units per side. Android discards *both* exclusion rects once either exceeds 200 dp, so an unbounded strip derived from a ring placed inboard would have silently unprotected the right-hand button column as well.
 
-**Coverage.** `StickPlacement` (28 checks) walks the whole path: the settings row and its hitbox, open/close, one-for-one dragging, both clamp edges, resume-from-clamp, RESET, BACK-cancels, SAVE-persists, the next match using the saved home, the moved ring still driving the fighter, a resize re-deriving instead of pinning pixels, a fixed stick placed right of centre being grabbable (the gate bug), an absurd saved offset being clamped and written back, NaN rejection, the 3P party layout honouring the same placement, and the editor's own controls staying on screen and non-overlapping at 800x600. `Persist` (41 checks) pins the round-trip and the corrupt-value clamp, and `SmokeTest.joystickPlacementMovesTheStandingAnchorAndSurvivesPersist` mirrors it on device.
+**Coverage.** `StickPlacement` (30 checks) walks the whole path: the settings row and its hitbox, open/close, one-for-one dragging, both clamp edges, resume-from-clamp, RESET, BACK-cancels, SAVE-persists, the next match using the saved home, the moved ring still driving the fighter, a resize re-deriving instead of pinning pixels, a fixed stick placed right of centre being grabbable (the gate bug), an absurd saved offset being clamped and written back, NaN rejection, the 3P party layout honouring the same placement, and the editor's own controls staying on screen and non-overlapping at 800x600. `Persist` (41 checks) pins the round-trip and the corrupt-value clamp, and `SmokeTest.joystickPlacementMovesTheStandingAnchorAndSurvivesPersist` mirrors it on device.
 
 ---
 
@@ -192,11 +194,12 @@ There is no `onKeyDown`, `onGenericMotionEvent` or `KeyEvent` handling anywhere:
 | a real tap on BUY still buys exactly once | §2.7 |
 | sliding off BUY never spends coins | §2.7 |
 
-`tools/verify/StickPlacement` (28 checks, added to `tools/headless/battery`):
+`tools/verify/StickPlacement` (30 checks, added to `tools/headless/battery`):
 
 | Check | Pins |
 |---|---|
 | an untouched profile keeps the 92,448 corner home | §2.8, backward compatibility |
+| the default layout still excludes the whole stick column | §2.6/§2.8, no regression |
 | Settings offers MOVE STICK, on screen, no overlap | §2.8 (the settings row) |
 | MOVE STICK opens the editor at the real control | §2.8 |
 | dragging moves the ring one-for-one | §2.8 |
@@ -210,6 +213,7 @@ There is no `onKeyDown`, `onGenericMotionEvent` or `KeyEvent` handling anywhere:
 | a thumb on the moved ring still drives the fighter | §2.8 input path |
 | a resize re-derives the placement | §2.8 (delta, not pixels) |
 | a fixed stick placed right of centre is grabbable | §2.8 (the left-half gate) |
+| a placed ring cannot inflate the gesture-exclusion strips | §2.6/§2.8, the 200 dp limit |
 | an absurd offset is clamped and written back | §2.8 |
 | a NaN offset is rejected | §2.8 |
 | the 3P party layout honours the same placement | §2.8, every mode |
@@ -223,7 +227,7 @@ There is no `onKeyDown`, `onGenericMotionEvent` or `KeyEvent` handling anywhere:
 | `app/src/main/java/com/arena/duelist/GameView.java` | `MOVE` coalescing, `hasPendingPress`/notify, `idleWait` loop pacing, cutout insets, system gesture exclusion |
 | `app/src/main/java/com/arena/duelist/Profile.java` | `stickOffsetX/Y` + `validStickOffset`; `stick_dx`/`stick_dy` load and save |
 | `tools/verify/ControlsAudit.java` | new probe (17 checks) |
-| `tools/verify/StickPlacement.java` | new probe (28 checks) - player-placed joystick |
+| `tools/verify/StickPlacement.java` | new probe (30 checks) - player-placed joystick |
 | `tools/verify/Persist.java` | placement round-trip and corrupt-float clamp (41 checks) |
 | `app/src/test/java/com/arena/duelist/SmokeTest.java` | `joystickPlacementMovesTheStandingAnchorAndSurvivesPersist` |
 | `tools/headless/battery` | runs `ControlsAudit` and `StickPlacement` |

@@ -158,6 +158,15 @@ public final class Game {
     private static final float STICK_HOME_EDGE = 26f;
     private static final float STICK_HOME_MAX_X = 0.62f;
     private static final float STICK_HOME_MIN_Y = 0.30f;
+    /**
+     * Ceiling for one gesture-exclusion strip. The platform drops the *whole*
+     * list when either rect is wider than 200 dp, so an unbounded strip was a
+     * latent trap: the moment the joystick is placed further inboard, an
+     * exclusion derived from its centre would exceed that on a phone and the
+     * right-hand button column would silently lose its protection too. 220
+     * logical units stays under 200 dp on a normal phone in landscape.
+     */
+    private static final float GESTURE_EXCLUSION_MAX = 220f;
 
     // Property delivery is decided by the first physical contact. Only BODY
     // may mutate a fighter's attached status; shield and weapon contacts keep
@@ -902,8 +911,11 @@ public final class Game {
         if (atkBtnA.enabled) {
             right = Math.max(right, viewW - (atkBtnA.baseX - atkBtnA.radius - 9f));
         }
-        out[0] = Math.max(0f, Math.min(viewW * 0.5f, left));
-        out[1] = Math.max(0f, Math.min(viewW * 0.5f, right));
+        // Capped: a strip wider than the platform's 200 dp limit is discarded
+        // along with its sibling, which would unprotect the other side too.
+        float cap = Math.min(viewW * 0.5f, GESTURE_EXCLUSION_MAX);
+        out[0] = Math.max(0f, Math.min(cap, left));
+        out[1] = Math.max(0f, Math.min(cap, right));
     }
 
     private void layoutControls() {
@@ -1015,8 +1027,9 @@ public final class Game {
         layoutControls();
     }
 
-    /** Back/Cancel: the pre-open placement comes back. */
+    /** Back/Cancel: the pre-open placement comes back. No-op when closed. */
     private void cancelStickPlacement() {
+        if (!stickPlaceOpen) return;
         profile.stickOffsetX = stickPlaceSavedX;
         profile.stickOffsetY = stickPlaceSavedY;
         closeStickPlacement();
@@ -1846,6 +1859,11 @@ public final class Game {
             case A_FIXED_STICK:
                 profile.fixedStick = !profile.fixedStick;
                 profile.saveAsync();
+                if (profile.fixedStick) {
+                    // The standing anchor is a corner by default; tell the
+                    // player the control next to this switch exists.
+                    announce("Standing joystick \u00b7 MOVE STICK repositions it");
+                }
                 break;
             case A_STICK_PLACE:
                 devCodeOpen = false;
@@ -12793,7 +12811,8 @@ public final class Game {
 
         g.size(22f);
         g.textShadow("JOYSTICK PLACEMENT", 40f, 54f, 0xFFFFFFFF, 1.6f);
-        g.size(11.5f);
+        fitUiText(g, "Drag the ring. Player 1, every mode. SAVE keeps it, BACK cancels.",
+                11.5f, viewW - 80f);
         g.text("Drag the ring. Player 1, every mode. SAVE keeps it, BACK cancels.",
                 40f, 76f, 0xFFB8CBE1);
 
@@ -12814,12 +12833,12 @@ public final class Game {
         // The live control itself (same renderer as the match).
         drawStick(g, stickA, 0xFF4D9BFF, fighters[0]);
 
-        g.size(11f);
         uiText.clear().append("RING  ").append(Math.round(stickA.baseX))
                 .append(", ").append(Math.round(stickA.baseY))
                 .append("      OFFSET  ").append(Math.round(profile.stickOffsetX))
                 .append(", ").append(Math.round(profile.stickOffsetY))
                 .append(profile.fixedStick ? "      STANDBY: FIXED" : "      STANDBY: FLOATS");
+        fitUiText(g, uiText, 11f, viewW - 80f);
         g.text(uiText, 40f, viewH - 78f, 0xFF9FD0FF);
 
         float bw = Math.min(150f, (viewW - 104f) * 0.25f);
