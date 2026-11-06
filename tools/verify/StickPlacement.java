@@ -342,6 +342,23 @@ public final class StickPlacement {
             check("and it is still grabbable there (no left-half gate)",
                     f(g, 0).x > px + 1f, "dx=" + Math.round(f(g, 0).x - px));
 
+            // The stick's other gestures must survive the move too: a hard
+            // upward push from the placed anchor still jumps.
+            f(g, 0).spawnT = 0f;
+            f(g, 0).hurtT = 0f;
+            f(g, 0).onGround = true;
+            for (int i = 0; i < 6; i++) g.tick(1f / 60f);
+            boolean jumped = false;
+            g.pointerDown(11, baseX(g) * sc3, baseY(g) * sc3);
+            for (int i = 0; i < 14; i++) {
+                g.pointerMove(11, baseX(g) * sc3, (baseY(g) - 74f) * sc3);
+                g.tick(1f / 60f);
+                if (!f(g, 0).onGround || f(g, 0).vy < -40f) jumped = true;
+            }
+            g.pointerUp(11, baseX(g) * sc3, (baseY(g) - 74f) * sc3);
+            check("a push up from the placed anchor still jumps", jumped,
+                    "onGround=" + f(g, 0).onGround + " vy=" + Math.round(f(g, 0).vy));
+
             // A ring this far inboard must not inflate the gesture-exclusion
             // strips: Android discards *both* rects once either exceeds 200 dp,
             // which would unprotect the right-hand button column as well.
