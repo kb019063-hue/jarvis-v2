@@ -63,6 +63,26 @@ public final class Profile {
     public static final String DEV_UNLOCK_CODE = "7777";
 
     public boolean fixedStick = false;
+    /**
+     * v0.4.1 player-placed joystick home for player 1, stored as an offset in
+     * logical units from the layout's own default position (see
+     * Game.layoutControls). A delta rather than an absolute point, because the
+     * default already knows about the mode's own layout and the display
+     * cutout; the first layout pass clamps the result back inside the reachable
+     * box, so a value saved on one device/aspect never strands the stick
+     * off-screen on another. The default (0,0) is the historical position, so
+     * existing players see no change until they move it.
+     */
+    public static final float STICK_OFFSET_LIMIT = 2000f;
+    public float stickOffsetX = 0f;
+    public float stickOffsetY = 0f;
+
+    /** Rejects NaN/Infinity (which would poison every later layout) and absurd values. */
+    public static float validStickOffset(float v) {
+        if (Float.isNaN(v) || Float.isInfinite(v)) return 0f;
+        return Math.max(-STICK_OFFSET_LIMIT, Math.min(STICK_OFFSET_LIMIT, v));
+    }
+
     public int controlConfig = CTRL_CONFIG_B;
     public int quality = QUALITY_AUTO;
     public int matchPace = PACE_DEFAULT;
@@ -166,6 +186,8 @@ public final class Profile {
         instantKO = sp.getBoolean("instantko", true);
         energyShield = sp.getBoolean("shield", true);
         fixedStick = sp.getBoolean("fixedstick", false);
+        stickOffsetX = validStickOffset(sp.getFloat("stick_dx", 0f));
+        stickOffsetY = validStickOffset(sp.getFloat("stick_dy", 0f));
         controlConfig = Math.max(0, Math.min(1, sp.getInt("ctrl_cfg", CTRL_CONFIG_B)));
         quality = Math.max(0, Math.min(QUALITY_COUNT - 1, sp.getInt("quality", QUALITY_AUTO)));
         matchPace = validPace(sp.getInt("match_pace", PACE_DEFAULT));
@@ -519,6 +541,8 @@ public final class Profile {
         e.putBoolean("instantko", instantKO);
         e.putBoolean("shield", energyShield);
         e.putBoolean("fixedstick", fixedStick);
+        e.putFloat("stick_dx", validStickOffset(stickOffsetX));
+        e.putFloat("stick_dy", validStickOffset(stickOffsetY));
         e.putInt("ctrl_cfg", controlConfig);
         e.putInt("quality", quality);
         e.putInt("match_pace", validPace(matchPace));

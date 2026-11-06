@@ -15,6 +15,7 @@ public final class Persist {
         p.bestWave=11; p.bossClears=3;
         p.skinColor=0xFF112233; p.hairStyle=2; p.p2SkinColor=0xFF445566; p.p2HairStyle=3; p.starter=3;
         p.gravity=false; p.instantKO=false; p.energyShield=false; p.fixedStick=true;
+        p.stickOffsetX=61.5f; p.stickOffsetY=-37.25f;
         p.sound=false; p.voice=false; p.difficulty=3;
         p.xp=420; p.totalShieldBreaks=6; p.maxComboEver=9; p.customMapsSaved=2;
         p.achUnlocked=0b00000101; p.achClaimed=0b00000101;
@@ -52,6 +53,11 @@ public final class Persist {
         check("instant KO persists", !q.instantKO, "instantKO="+q.instantKO);
         check("shield rule persists", !q.energyShield, "shield="+q.energyShield);
         check("fixed stick persists", q.fixedStick, "fixedStick="+q.fixedStick);
+        check("joystick placement offset persists", q.stickOffsetX==61.5f && q.stickOffsetY==-37.25f,
+                "dx="+q.stickOffsetX+" dy="+q.stickOffsetY);
+        check("untouched placement still loads as the historical (0,0) offset",
+                def.stickOffsetX==0f && def.stickOffsetY==0f,
+                "dx="+def.stickOffsetX+" dy="+def.stickOffsetY);
         check("controlConfig persists", q.controlConfig==Profile.CTRL_CONFIG_A, "ctrl="+q.controlConfig);
         check("sound persists", !q.sound, "sound="+q.sound);
         check("voice persists", !q.voice, "voice="+q.voice);
@@ -83,6 +89,10 @@ public final class Persist {
                 .putInt("ctrl_cfg", 77)
                 .putInt("custom_slot", 99)
                 .putInt("starter", 999)
+                // Hand-edited / half-written placement floats: NaN poisons every
+                // later layout and a huge value would strand the ring off-screen.
+                .putFloat("stick_dx", Float.NaN)
+                .putFloat("stick_dy", 1e9f)
                 .commit();
         Profile bp = new Profile(ctx);
         check("corrupt enum-like ordinals clamp on load",
@@ -95,6 +105,9 @@ public final class Persist {
                 "diff=" + bp.difficulty + " hair=" + bp.hairStyle + " p2hair=" + bp.p2HairStyle
                         + " back=" + bp.backGear + " p2back=" + bp.p2BackGear
                         + " cfg=" + bp.controlConfig + " slot=" + bp.customMapSlot);
+        check("corrupt joystick placement is rejected on load",
+                bp.stickOffsetX == 0f && bp.stickOffsetY == Profile.STICK_OFFSET_LIMIT,
+                "dx=" + bp.stickOffsetX + " dy=" + bp.stickOffsetY);
         check("out-of-range starter falls back to Fists", bp.starter == 0,
                 "starter=" + bp.starter);
 

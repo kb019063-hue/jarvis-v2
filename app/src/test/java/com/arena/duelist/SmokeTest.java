@@ -1712,6 +1712,63 @@ public class SmokeTest {
         game.pointerUp(2, (homeX + 48f) * k, (homeY - 24f) * k);
     }
 
+    /**
+     * v0.4.1: the standing joystick is no longer pinned to one corner. MOVE
+     * STICK opens a placement editor, the drag is stored as an offset, SAVE
+     * keeps it (BACK cancels) and every later layout re-derives the home from
+     * that offset inside a clamped placement box.
+     */
+    @Test
+    public void joystickPlacementMovesTheStandingAnchorAndSurvivesPersist() {
+        boot();
+        game.debugStartMatch(0, 0);
+        float homeX = game.debugStickABaseX();
+        float homeY = game.debugStickABaseY();
+        assertEquals("an untouched profile starts at the layout default",
+                game.debugStickDefaultHomeX(), game.debugStickABaseX(), 0.5f);
+
+        game.backPressed();
+        game.backPressed();
+        assertTrue(tapAction("A_SETTINGS"));
+        game.profile.fixedStick = true;
+        assertTrue("Settings offers MOVE STICK", tapAction("A_STICK_PLACE"));
+        assertTrue("MOVE STICK opens the placement editor", game.debugStickPlaceOpen());
+
+        float k = bmp.getHeight() / 540f;
+        game.pointerDown(3, homeX * k, homeY * k);
+        game.pointerMove(3, (homeX + 70f) * k, (homeY - 40f) * k);
+        game.pointerUp(3, (homeX + 70f) * k, (homeY - 40f) * k);
+        game.draw(canvas);
+        assertEquals("dragging moves the ring under the finger",
+                homeX + 70f, game.debugStickABaseX(), 0.6f);
+        assertEquals(homeY - 40f, game.debugStickABaseY(), 0.6f);
+
+        assertTrue("SAVE keeps the new position", tapAction("A_STICK_SAVE"));
+        assertFalse(game.debugStickPlaceOpen());
+        assertEquals(70f, game.profile.stickOffsetX, 0.6f);
+        assertEquals(-40f, game.profile.stickOffsetY, 0.6f);
+
+        game.debugStartMatch(0, 0);
+        assertEquals("the next match uses the saved position",
+                homeX + 70f, game.debugStickABaseX(), 0.6f);
+        assertEquals(homeY - 40f, game.debugStickABaseY(), 0.6f);
+
+        // A fixed stick holds that anchor while the thumb works from it.
+        game.pointerDown(4, (homeX + 110f) * k, (homeY - 40f) * k);
+        assertEquals("the placed anchor does not float with the thumb",
+                homeX + 70f, game.debugStickABaseX(), 0.6f);
+        game.pointerUp(4, (homeX + 110f) * k, (homeY - 40f) * k);
+
+        // Corrupt/absurd offsets can never strand the ring off screen: the
+        // layout clamps and writes the clamped value back.
+        game.profile.stickOffsetX = 5000f;
+        game.debugStartMatch(0, 0);
+        assertTrue("the clamp writes a reachable offset back",
+                game.profile.stickOffsetX < 5000f
+                        && Math.abs((game.debugStickDefaultHomeX() + game.profile.stickOffsetX)
+                        - game.debugStickABaseX()) < 0.6f);
+    }
+
     @Test
     public void combatTelemetryTracksDamageHitsAndComboStreak() {
         boot();
@@ -4580,6 +4637,51 @@ public class SmokeTest {
         int cBefore = game.profile.coins;
         assertEquals(200, game.profile.claimAchievement(10));
         assertEquals(cBefore + 200, game.profile.coins);
+    }
+
+    /**
+     * A thumb held at a steady lateral deflection is walking. It became a
+     * dodge because "lateral" started at 0.28 and "back at centre" accepted
+     * anything up to 0.32, so both halves of the held double-nudge gesture came
+     * true on consecutive frames without the thumb ever moving twice.
+     * docs/CONTROLS-AUDIT.md, probe ControlsAudit.
+     */
+    @Test
+    public void phase16bSteadyStickDeflectionIsNeverADodge() {
+        boot();
+        game.debugStartMatch(1, 33); // local duel: Config A joystick, fixed base
+        game.debugStartFight();
+        game.debugSuppressPickups();
+        Fighter p1 = game.debugFighter(0);
+        Fighter p2 = game.debugFighter(1);
+        p2.cpu = false;
+        float floorY = Maps.ALL[33].platforms.get(0).r.top - Fighter.FEET;
+        p1.reset(620f, floorY);
+        p2.reset(1500f, floorY);
+        p1.maxHealth = p2.maxHealth = 100000f;
+        p1.health = p2.health = 100000f;
+        p1.spawnT = p2.spawnT = 0f;
+        p1.evadeCd = 0f;
+        step(4);
+
+        float k = SCREEN_H / 540f;
+        float baseX = 92f, baseY = 540f - 92f;              // fixed Config A stick
+        // 0.30 of an 74-unit stick radius: the band the old code mistook for
+        // "pushed out" and "returned to centre" at the same time.
+        float deflected = baseX + 74f * 0.30f;
+
+        game.pointerDown(1, baseX * k, baseY * k);
+        for (int frame = 0; frame < 60; frame++) {
+            game.pointerMove(1, deflected * k, baseY * k);
+            step(1);
+            assertEquals("steady deflection must never dodge (frame " + frame + ")",
+                    0f, p1.evadeT, 0.0001f);
+            assertEquals("steady deflection must never spend the dodge (frame " + frame + ")",
+                    0f, p1.evadeCd, 0.0001f);
+        }
+        game.pointerUp(1, deflected * k, baseY * k);
+        assertEquals("releasing after a steady walk must not leave a dodge queued",
+                0f, p1.evadeT, 0.0001f);
     }
 
     @Test

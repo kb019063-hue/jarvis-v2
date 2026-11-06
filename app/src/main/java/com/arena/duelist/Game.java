@@ -88,16 +88,29 @@ public final class Game {
     private static final float JUMP_STICK_PRESS = -0.52f;
     private static final float JUMP_STICK_RELEASE = -0.38f;
 
+    // ---- one-stick deflection thresholds ----------------------------------
+    // One number per intent, used by BOTH the input reader and the control
+    // drawing. They used to be unrelated literals (0.12/0.32/0.35/0.40), so the
+    // gold "release to cast" chevron armed at 0.35 while the release itself
+    // demanded 0.40: the UI promised a skill the reader then refused.
+    /** Below this the stick counts as centred: no movement, no aiming. */
+    private static final float STICK_DEAD_ZONE = 0.12f;
+    /** Deflection that triggers the automatic basic attack in Configuration A. */
+    private static final float STICK_ATTACK_MIN = 0.32f;
+    /** Deflection that arms the gold chevron and fires a released Special Skill. */
+    private static final float STICK_SKILL_MIN = 0.40f;
+
     // Finger-friendly thresholds for the lateral double-move dodge gesture.
-    // Tuned for capacitive thumb input: the diagonal ratio is generous so
-    // players who drag slightly up/down while evading still trigger; the
-    // neutral window is wide enough that you do not need a pixel-perfect
-    // return-to-center; and the timeouts are long enough for a relaxed
-    // double-tap. See docs/SCREEN-CLUTTER-PASS.md for visual feedback notes.
+    // The diagonal ratio is generous so a thumb that drifts up/down while
+    // dodging still triggers, but the "return to centre" half of the gesture
+    // must be unambiguous: EVADE_NEUTRAL_X sits strictly inside
+    // EVADE_STICK_X, and applyStick() ignores the neutral window while the
+    // stick still counts as lateral. Before that, a steady 0.28..0.32 walk
+    // satisfied both tests in consecutive frames and dodged on its own.
     private static final float EVADE_STICK_X = 0.28f;
     private static final float EVADE_DIAGONAL_RATIO = 0.55f;
-    private static final float EVADE_NEUTRAL_X = 0.32f;
-    private static final float EVADE_NEUTRAL_MAG = 0.58f;
+    private static final float EVADE_NEUTRAL_X = 0.22f;
+    private static final float EVADE_NEUTRAL_MAG = 0.48f;
     private static final float EVADE_FIRST_NUDGE_TIMEOUT = 0.42f;
     private static final float EVADE_SECOND_NUDGE_TIMEOUT = 0.52f;
     private static final float EVADE_FLICK_MAX_HOLD = 0.36f;
@@ -120,6 +133,40 @@ public final class Game {
     private static final float MIN_RENDER_HEIGHT = 360f;
     private static final int PARTY_COLOR_3 = 0xFF38BDF8;
     private static final int PARTY_COLOR_4 = 0xFFFF5C8A;
+
+    /**
+     * Extra logical units added around the drawn pause glyph to form its touch
+     * target. The glyph itself stays 40x40, which is only ~27 dp on a 1080p
+     * phone in landscape - well under the 48 dp minimum for a control the
+     * player stabs at while moving. Padding it to 68x68 (~45 dp there) makes it
+     * hittable without changing what is drawn.
+     */
+    private static final float PAUSE_HIT_PAD = 14f;
+    /** Movement beyond this many logical units cancels an armed coin-spending tap. */
+    private static final float PRESS_COST_SLOP = 26f;
+
+    /**
+     * v0.4.1 joystick placement. The player's saved offset is clamped so the
+     * ring always stays reachable: at least STICK_HOME_EDGE of it must remain
+     * inside the safe area on the left/top, the base may not cross
+     * STICK_HOME_MAX_X of the screen width (the stick has to stay clear of the
+     * aim lane and the pause glyph), and it may not drop below
+     * STICK_HOME_MIN_Y of the height (where the thumb has no reach). The
+     * defaults (92 units from the left/bottom edge) used to be the only
+     * option, which is why an edge-hugging stick was unfixable.
+     */
+    private static final float STICK_HOME_EDGE = 26f;
+    private static final float STICK_HOME_MAX_X = 0.62f;
+    private static final float STICK_HOME_MIN_Y = 0.30f;
+    /**
+     * Ceiling for one gesture-exclusion strip. The platform drops the *whole*
+     * list when either rect is wider than 200 dp, so an unbounded strip was a
+     * latent trap: the moment the joystick is placed further inboard, an
+     * exclusion derived from its centre would exceed that on a phone and the
+     * right-hand button column would silently lose its protection too. 220
+     * logical units stays under 200 dp on a normal phone in landscape.
+     */
+    private static final float GESTURE_EXCLUSION_MAX = 220f;
 
     // Property delivery is decided by the first physical contact. Only BODY
     // may mutate a fighter's attached status; shield and weapon contacts keep
@@ -272,6 +319,11 @@ public final class Game {
     private static final int A_FEEL_REALISM = 932;
     private static final int A_FEEL_READ = 933;
     private static final int A_FEEL_REDUCE = 934;
+    // v0.4.1 JOYSTICK PLACEMENT modal (settings), same 900+ band.
+    static final int A_STICK_PLACE = 935;
+    static final int A_STICK_SAVE = 936;
+    static final int A_STICK_RESET = 937;
+    static final int A_STICK_CLOSE = 938;
     private static final String[] DIGIT_LABELS = {
             "0", "1", "2", "3", "4", "5", "6", "7", "8", "9"
     };
@@ -682,6 +734,34 @@ public final class Game {
     private final ActionBtn atkBtnB = new ActionBtn();
     private final ActionBtn skillBtnB = new ActionBtn();
     private final RectF pauseRect = new RectF();
+    /** Pause touch target (pauseRect inflated by PAUSE_HIT_PAD, clamped to the view). */
+    private final RectF pauseHit = new RectF();
+    /**
+     * Armed coin-spending control. Menu buttons fire on touch-down for
+     * responsiveness, which is wrong for the one control that takes coins: a
+     * thumb that lands on BUY while reaching for the drawer and then slides (a
+     * scroll, or a mis-tap) used to purchase permanently, because the purchase
+     * is durable and there is no undo. Such an action is now armed on press and
+     * only fires if the finger is still inside the same control when it lifts.
+     */
+    private int pressCostAction;
+    private int pressCostPointer = -1;
+    private int pressCostScreen = -1;
+    private final RectF pressCostRect = new RectF();
+    private float pressCostX, pressCostY;
+    /**
+     * v0.4.1 joystick placement editor. While open it owns input exclusively
+     * (like the diagnostics/combat-feel modals) and drives a live preview by
+     * writing straight into the profile offset, so what the player drags is
+     * literally the value layoutControls() will use in the next match. Back
+     * closes it without saving.
+     */
+    private boolean stickPlaceOpen;
+    private int stickPlacePointer = -1;
+    private float stickPlaceGrabX, stickPlaceGrabY;
+    private float stickPlaceSavedX, stickPlaceSavedY;
+    /** Display-cutout / rounded-corner insets in logical units; see setSafeInsets(). */
+    private float safeL, safeT, safeR, safeB;
     private float tmpAimX, tmpAimY;
     private boolean devCodeOpen;
     private boolean diagOpen;
@@ -789,30 +869,84 @@ public final class Game {
         updateCamera(0f);
     }
 
+    /**
+     * Pushes the whole control layout clear of a display cutout, a rounded
+     * corner or a camera hole. Every offset below used to be measured from the
+     * physical screen edge, which put the 3P/4P corner sticks and the pause
+     * button under the notch on a landscape phone. Insets arrive in surface
+     * pixels and are stored in logical units, so the layout stays identical on
+     * a device with no cutout (all zero) - which is what the tests exercise.
+     */
+    synchronized void setSafeInsets(float leftPx, float topPx, float rightPx, float bottomPx) {
+        float s = scale <= 0f ? 1f : scale;
+        float l = Math.max(0f, leftPx) / s;
+        float t = Math.max(0f, topPx) / s;
+        float r = Math.max(0f, rightPx) / s;
+        float b = Math.max(0f, bottomPx) / s;
+        // Ignore sub-pixel noise and anything that would eat the play area.
+        l = Math.min(l, 120f);
+        t = Math.min(t, 90f);
+        r = Math.min(r, 120f);
+        b = Math.min(b, 90f);
+        if (l == safeL && t == safeT && r == safeR && b == safeB) return;
+        safeL = l;
+        safeT = t;
+        safeR = r;
+        safeB = b;
+        layoutControls();
+    }
+
+    /**
+     * Horizontal strips at the left and right screen edges where the system
+     * back gesture must not steal a thumb. Values are logical units from that
+     * edge; {@code out} receives {left, right}. Zero when no control can reach
+     * the edge.
+     */
+    synchronized void controlGestureExclusion(float[] out) {
+        float grab = 34f;
+        float left = Math.max(stickA.baseX + stickA.radius + grab,
+                stickC.baseX + stickC.radius + grab);
+        float right = Math.max(viewW - (stickB.baseX - stickB.radius - grab),
+                viewW - (stickD.baseX - stickD.radius - grab));
+        if (atkBtnA.enabled) {
+            right = Math.max(right, viewW - (atkBtnA.baseX - atkBtnA.radius - 9f));
+        }
+        // Capped: a strip wider than the platform's 200 dp limit is discarded
+        // along with its sibling, which would unprotect the other side too.
+        float cap = Math.min(viewW * 0.5f, GESTURE_EXCLUSION_MAX);
+        out[0] = Math.max(0f, Math.min(cap, left));
+        out[1] = Math.max(0f, Math.min(cap, right));
+    }
+
     private void layoutControls() {
+        float padL = safeL;
+        float padR = safeR;
+        float padT = safeT;
+        float padB = safeB;
         if (mode == M_PARTY && partyHumans >= 3) {
             float r = 58f;
-            stickA.setBase(80f, viewH - 80f, r);
-            stickB.setBase(viewW - 80f, viewH - 80f, r);
-            stickC.setBase(80f, 146f, r);
-            stickD.setBase(viewW - 80f, 146f, r);
+            // P1's home honours the player's own placement at every layout.
+            stickA.setBase(stickHomeX(), stickHomeY(), r);
+            stickB.setBase(viewW - 80f - padR, viewH - 80f - padB, r);
+            stickC.setBase(80f + padL, 146f + padT, r);
+            stickD.setBase(viewW - 80f - padR, 146f + padT, r);
             disableActionButtons();
-            pauseRect.set(viewW * 0.5f + 76f, 82f, viewW * 0.5f + 116f, 122f);
+            pauseRect.set(viewW * 0.5f + 76f, 82f + padT, viewW * 0.5f + 116f, 122f + padT);
         } else {
-            float stickY = viewH - 92f;
-            float leftX = 92f;
-            float rightX = viewW - 92f;
-            stickA.setBase(leftX, stickY, 74f);
+            float stickY = viewH - 92f - padB;
+            float leftX = 92f + padL;
+            float rightX = viewW - 92f - padR;
+            stickA.setBase(stickHomeX(), stickHomeY(), 74f);
             stickB.setBase(rightX, stickY, 74f);
-            stickC.setBase(leftX, 152f, 60f);
-            stickD.setBase(rightX, 152f, 60f);
+            stickC.setBase(leftX, 152f + padT, 60f);
+            stickD.setBase(rightX, 152f + padT, 60f);
             if (!configBActive()) {
                 // Config A is the only scheme for football and local multiplayer.
                 disableActionButtons();
             } else {
                 // Config B is 1P-combat-only: one right-hand Attack + Skill cluster.
-                atkBtnA.set(viewW - 84f, viewH - 84f, 43f, true);
-                skillBtnA.set(viewW - 180f, viewH - 60f, 33f, true);
+                atkBtnA.set(viewW - 84f - padR, viewH - 84f - padB, 43f, true);
+                skillBtnA.set(viewW - 180f - padR, viewH - 60f - padB, 33f, true);
                 atkBtnB.set(0f, 0f, 0f, false);
                 skillBtnB.set(0f, 0f, 0f, false);
             }
@@ -821,8 +955,84 @@ public final class Game {
             // suppress the hold-to-fire path). Require a deliberate pull.
             skillBtnA.dragFraction = 0.42f;
             skillBtnB.dragFraction = 0.42f;
-            pauseRect.set(viewW - 60f, 88f, viewW - 20f, 128f);
+            pauseRect.set(viewW - 60f - padR, 88f + padT, viewW - 20f - padR, 128f + padT);
         }
+        // Inflate the pause target without moving or enlarging the glyph.
+        pauseHit.set(pauseRect);
+        pauseHit.inset(-PAUSE_HIT_PAD, -PAUSE_HIT_PAD);
+        pauseHit.left = Math.max(0f, pauseHit.left);
+        pauseHit.top = Math.max(0f, pauseHit.top);
+        pauseHit.right = Math.min(viewW, pauseHit.right);
+        pauseHit.bottom = Math.min(viewH, pauseHit.bottom);
+    }
+
+    /**
+     * Default home of P1's joystick for the current layout, before the player's
+     * own placement offset is applied. These are exactly the historic
+     * constants, so an untouched profile (offset 0,0) puts the stick where it
+     * has always been.
+     */
+    private float stickDefaultHomeX() {
+        return (mode == M_PARTY && partyHumans >= 3 ? 80f : 92f) + safeL;
+    }
+
+    private float stickDefaultHomeY() {
+        return viewH - (mode == M_PARTY && partyHumans >= 3 ? 80f : 92f) - safeB;
+    }
+
+    /** P1's joystick home after the player's saved placement, clamped on screen. */
+    private float stickHomeX() {
+        float limitLeft = STICK_HOME_EDGE + safeL;
+        float limitRight = Math.max(limitLeft, viewW * STICK_HOME_MAX_X);
+        float want = stickDefaultHomeX() + profile.stickOffsetX;
+        float home = Math.max(limitLeft, Math.min(limitRight, want));
+        // Write the clamped value back (see the constants above): the stored
+        // offset must always describe the position actually in use, or a thumb
+        // dragged past the limit would have to travel the whole unclamped
+        // distance back before the ring moved again.
+        profile.stickOffsetX = home - stickDefaultHomeX();
+        return home;
+    }
+
+    /** Vertical half of {@link #stickHomeX()}; also keeps the ring on screen. */
+    private float stickHomeY() {
+        float limitTop = Math.max(STICK_HOME_EDGE + safeT, viewH * STICK_HOME_MIN_Y);
+        float limitBottom = Math.max(limitTop, viewH - STICK_HOME_EDGE - safeB);
+        float want = stickDefaultHomeY() + profile.stickOffsetY;
+        float home = Math.max(limitTop, Math.min(limitBottom, want));
+        profile.stickOffsetY = home - stickDefaultHomeY();
+        return home;
+    }
+
+    /**
+     * Opens the placement editor, remembering what to restore if the player
+     * leaves with Back instead of SAVE.
+     */
+    private void openStickPlacement() {
+        stickPlaceOpen = true;
+        stickPlacePointer = -1;
+        stickPlaceSavedX = profile.stickOffsetX;
+        stickPlaceSavedY = profile.stickOffsetY;
+        uiBtnCount = 0;
+        // The preview draws the real control at the real size, so the layout
+        // (mode, safe insets, render scale) must be current before it appears.
+        layoutControls();
+    }
+
+    private void closeStickPlacement() {
+        if (!stickPlaceOpen) return;
+        stickPlaceOpen = false;
+        stickPlacePointer = -1;
+        uiBtnCount = 0;
+        layoutControls();
+    }
+
+    /** Back/Cancel: the pre-open placement comes back. No-op when closed. */
+    private void cancelStickPlacement() {
+        if (!stickPlaceOpen) return;
+        profile.stickOffsetX = stickPlaceSavedX;
+        profile.stickOffsetY = stickPlaceSavedY;
+        closeStickPlacement();
     }
 
     private void disableActionButtons() {
@@ -838,6 +1048,15 @@ public final class Game {
         float x = sx / scale;
         float y = sy / scale;
 
+        if (stickPlaceOpen) {
+            // Buttons first (SAVE / RESET / FIXED / CLOSE), then the drag canvas.
+            if (handleMenuTap(id, x, y)) return;
+            stickPlacePointer = id;
+            stickPlaceGrabX = x - stickA.baseX;
+            stickPlaceGrabY = y - stickA.baseY;
+            return;
+        }
+
         if (screen == S_PLAY) {
             // Dismiss the contextual K.O. line without swallowing the tap or
             // interfering with combat controls.
@@ -846,10 +1065,10 @@ public final class Game {
                 feel.callout.clear();
             }
             if (paused) {
-                handleMenuTap(x, y);
+                handleMenuTap(id, x, y);
                 return;
             }
-            if (pauseRect.contains(x, y)) {
+            if (pauseHit.contains(x, y)) {
                 paused = true;
                 // drop last frame's menu hitboxes so an early tap cannot hit a
                 // stale button from the screen we came from
@@ -889,16 +1108,17 @@ public final class Game {
                     stickA.actionBtnUsedThisHold = true;
                     return;
                 }
-                if (x < viewW * 0.50f) {
-                    if (profile.fixedStick) {
-                        if (stickA.grabFixed(id, x, y)) {
-                            return;
-                        }
-                    } else {
-                        // The single-player stick floats to the thumb on the left half.
-                        if (stickA.grabAnywhere(id, x, y)) {
-                            return;
-                        }
+                if (profile.fixedStick) {
+                    // A standing stick can be placed anywhere the player likes,
+                    // so it is grabbed before the left-half gate that only
+                    // exists to keep the floating stick from stealing taps.
+                    if (stickA.grabFixed(id, x, y)) {
+                        return;
+                    }
+                } else if (x < viewW * 0.50f) {
+                    // The single-player stick floats to the thumb on the left half.
+                    if (stickA.grabAnywhere(id, x, y)) {
+                        return;
                     }
                 }
             }
@@ -925,7 +1145,7 @@ public final class Game {
         }
 
         if (screen == S_MAPS && mapEditorOpen) {
-            if (handleMenuTap(x, y)) {
+            if (handleMenuTap(id, x, y)) {
                 return;
             }
             if (editorCanvasRect.contains(x, y)) {
@@ -935,15 +1155,30 @@ public final class Game {
         }
 
         if (screen == S_RESULT) {
-            handleMenuTap(x, y);
+            handleMenuTap(id, x, y);
             return;
         }
-        handleMenuTap(x, y);
+        handleMenuTap(id, x, y);
     }
 
     public synchronized void pointerMove(int id, float sx, float sy) {
         float x = sx / scale;
         float y = sy / scale;
+        if (id == stickPlacePointer && stickPlacePointer != -1) {
+            // Absolute: the offset is derived from where the finger is now, so
+            // dragging back from a clamped edge resumes instantly.
+            profile.stickOffsetX = (x - stickPlaceGrabX) - stickDefaultHomeX();
+            profile.stickOffsetY = (y - stickPlaceGrabY) - stickDefaultHomeY();
+            layoutControls();
+            return;
+        }
+        if (id == pressCostPointer) {
+            float ddx = x - pressCostX;
+            float ddy = y - pressCostY;
+            if (ddx * ddx + ddy * ddy > PRESS_COST_SLOP * PRESS_COST_SLOP) {
+                clearCostPress();
+            }
+        }
         if (screen == S_LOADOUT && id == drawerDragPointer) {
             float dy = drawerDragStartY - y;
             if (Math.abs(dy) > 7f) {
@@ -971,13 +1206,21 @@ public final class Game {
     public synchronized void pointerUp(int id, float sx, float sy) {
         float x = sx / scale;
         float y = sy / scale;
+        if (id == stickPlacePointer) {
+            stickPlacePointer = -1;
+            return;
+        }
+        if (id == pressCostPointer) {
+            finishCostPress(id, x, y);
+            return;
+        }
         if (id == drawerDragPointer) {
             boolean wasDrag = drawerDragging;
             drawerDragPointer = -1;
             drawerDragSide = -1;
             drawerDragging = false;
             if (!wasDrag && screen == S_LOADOUT) {
-                handleMenuTap(x, y);
+                handleMenuTap(-1, x, y);
             }
             return;
         }
@@ -1043,6 +1286,7 @@ public final class Game {
 
     /** A cancelled gesture releases all sticks but is not a deliberate skill flick. */
     public synchronized void pointerCancel() {
+        clearCostPress();
         drawerDragPointer = -1;
         drawerDragSide = -1;
         drawerDragging = false;
@@ -1053,10 +1297,24 @@ public final class Game {
         if (activeFighterCount >= 4 && !fighters[3].cpu) { stickD.release(); fighters[3].queuedSkillT = 0f; }
     }
 
-    private boolean handleMenuTap(float x, float y) {
+    /**
+     * @param pointer the touching pointer id, or -1 for a release-driven tap
+     *                (the weapon drawer taps on lift, so it is already vetted).
+     */
+    private boolean handleMenuTap(int pointer, float x, float y) {
         for (int i = uiBtnCount - 1; i >= 0; i--) {
             Btn b = uiBtns.get(i);
             if (b.r.contains(x, y)) {
+                if (pointer >= 0 && b.action == A_WEAPON_BUY) {
+                    // Arm instead of spending: see pressCostPointer.
+                    pressCostAction = b.action;
+                    pressCostPointer = pointer;
+                    pressCostScreen = screen;
+                    pressCostRect.set(b.r);
+                    pressCostX = x;
+                    pressCostY = y;
+                    return true;
+                }
                 act(b.action);
                 return true;
             }
@@ -1064,7 +1322,27 @@ public final class Game {
         return false;
     }
 
+    /** Drops an armed coin-spending tap without acting on it. */
+    private void clearCostPress() {
+        pressCostPointer = -1;
+        pressCostScreen = -1;
+        pressCostAction = 0;
+        pressCostRect.setEmpty();
+    }
+
+    /** Releases an armed coin-spending tap, buying only if the finger is still on it. */
+    private void finishCostPress(int pointer, float x, float y) {
+        if (pressCostPointer != pointer) return;
+        int action = pressCostAction;
+        boolean stillOnControl = screen == pressCostScreen && pressCostRect.contains(x, y);
+        clearCostPress();
+        if (stillOnControl) {
+            act(action);
+        }
+    }
+
     private void act(int action) {
+        clearCostPress();
         sfx(SoundFx.CLICK);
         // No screen transition may leave active hitboxes from the old screen.
         uiBtnCount = 0;
@@ -1581,6 +1859,31 @@ public final class Game {
             case A_FIXED_STICK:
                 profile.fixedStick = !profile.fixedStick;
                 profile.saveAsync();
+                if (profile.fixedStick) {
+                    // The standing anchor is a corner by default; tell the
+                    // player the control next to this switch exists.
+                    announce("Standing joystick \u00b7 MOVE STICK repositions it");
+                }
+                break;
+            case A_STICK_PLACE:
+                devCodeOpen = false;
+                diagOpen = false;
+                feelOpen = false;
+                openStickPlacement();
+                break;
+            case A_STICK_SAVE:
+                profile.saveAsync();
+                closeStickPlacement();
+                announce("Joystick position saved");
+                break;
+            case A_STICK_RESET:
+                profile.stickOffsetX = 0f;
+                profile.stickOffsetY = 0f;
+                layoutControls();
+                announce("Default joystick position");
+                break;
+            case A_STICK_CLOSE:
+                cancelStickPlacement();
                 break;
             case A_CTRL_CFG_A:
                 profile.controlConfig = Profile.CTRL_CONFIG_A;
@@ -1620,12 +1923,14 @@ public final class Game {
             case A_DIAG_OPEN:
                 devCodeOpen = false;
                 feelOpen = false;
+                closeStickPlacement();
                 diagOpen = true;
                 break;
             case A_FEEL_OPEN:
                 feelOpen = true;
                 diagOpen = false;
                 devCodeOpen = false;
+                closeStickPlacement();
                 uiBtnCount = 0;
                 break;
             case A_FEEL_CLOSE:
@@ -1803,6 +2108,12 @@ public final class Game {
             uiBtnCount = 0;
             return true;
         }
+        if (screen == S_SETTINGS && stickPlaceOpen) {
+            // Back cancels the move: only SAVE keeps a new position.
+            cancelStickPlacement();
+            uiBtnCount = 0;
+            return true;
+        }
         if (screen == S_SETTINGS && feelOpen) {
             feelOpen = false;
             uiBtnCount = 0;
@@ -1826,6 +2137,8 @@ public final class Game {
             devCodeOpen = false;
             diagOpen = false;
             feelOpen = false;
+            stickPlaceOpen = false;
+            stickPlacePointer = -1;
             // Back is a screen transition too: do not leave the old menu's
             // buttons tappable until the next draw rebuilds the title hitboxes.
             uiBtnCount = 0;
@@ -3153,7 +3466,7 @@ public final class Game {
             return false;
         }
         float len = (float) Math.sqrt(dx * dx + dy * dy);
-        if (len < 0.35f) {
+        if (len < STICK_SKILL_MIN) {
             return false;
         }
         f.queuedSkillDx = dx / len;
@@ -3185,19 +3498,26 @@ public final class Game {
         float jx = s.dx;
         float jy = s.dy;
         float mag = (float) Math.sqrt(jx * jx + jy * jy);
-        float ax = mag > 0.12f ? jx / mag : f.facing;
-        float ay = mag > 0.12f ? jy / mag : 0f;
-        float mx = Math.abs(jx) < 0.12f ? 0f : jx;
+        float ax = mag > STICK_DEAD_ZONE ? jx / mag : f.facing;
+        float ay = mag > STICK_DEAD_ZONE ? jy / mag : 0f;
+        float mx = Math.abs(jx) < STICK_DEAD_ZONE ? 0f : jx;
         s.holdAge += dt;
 
         // Dual-path Joystick Double-Move Evasion Detector (combat modes):
         // 1) Lift-and-flick twice quickly in the same lateral direction, OR
         // 2) Keep thumb down and nudge -> relax toward center -> nudge again.
         // A small amount of diagonal input is fine; pure up/down stays jump/shield.
+        //
+        // Both halves of a held double-nudge are rising edges. Accepting a held
+        // lateral deflection as the second nudge made an ordinary slow walk
+        // dodge by itself: at 0.28..0.32 lateral the old windows overlapped, so
+        // "push out" and "returned to centre" were true on consecutive frames
+        // and the player rolled sideways without ever moving the thumb twice.
         if (!isFootball() && phase == PH_FIGHT) {
             boolean horizStrong = Math.abs(jx) >= EVADE_STICK_X
                     && Math.abs(jx) >= Math.abs(jy) * EVADE_DIAGONAL_RATIO;
-            boolean inNeutral = Math.abs(jx) <= EVADE_NEUTRAL_X && mag < EVADE_NEUTRAL_MAG;
+            boolean inNeutral = !horizStrong
+                    && Math.abs(jx) <= EVADE_NEUTRAL_X && mag < EVADE_NEUTRAL_MAG;
             int curDir = jx > 0f ? 1 : -1;
             if (horizStrong) {
                 s.peakHorizDir = curDir;
@@ -3231,7 +3551,9 @@ public final class Game {
                 s.nudgeTimer += dt;
                 if (s.nudgeTimer > EVADE_SECOND_NUDGE_TIMEOUT || Math.abs(jy) >= 0.75f) {
                     s.nudgePhase = 0;
-                } else if (horizStrong) {
+                } else if (horizStrong && !s.prevHorizStrong) {
+                    // Second nudge must be a fresh push out of the dead zone,
+                    // not the same held deflection that started phase 1.
                     if (curDir == s.nudgeDir) {
                         s.nudgePhase = 0;
                         s.tapGapT = 0f;
@@ -3317,7 +3639,7 @@ public final class Game {
         } else if (mag > 0.36f) {
             s.shieldHoldT = 0f;
         }
-        if (mag >= 0.40f && !pureGuardDown) {
+        if (mag >= STICK_SKILL_MIN && !pureGuardDown) {
             s.intentDx = jx;
             s.intentDy = jy;
             s.intentAge = 0f;
@@ -3343,7 +3665,7 @@ public final class Game {
             }
         } else {
             // Configuration A: classic 1-stick auto-attack & release-skill
-            attack = mag > 0.32f && !shield && s.downSlashT <= 0f;
+            attack = mag > STICK_ATTACK_MIN && !shield && s.downSlashT <= 0f;
         }
         f.input(mx, ax, ay, jump, attack, shield);
     }
@@ -3362,12 +3684,12 @@ public final class Game {
         if (s.shieldHoldT >= 0.12f && ry > 0.48f && Math.abs(rx) < 0.36f) {
             return false;
         }
-        if (mag < 0.40f && s.intentAge <= 0.09f) {
+        if (mag < STICK_SKILL_MIN && s.intentAge <= 0.09f) {
             rx = s.intentDx;
             ry = s.intentDy;
             mag = (float) Math.sqrt(rx * rx + ry * ry);
         }
-        if (mag < 0.40f) {
+        if (mag < STICK_SKILL_MIN) {
             return false;
         }
         // Breaker burst has priority over normal skill when hurt - Skill+Shield escape
@@ -9334,7 +9656,7 @@ public final class Game {
         boolean guardHold = s.active() && s.shieldHoldT >= 0.12f
                 && s.dy > 0.48f && Math.abs(s.dx) < 0.36f;
         boolean armed = !buttonsOnly && ready && s.active() && !guardHold
-                && (mag >= 0.35f || s.intentAge <= 0.09f);
+                && (mag >= STICK_SKILL_MIN || s.intentAge <= 0.09f);
 
         if (armed && mag > 0.08f) {
             float ux = s.dx / mag;
@@ -12256,7 +12578,17 @@ public final class Game {
         toggleRow(g, x, y, wRow, rowH, "Gravity", profile.gravity, A_GRAVITY);
         toggleRow(g, x, y + rowH, wRow, rowH, "Instant KO on hazards", profile.instantKO, A_INSTANT);
         toggleRow(g, x, y + rowH * 2f, wRow, rowH, "Energy shield", profile.energyShield, A_SHIELD);
-        toggleRow(g, x, y + rowH * 3f, wRow, rowH, "Fixed 1P joystick", profile.fixedStick, A_FIXED_STICK);
+        // v0.4.1: the fixed-stick switch has a companion control on its own
+        // row, so the standby position is chosen by the player instead of being
+        // hard-coded ~92 units from the corner (which is where a thumb that
+        // rests further in cannot comfortably reach, and where a case or
+        // gesture bar can sit on top of the ring).
+        float placeW = Math.min(150f, Math.max(118f, wRow * 0.30f));
+        float fixedRowW = wRow - placeW - 8f;
+        toggleRow(g, x, y + rowH * 3f, fixedRowW, rowH, "Fixed 1P joystick",
+                profile.fixedStick, A_FIXED_STICK);
+        btn(g, x + fixedRowW + 8f, y + rowH * 3f, placeW, rowH - 5f,
+                "MOVE STICK", A_STICK_PLACE, 0xFF4D9BFF);
         toggleRow(g, x, y + rowH * 4f, wRow, rowH, "Sound", profile.sound, A_SOUND);
         toggleRow(g, x, y + rowH * 5f, wRow, rowH, "Voice announcer", profile.voice, A_VOICE);
 
@@ -12452,7 +12784,72 @@ public final class Game {
         if (feelOpen) {
             drawFeelModal(g);
         }
+        if (stickPlaceOpen) {
+            drawStickPlacement(g);
+        }
         c.restore();
+    }
+
+    /**
+     * v0.4.1 joystick placement editor. Draws the real control at the real
+     * size over a dimmed settings screen, plus a ghost of the untouched default
+     * and the box the ring is allowed to occupy. Dragging writes straight into
+     * the profile offset, so the preview IS the next match's layout.
+     */
+    private void drawStickPlacement(Painter g) {
+        uiBtnCount = 0; // modal owns input exclusively while open
+        g.rect(0f, 0f, viewW, viewH, 0xF00B0F17);
+
+        // Reachable box, exactly as stickHomeX()/stickHomeY() clamp it.
+        float areaL = STICK_HOME_EDGE + safeL;
+        float areaT = Math.max(STICK_HOME_EDGE + safeT, viewH * STICK_HOME_MIN_Y);
+        float areaR = Math.max(areaL, viewW * STICK_HOME_MAX_X);
+        float areaB = Math.max(areaT, viewH - STICK_HOME_EDGE - safeB);
+        g.rrectStroke(areaL, areaT, areaR - areaL, areaB - areaT, 18f, 1.4f, 0x33A5C8FF);
+        g.size(9.5f);
+        g.text("PLACEMENT AREA", areaL + 10f, areaT + 16f, 0x55A5C8FF);
+
+        g.size(22f);
+        g.textShadow("JOYSTICK PLACEMENT", 40f, 54f, 0xFFFFFFFF, 1.6f);
+        fitUiText(g, "Drag the ring. Player 1, every mode. SAVE keeps it, BACK cancels.",
+                11.5f, viewW - 80f);
+        g.text("Drag the ring. Player 1, every mode. SAVE keeps it, BACK cancels.",
+                40f, 76f, 0xFFB8CBE1);
+
+        // Ghost of the untouched default, so RESET has an obvious target.
+        float defX = stickDefaultHomeX();
+        float defY = stickDefaultHomeY();
+        g.line.setColor(0x66FFFFFF);
+        g.line.setStrokeWidth(2f);
+        g.c.drawCircle(defX, defY, stickA.radius, g.line);
+        float tick = stickA.radius + 12f;
+        g.stroke(defX - tick, defY, defX - stickA.radius - 3f, defY, 2f, 0x88FFFFFF);
+        g.stroke(defX + stickA.radius + 3f, defY, defX + tick, defY, 2f, 0x88FFFFFF);
+        g.stroke(defX, defY - tick, defX, defY - stickA.radius - 3f, 2f, 0x88FFFFFF);
+        g.stroke(defX, defY + stickA.radius + 3f, defX, defY + tick, 2f, 0x88FFFFFF);
+        g.size(9.5f);
+        g.textCenter("DEFAULT", defX, defY - stickA.radius - 18f, 0x77FFFFFF);
+
+        // The live control itself (same renderer as the match).
+        drawStick(g, stickA, 0xFF4D9BFF, fighters[0]);
+
+        uiText.clear().append("RING  ").append(Math.round(stickA.baseX))
+                .append(", ").append(Math.round(stickA.baseY))
+                .append("      OFFSET  ").append(Math.round(profile.stickOffsetX))
+                .append(", ").append(Math.round(profile.stickOffsetY))
+                .append(profile.fixedStick ? "      STANDBY: FIXED" : "      STANDBY: FLOATS");
+        fitUiText(g, uiText, 11f, viewW - 80f);
+        g.text(uiText, 40f, viewH - 78f, 0xFF9FD0FF);
+
+        float bw = Math.min(150f, (viewW - 104f) * 0.25f);
+        float by = viewH - 62f;
+        float bh = 42f;
+        btn(g, 40f, by, bw, bh, "RESET", A_STICK_RESET, 0xFF8A93A8);
+        btn(g, 48f + bw, by, bw, bh,
+                profile.fixedStick ? "FIXED: ON" : "FIXED: OFF", A_FIXED_STICK,
+                profile.fixedStick ? 0xFF2EA043 : 0xFF525E75);
+        btn(g, viewW - 40f - bw * 2f - 8f, by, bw, bh, "SAVE", A_STICK_SAVE, 0xFF2EA043);
+        btn(g, viewW - 40f - bw, by, bw, bh, "BACK", A_STICK_CLOSE, 0xFF8A93A8);
     }
 
     /**
@@ -12948,8 +13345,24 @@ public final class Game {
         return diagOpen;
     }
 
+    /** Test hook: is the joystick placement editor open? */
+    boolean debugStickPlaceOpen() {
+        return stickPlaceOpen;
+    }
+
+    /** Test hook: default (unplaced) P1 joystick home for the current layout. */
+    float debugStickDefaultHomeX() {
+        return stickDefaultHomeX();
+    }
+
+    float debugStickDefaultHomeY() {
+        return stickDefaultHomeY();
+    }
+
     /** Drops every held pointer and every queued gameplay action. */
     private void releaseControls() {
+        clearCostPress();
+        stickPlacePointer = -1;
         drawerDragPointer = -1;
         drawerDragSide = -1;
         drawerDragging = false;
