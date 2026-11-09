@@ -77,10 +77,44 @@ public final class Profile {
     public float stickOffsetX = 0f;
     public float stickOffsetY = 0f;
 
+    /**
+     * Independent offsets for the Config B action cluster and pause button.
+     * Like the joystick offset, each point is relative to the layout's
+     * default home, so a layout remains usable after a resize or cutout change.
+     */
+    public float attackOffsetX = 0f;
+    public float attackOffsetY = 0f;
+    public float skillOffsetX = 0f;
+    public float skillOffsetY = 0f;
+    public float pauseOffsetX = 0f;
+    public float pauseOffsetY = 0f;
+
+    /** Per-control visual scale. Hit targets independently retain a 48 dp floor. */
+    public static final float CONTROL_SCALE_MIN = 0.70f;
+    public static final float CONTROL_SCALE_MAX = 1.60f;
+    public static final float CONTROL_OPACITY_MIN = 0.25f;
+    public float stickScale = 1f;
+    public float attackScale = 1f;
+    public float skillScale = 1f;
+    public float pauseScale = 1f;
+    public float controlOpacity = 1f;
+    /** Swaps the movement and action sides in one-player modes. */
+    public boolean controlMirrored = false;
+
     /** Rejects NaN/Infinity (which would poison every later layout) and absurd values. */
     public static float validStickOffset(float v) {
         if (Float.isNaN(v) || Float.isInfinite(v)) return 0f;
         return Math.max(-STICK_OFFSET_LIMIT, Math.min(STICK_OFFSET_LIMIT, v));
+    }
+
+    public static float validControlScale(float v) {
+        if (Float.isNaN(v) || Float.isInfinite(v)) return 1f;
+        return Math.max(CONTROL_SCALE_MIN, Math.min(CONTROL_SCALE_MAX, v));
+    }
+
+    public static float validControlOpacity(float v) {
+        if (Float.isNaN(v) || Float.isInfinite(v)) return 1f;
+        return Math.max(CONTROL_OPACITY_MIN, Math.min(1f, v));
     }
 
     public int controlConfig = CTRL_CONFIG_B;
@@ -188,6 +222,18 @@ public final class Profile {
         fixedStick = sp.getBoolean("fixedstick", false);
         stickOffsetX = validStickOffset(sp.getFloat("stick_dx", 0f));
         stickOffsetY = validStickOffset(sp.getFloat("stick_dy", 0f));
+        attackOffsetX = validStickOffset(sp.getFloat("attack_dx", 0f));
+        attackOffsetY = validStickOffset(sp.getFloat("attack_dy", 0f));
+        skillOffsetX = validStickOffset(sp.getFloat("skill_dx", 0f));
+        skillOffsetY = validStickOffset(sp.getFloat("skill_dy", 0f));
+        pauseOffsetX = validStickOffset(sp.getFloat("pause_dx", 0f));
+        pauseOffsetY = validStickOffset(sp.getFloat("pause_dy", 0f));
+        stickScale = validControlScale(sp.getFloat("stick_scale", 1f));
+        attackScale = validControlScale(sp.getFloat("attack_scale", 1f));
+        skillScale = validControlScale(sp.getFloat("skill_scale", 1f));
+        pauseScale = validControlScale(sp.getFloat("pause_scale", 1f));
+        controlOpacity = validControlOpacity(sp.getFloat("control_opacity", 1f));
+        controlMirrored = sp.getBoolean("control_mirrored", false);
         controlConfig = Math.max(0, Math.min(1, sp.getInt("ctrl_cfg", CTRL_CONFIG_B)));
         quality = Math.max(0, Math.min(QUALITY_COUNT - 1, sp.getInt("quality", QUALITY_AUTO)));
         matchPace = validPace(sp.getInt("match_pace", PACE_DEFAULT));
@@ -543,6 +589,18 @@ public final class Profile {
         e.putBoolean("fixedstick", fixedStick);
         e.putFloat("stick_dx", validStickOffset(stickOffsetX));
         e.putFloat("stick_dy", validStickOffset(stickOffsetY));
+        e.putFloat("attack_dx", validStickOffset(attackOffsetX));
+        e.putFloat("attack_dy", validStickOffset(attackOffsetY));
+        e.putFloat("skill_dx", validStickOffset(skillOffsetX));
+        e.putFloat("skill_dy", validStickOffset(skillOffsetY));
+        e.putFloat("pause_dx", validStickOffset(pauseOffsetX));
+        e.putFloat("pause_dy", validStickOffset(pauseOffsetY));
+        e.putFloat("stick_scale", validControlScale(stickScale));
+        e.putFloat("attack_scale", validControlScale(attackScale));
+        e.putFloat("skill_scale", validControlScale(skillScale));
+        e.putFloat("pause_scale", validControlScale(pauseScale));
+        e.putFloat("control_opacity", validControlOpacity(controlOpacity));
+        e.putBoolean("control_mirrored", controlMirrored);
         e.putInt("ctrl_cfg", controlConfig);
         e.putInt("quality", quality);
         e.putInt("match_pace", validPace(matchPace));

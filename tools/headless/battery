@@ -33,6 +33,7 @@ run LayoutAudit
 run InputAudit
 run ControlsAudit
 run StickPlacement
+run ControlLayout
 run JumpFeel
 run ModeAudit
 run GameplayRegressions

@@ -331,7 +331,91 @@ public final class InputAudit {
                     p.abilityT == 0f, "abilityT=" + p.abilityT);
         }
 
+        // ---- 9. rapid action sequences and same-button finger handoff ----
+        {
+            Game g = boot(0, 0);
+            toFight(g);
+            Fighter p = f(g, 0);
+            f(g, 1).cpu = false;
+            p.spawnT = p.hurtT = p.mantleT = 0f;
+            p.giveWeapon(Weapons.LASER_GUN);
+            p.cooldown = p.abilityT = 0f;
+            Object atk = field(g, "atkBtnA"), skill = field(g, "skillBtnA");
+            float ax = fl(atk, "baseX") * S, ay = fl(atk, "baseY") * S;
+            float sx = fl(skill, "baseX") * S, sy = fl(skill, "baseY") * S;
+            // Keep the movement finger down throughout: none of these action
+            // sequences may require every finger to be lifted.
+            g.pointerDown(1, 100f * S, 400f * S);
+
+            g.pointerDown(10, sx, sy);
+            g.pointerUp(10, sx, sy);
+            g.pointerDown(11, ax, ay);
+            g.tick(1f / 60f);
+            check("rapid Skill release to Attack press is accepted",
+                    (Integer) field(atk, "pointer") == 11 && (p.attacking || p.attackQueued),
+                    "pointer=" + field(atk, "pointer") + " attacking=" + p.attacking);
+            g.pointerUp(11, ax, ay);
+
+            // A replacement finger lands on Attack before the first finger
+            // leaves. It owns the button immediately and survives the old UP.
+            p.attacking = false;
+            p.attackT = p.cooldown = 0f;
+            g.pointerDown(20, ax, ay);
+            g.pointerDown(21, ax, ay);
+            g.pointerUp(20, ax, ay);
+            g.tick(1f / 60f);
+            check("Attack passes to a second finger without a fresh DOWN",
+                    (Integer) field(atk, "pointer") == 21 && (p.attacking || p.attackQueued),
+                    "pointer=" + field(atk, "pointer") + " attacking=" + p.attacking);
+            g.pointerUp(21, ax, ay);
+            check("Attack release after handoff clears only that button",
+                    (Integer) field(atk, "pointer") == -1,
+                    "pointer=" + field(atk, "pointer"));
+
+            p.abilityT = 0f;
+            g.pointerDown(30, sx, sy);
+            g.pointerDown(31, sx, sy);
+            g.pointerUp(30, sx, sy);
+            check("Skill also passes to its replacement finger",
+                    (Integer) field(skill, "pointer") == 31,
+                    "pointer=" + field(skill, "pointer"));
+            g.pointerUp(31, sx, sy);
+            check("Skill release after handoff clears its pointer",
+                    (Integer) field(skill, "pointer") == -1,
+                    "pointer=" + field(skill, "pointer"));
+
+            boolean rapidHandoffs = true;
+            int previous = -1;
+            for (int i = 0; i < 64; i++) {
+                int id = 100 + i;
+                g.pointerDown(id, ax + (i % 3 - 1) * 4f * S, ay);
+                rapidHandoffs &= (Integer) field(atk, "pointer") == id;
+                if (previous >= 0) g.pointerUp(previous, ax, ay);
+                rapidHandoffs &= (Integer) field(atk, "pointer") == id;
+                previous = id;
+            }
+            g.pointerUp(previous, ax, ay);
+            rapidHandoffs &= (Integer) field(atk, "pointer") == -1;
+            check("64 overlapping Attack taps never lose or retain a pointer",
+                    rapidHandoffs, "pointer=" + field(atk, "pointer"));
+
+            // If the replacement finger leaves first, it must not be revived
+            // as a phantom hold when the original finger leaves afterwards.
+            g.pointerDown(40, ax, ay);
+            g.pointerDown(41, ax, ay);
+            g.pointerUp(41, ax, ay);
+            g.pointerUp(40, ax, ay);
+            check("a waiting finger that already left is not resurrected",
+                    (Integer) field(atk, "pointer") == -1,
+                    "pointer=" + field(atk, "pointer"));
+            g.pointerCancel();
+        }
+
         System.out.println("checks=" + checks + " failures=" + fails);
+    }
+
+    static float fl(Object o, String n) {
+        return ((Number) field(o, n)).floatValue();
     }
 
     static void tapAction(Game g, int action) {
