@@ -17,10 +17,10 @@ calls the phone executes.
 
 ```
 $ tools/headless/build.sh
-STUBS=38
+STUBS=41
 ANDROID_API_CHECK=29
-GAME=60
-HARNESS=117
+GAME=64
+HARNESS=126
 TESTCHECK=17
 
 $ tools/headless/battery
@@ -37,7 +37,7 @@ all probes green
 tools/headless/bootstrap.sh   # once per sandbox; fetches a JRE, javac and android.jar
 tools/headless/build.sh       # ~6 s
 tools/headless/probe Harness  # run one probe
-tools/headless/battery        # all 48 probes, ~100 s
+tools/headless/battery        # all 49 probes, ~100 s
 tools/headless/parity-baseline # neutral-stage combat traces against shipped v0.3.33
 ```
 
@@ -113,10 +113,10 @@ defect got past the previous one.
 
 | Stage | Output | What it proves |
 |---|---|---|
-| **STUBS** | `STUBS=38` | The `android.*` stand-ins compile. They are compiled with `-bootclasspath android.jar`, so their signatures are checked against the real API 29 rather than against themselves. |
+| **STUBS** | `STUBS=41` | The `android.*` stand-ins compile. They are compiled with `-bootclasspath android.jar`, so their signatures are checked against the real API 29 rather than against themselves. |
 | **ANDROID_API_CHECK** | `ANDROID_API_CHECK=29` | The game compiles against **`android.jar` alone** — no stubs on the path. This catches stub-only symbols and APIs newer than 29. It does **not** prove the declared API-24 minimum; Android lint or an API-24 compatibility check is still required for that. |
-| **GAME** | `GAME=60` | The game compiles against the stubs. This is the build the probes run: same sources, silent platform. |
-| **HARNESS** | `HARNESS=117` | All 54 top-level probes in `tools/verify` compile against the game. |
+| **GAME** | `GAME=64` | The game compiles against the stubs. This is the build the probes run: same sources, silent platform. |
+| **HARNESS** | `HARNESS=126` | All 57 top-level probes in `tools/verify` compile against the game. |
 | **TESTCHECK** | `TESTCHECK=17` | The Robolectric sources in `app/src/test` still **compile** against the engine, using the JUnit/Robolectric annotations in `tools/headless/fakes`. |
 
 Stages 1, 3, 4 and 5 run every time; stage 2 fails on accidental API-30+
@@ -125,7 +125,7 @@ unguarded API-25..29 calls that this API-29 compile intentionally cannot detect.
 
 ### The stub library
 
-`tools/headless/stubs/` — 38 small files. Their job is to be *real where the game
+`tools/headless/stubs/` — 41 small files. Their job is to be *real where the game
 reads state* and *silent where it talks to the device*:
 
 - **Real state:** `Canvas` (forwards to a sink), `Paint` (colour, alpha, stroke,
@@ -198,6 +198,7 @@ The regression-first `battery` includes the `PaceAudit` alongside the other head
 | `MultiTouchAudit` | four simultaneous pointers in 4P Party with random cancels/resizes |
 | `ControlsAudit` | stick gesture thresholds, released-skill arming, pause target, safe-area layout, input-queue coalescing and loop wake-up |
 | `StickPlacement` | the player-placed joystick: settings row, placement editor drag/clamp/SAVE/BACK, offset persistence, every mode's layout, and a fixed stick grabbable right of centre |
+| `ControlLayout` | full control editor, independent positions/scales, opacity, presets, mirroring, persistence and density-independent 48 dp targets |
 | `Fuzz` | four-pointer random input/state validation over 57,600 frames |
 | `TestMirror` | the invariants the Robolectric suite asserts, mirrored headlessly |
 | `WeaponHandling`, `ShieldTests`, `ClockTests`, `CpuClimb`, `CpuHazardAudit`, `Countdown` | weapon rules, shield regen/break, match clocks, CPU engagement/hazard safety, the 3-2-1 |
@@ -212,15 +213,15 @@ Expected numbers on a healthy tree — if you see these, the engine is the same 
 this documentation was written against:
 
 ```
-Harness 41/0    BugRegressions 90/0    JUnitSuite 175/0    PickerFlow 88/0
-LayoutAudit 120/0    InputAudit 26/0    ModeAudit 59/0    GameplayRegressions 11/0
+Harness 41/0    BugRegressions 97/0    JUnitSuite 196/0    PickerFlow 88/0
+LayoutAudit 120/0    InputAudit 33/0    ModeAudit 59/0    GameplayRegressions 11/0
 Draw 2/0 (0.00 objects/frame)    TestMirror 23/0    WeaponHandling 13/0
 ShieldTests 4/0    ClockTests 7/0    CpuClimb 217/0    CpuHazardAudit 1/0
 DiagnosticsAudit 22/0    FrameHealthAudit 8/0    MultiTouchAudit 5/0
 RealismAudit 25/0    CombatFeelAudit 49/0    QualityAudit 43/0
 SmartCameraAudit 13/0    ArenaExpansionAudit 14/0
 SurfacePerformanceAudit 20/0    AllocAudit 5/0
-Countdown 186/0  Timing 10/0  Persist 36/0  Risky 139/0
+Countdown 186/0  Timing 10/0  Persist 45/0  Risky 139/0
 Zoom 0/5734     MapAudit 0    MenuGraph 0    ProbeFair SYMMETRIC
 Sweep matches=1080 stalls=0    ModeSweep checks=45 failures=0    Stall 0/1080
 Clock football local ENDED after 124s

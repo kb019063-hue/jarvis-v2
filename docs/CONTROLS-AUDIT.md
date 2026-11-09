@@ -1,6 +1,10 @@
 # Controls, Controller & Input Audit
 
+> **Follow-up:** the two remaining ergonomics items in §3.1 and §3.7 are now implemented. `SETTINGS → EDIT CONTROLS` provides independent position/size editing, opacity, mirroring and presets; controls use density-aware sizes with 48 dp minimum action targets. See [`CONTROL-LAYOUT.md`](CONTROL-LAYOUT.md). The measurements below remain the historical audit that motivated that work.
+
 **Date:** 2026-11-05 · **Branch:** `arena/d232afe4-jarvis-v2` · **Scope:** the whole touch-control path — `GameView` input plumbing, the `Stick`/`ActionBtn` gesture readers, the two control configurations, the 1P/2P/4P layouts, and the render loop that paces all of it.
+
+> **2026-11-09 follow-up — overlapping action-button fingers.** `ActionBtn.grab()` used to reject a second DOWN while the first finger owned the button. When the first finger lifted, the still-present second finger had no owner and did nothing until it was lifted and pressed again. Newest DOWN now takes ownership, so the older UP is ignored safely. `InputAudit` covers movement-held Skill→Attack, Attack/Skill handoff, 64 overlapping taps and no phantom holds; `ControlsAudit` verifies that queued DOWN/UP transitions retain their order. Full battery: **49/49 probes green**, with `InputAudit 33/0` and `ControlsAudit 18/0`.
 
 > **Verdict.** The control scheme is rich and mostly well hardened — buffered skill presses, pointer-ID multi-touch, hit-stop-safe evade deferral and a padded skill drag threshold are all genuinely good engineering. This pass found **eight real defects**, one of them player-visible in every match: *walking slowly sideways made the fighter dodge on its own*. All eight are fixed; `ControlsAudit` pins the seven control regressions (17 checks) and the new `StickPlacement` probe pins the player-placeable joystick (§2.8, 31 checks). The rest of the document lists what was measured, what was deliberately not changed, and the ranked improvement list.
 

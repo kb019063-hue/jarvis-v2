@@ -401,6 +401,24 @@ public final class ControlsAudit {
             check("only a press or release wakes an idle render loop",
                     moveOnlyNoWake && pressWakes,
                     "move=" + moveOnlyNoWake + " press=" + pressWakes);
+
+            // The exact Android-event ordering behind an overlapping button
+            // handoff: second DOWN, first UP, then the replacement's MOVE/UP.
+            // None of these transitions may be coalesced or reordered.
+            int[] kinds = { 0, 0, 2, 1, 2 };
+            int[] pointers = { 20, 21, 20, 21, 21 };
+            for (int i = 0; i < kinds.length; i++) {
+                offer.invoke(q, kinds[i], pointers[i], 100f + i, 200f);
+            }
+            boolean ordered = true;
+            for (int i = 0; i < kinds.length; i++) {
+                ordered &= (Boolean) poll.invoke(q, sample);
+                ordered &= (Integer) field(sample, "kind") == kinds[i]
+                        && (Integer) field(sample, "pointer") == pointers[i];
+            }
+            ordered &= (Integer) field(q, "size") == 0;
+            check("queued overlapping-finger transitions retain DOWN/UP order",
+                    ordered, "left=" + field(q, "size"));
         }
 
         // ---- 11. BUY needs a deliberate tap, never a slide across it --------

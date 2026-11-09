@@ -54,10 +54,11 @@ More frames, including every arena and ragdoll states, are in [`docs/screenshots
   - Classic one-stick mode (separate Attack/Skill buttons are hidden): holding a stick direction moves, aims, stick-whips, and basic-attacks automatically on cooldown, and releasing a held golden stick unleashes your weapon's Special Move.
   - **Developer Unlock Code (`SETTINGS` → `ENTER CODE` → `7777`):**
   - Opens an in-game numeric keypad modal in `SETTINGS`; entering **`7777`** permanently unlocks **all `50/50` weapons** across `ARSENAL` and `1P`/`2P` Loadout drawers without spending coins so every weapon can be tested immediately.
-- **`MOVE STICK` (`SETTINGS`, beside the `Fixed 1P joystick` switch — v0.4.1):**
-  - Opens a joystick placement editor that draws the real player-1 ring over a dimmed Settings screen, with a ghost of the default home and the placement box it is allowed to occupy. Drag the ring where your thumb actually rests — the old hard-coded corner is often under a case, a gesture bar or simply out of reach.
-  - `RESET` returns to the layout default, `SAVE` keeps the position (`BACK` cancels), and the position is stored as an offset in logical units, so it follows every mode, window size, aspect change and display cutout instead of pinning one device's pixels. `(0,0)` is the historical position, so nobody's stick moves until they move it.
-  - With `Fixed 1P joystick` on, the standing ring can now be grabbed **anywhere** on screen — the old left-half-only grab gate would have made a hand-placed anchor dead.
+- **`EDIT CONTROLS` (`SETTINGS`, beside the `Fixed 1P joystick` switch):**
+  - Opens the full P1 layout editor. Tap **Joystick**, **Attack**, **Skill**, or **Pause** to select it, drag it to a comfortable position, then use **SIZE −/+**. Every control has an independent saved position and 70–160% visual scale.
+  - **OPACITY −/+** adjusts the whole controller from 25–100%. **MIRROR** swaps the movement and action sides in one-player modes; local multiplayer keeps the players in separate corners. The floating joystick follows the selected movement-hand side.
+  - **PHONE**, **TABLET**, and **LEFT HAND** provide starting presets. **RESET** restores Phone defaults, **SAVE** persists the complete customized layout, and **BACK** restores every value from before the editor opened. **FIXED** still chooses a standing or floating P1 joystick.
+  - Control sizes use Android density, so their physical size stays consistent across phones and tablets instead of growing with screen height. Skill is at least 48 dp by default; Attack, Skill, and Pause retain at least a 48 dp on-screen touch target even at their smallest visual size or near an edge. See [`docs/CONTROL-LAYOUT.md`](docs/CONTROL-LAYOUT.md).
 
 | Input | Action |
 |---|---|
@@ -70,11 +71,11 @@ More frames, including every arena and ragdoll states, are in [`docs/screenshots
 | Release a held direction while the outer ring is gold (`CONFIG A`) | Use the equipped weapon's Special Move in that direction (`CONFIG A` only) |
 | Pause icon | Pause, resume, restart, change arena or quit |
 
-- **1P combat:** touch anywhere on the left half for the floating movement stick; with Config B the dedicated Attack (**Hand** / **Target**) and **Weapon Skill** buttons sit in the lower-right arcade cluster with live magazine/reload and skill-charge rings. With Config A those buttons are hidden and the stick is the only control.
+- **1P combat:** touch anywhere on the configured movement-hand side (left by default) for the floating movement stick; with Config B the dedicated Attack (**Hand** / **Target**) and **Weapon Skill** buttons sit in the lower-right arcade cluster with live magazine/reload and skill-charge rings. With Config A those buttons are hidden and the stick is the only control.
 - **Local 2P, Football and 2P objective modes:** Config A is always used. Both players get one joystick each with independent multi-touch pointer IDs; dedicated Attack/Skill buttons are hidden.
 - **Party Arena (1–4 humans / CPU):** supports `4P FFA`, `2V2 TEAM`, and `3P FFA` with 1 to 4 simultaneous corner joysticks (bottom-left `P1`, bottom-right `P2`, top-left `P3`, top-right `P4`) and CPU bots filling any remaining slots. With 2–4 humans, Config B is intentionally disabled and every stick uses Config A.
 - The outer ring refills after a skill. The gold chevron on the stick arms at exactly the deflection a release needs to spend the skill, and a release below it does not spend anything.
-- The pause glyph has an enlarged invisible touch target (about 45 dp on a 1080p phone instead of 27 dp), and the whole control layout is offset by the display cutout, so a landscape notch no longer sits on top of the 3P/4P corner sticks. The two stick columns are also excluded from Android's back-gesture edge zones.
+- The pause glyph has an enlarged invisible touch target (at least 48 dp), and the whole control layout is offset by the display cutout, so a landscape notch no longer sits on top of the 3P/4P corner sticks. The two stick columns are also excluded from Android's back-gesture edge zones.
 - A steady stick deflection is always movement: the double-nudge dodge needs a real push-out → return-to-centre → push-out (or two quick lift-and-flicks). See [`docs/CONTROLS-AUDIT.md`](docs/CONTROLS-AUDIT.md).
 
 ## What's in it
@@ -501,12 +502,12 @@ There are two build paths, and the fast one does not need Android at all.
 ```bash
 tools/headless/bootstrap.sh   # once per fresh checkout: fetches a JRE, javac and android.jar
 tools/headless/build.sh       # compile stubs, API check, game, probes and test sources
-tools/headless/battery        # 46 deterministic probes against the real engine
+tools/headless/battery        # 49 deterministic probes against the real engine
 tools/headless/parity-baseline # combat traces on identical neutral ground vs v0.3.33
 ```
 
-The current run compiles the game with a 38-file `android.*` stub layer,
-checks it against the real API 29 `android.jar`, builds all 54 top-level probe sources
+The current run compiles the game with a 41-file `android.*` stub layer,
+checks it against the real API 29 `android.jar`, builds all 57 top-level probe sources
 in `tools/verify`, and typechecks the Robolectric sources. The full battery took
 about 90 seconds in the audit sandbox. Screenshots can be rasterised without a device:
 
@@ -551,7 +552,7 @@ app/src/main/java/com/arena/duelist/
   SoundFx.java        on-device synthesized sound effects
   Profile.java        coins, XP/levels, 50-weapon Mastery XP, 12 achievements, Daily Bounty & daily streak, back gear, 3-slot custom maps & records
 app/src/test/java/com/arena/duelist/    Robolectric suites (run in CI)
-tools/verify/                          54 top-level headless probe sources (46 in the battery)
+tools/verify/                          57 top-level headless probe sources (49 in the battery)
 tools/headless/                        bootstrap, build, stubs, JUnit fakes, battery
 ```
 

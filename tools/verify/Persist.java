@@ -16,6 +16,11 @@ public final class Persist {
         p.skinColor=0xFF112233; p.hairStyle=2; p.p2SkinColor=0xFF445566; p.p2HairStyle=3; p.starter=3;
         p.gravity=false; p.instantKO=false; p.energyShield=false; p.fixedStick=true;
         p.stickOffsetX=61.5f; p.stickOffsetY=-37.25f;
+        p.attackOffsetX=22.5f; p.attackOffsetY=-18f;
+        p.skillOffsetX=-31f; p.skillOffsetY=27.5f;
+        p.pauseOffsetX=12f; p.pauseOffsetY=44f;
+        p.stickScale=1.2f; p.attackScale=0.9f; p.skillScale=1.1f; p.pauseScale=0.8f;
+        p.controlOpacity=0.65f; p.controlMirrored=true;
         p.sound=false; p.voice=false; p.difficulty=3;
         p.xp=420; p.totalShieldBreaks=6; p.maxComboEver=9; p.customMapsSaved=2;
         p.achUnlocked=0b00000101; p.achClaimed=0b00000101;
@@ -58,6 +63,20 @@ public final class Persist {
         check("untouched placement still loads as the historical (0,0) offset",
                 def.stickOffsetX==0f && def.stickOffsetY==0f,
                 "dx="+def.stickOffsetX+" dy="+def.stickOffsetY);
+        check("independent action and pause offsets persist",
+                q.attackOffsetX==22.5f && q.attackOffsetY==-18f
+                        && q.skillOffsetX==-31f && q.skillOffsetY==27.5f
+                        && q.pauseOffsetX==12f && q.pauseOffsetY==44f, "control offsets");
+        check("per-control sizes opacity and mirroring persist",
+                q.stickScale==1.2f && q.attackScale==0.9f && q.skillScale==1.1f
+                        && q.pauseScale==0.8f && q.controlOpacity==0.65f && q.controlMirrored,
+                "scales="+q.stickScale+","+q.attackScale+","+q.skillScale+","+q.pauseScale
+                        +" opacity="+q.controlOpacity+" mirrored="+q.controlMirrored);
+        check("untouched layout customization uses safe defaults",
+                def.attackOffsetX==0f && def.skillOffsetX==0f && def.pauseOffsetX==0f
+                        && def.stickScale==1f && def.attackScale==1f && def.skillScale==1f
+                        && def.pauseScale==1f && def.controlOpacity==1f && !def.controlMirrored,
+                "default control layout");
         check("controlConfig persists", q.controlConfig==Profile.CTRL_CONFIG_A, "ctrl="+q.controlConfig);
         check("sound persists", !q.sound, "sound="+q.sound);
         check("voice persists", !q.voice, "voice="+q.voice);
@@ -93,6 +112,9 @@ public final class Persist {
                 // later layout and a huge value would strand the ring off-screen.
                 .putFloat("stick_dx", Float.NaN)
                 .putFloat("stick_dy", 1e9f)
+                .putFloat("attack_scale", Float.NaN)
+                .putFloat("skill_scale", 99f)
+                .putFloat("control_opacity", -4f)
                 .commit();
         Profile bp = new Profile(ctx);
         check("corrupt enum-like ordinals clamp on load",
@@ -108,6 +130,10 @@ public final class Persist {
         check("corrupt joystick placement is rejected on load",
                 bp.stickOffsetX == 0f && bp.stickOffsetY == Profile.STICK_OFFSET_LIMIT,
                 "dx=" + bp.stickOffsetX + " dy=" + bp.stickOffsetY);
+        check("corrupt control sizes and opacity are clamped on load",
+                bp.attackScale==1f && bp.skillScale==Profile.CONTROL_SCALE_MAX
+                        && bp.controlOpacity==Profile.CONTROL_OPACITY_MIN,
+                "attack="+bp.attackScale+" skill="+bp.skillScale+" opacity="+bp.controlOpacity);
         check("out-of-range starter falls back to Fists", bp.starter == 0,
                 "starter=" + bp.starter);
 
