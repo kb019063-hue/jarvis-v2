@@ -127,6 +127,17 @@ public final class Fighter {
      * haft is doing: it streams out behind a swing and overshoots at the end of
      * one. Pure display state, driven by the drawn weapon angle and nothing else.
      */
+    /**
+     * Yoyo string length, 0..1 of full extension, and the disc's spin angle.
+     *
+     * The disc sleeps at the end of a short string while the weapon is idle, is
+     * flung out to full reach on a swing, and runs a full loop around the hand
+     * when the special fires. Purely display state.
+     */
+    public float yoyoOut;
+    public float yoyoSpin;
+    /** 1 while the disc is running its around-the-world loop. */
+    public float yoyoLoopT = 99f;
     public float flailLag;
     private float flailLagVel;
     private float flailPrevAngle;
@@ -481,6 +492,7 @@ public final class Fighter {
      */
     private void updateWeaponVisual(float dt) {
         updateFlailHead(dt);
+        updateYoyo(dt);
         if (bowReleaseT < 90f) {
             bowReleaseT += dt;
         }
@@ -517,6 +529,52 @@ public final class Fighter {
         bowDraw += (target - bowDraw) * Math.min(1f, dt * rate);
         if (bowDraw < 0.004f) {
             bowDraw = 0f;
+        }
+    }
+
+    /**
+     * Advances the yoyo: how far the disc is out on its string, how fast it is
+     * spinning, and the around-the-world loop the special skill runs.
+     *
+     * A yoyo is the one weapon whose whole identity is a repeating physical
+     * cycle, so it gets one: the disc sleeps at the end of a slack string while
+     * idle, is thrown to full reach on a swing, and on the skill it runs a full
+     * loop around the hand, string staying taut the whole way round.
+     */
+    private void updateYoyo(float dt) {
+        if (weapon != Weapons.YOYO) {
+            yoyoOut = 0f;
+            yoyoSpin = 0f;
+            yoyoLoopT = 99f;
+            return;
+        }
+        // The cast stance holds its pose for 0.24 s, which is the honest signal
+        // that the special has been fired -- unlike abilityT, which is just the
+        // cooldown and is already non-zero the moment the weapon is picked up.
+        if (skillCastT > 0.2f && yoyoLoopT > 90f) {
+            yoyoLoopT = 0f;
+        }
+        if (yoyoLoopT < 90f) {
+            yoyoLoopT += dt;
+            if (yoyoLoopT > 0.62f) {
+                yoyoLoopT = 99f;
+            }
+        }
+        // The disc stays out for the whole around-the-world loop; otherwise it
+        // only reaches full extension while the weapon is actually swinging.
+        float target = (attacking || yoyoLoopT < 90f) ? 1f : 0.16f;
+        // Throwing out is fast, reeling back in is slower: a yoyo falls faster
+        // than it climbs the string.
+        float rate = target > yoyoOut ? 14f : 6.5f;
+        yoyoOut += (target - yoyoOut) * Math.min(1f, dt * rate);
+        yoyoOut = Math.max(0f, Math.min(1f, yoyoOut));
+
+        // Spin rate is the real tell: a sleeping yoyo barely turns, a thrown one
+        // blurs. Around the world is fastest.
+        float spinRate = 26f + 150f * yoyoOut + (yoyoLoopT > 90f ? 0f : 260f);
+        yoyoSpin += dt * spinRate;
+        if (yoyoSpin > 6.2831855f) {
+            yoyoSpin -= 6.2831855f;
         }
     }
 
@@ -578,6 +636,21 @@ public final class Fighter {
         float slack = bowDraw * (float) Math.exp(-t * 26f);
         float ring = -(float) Math.exp(-t * 9f) * (float) Math.sin(t * 42f) * 0.62f;
         return slack + ring;
+    }
+
+    /**
+     * How much a spell implement is still flaring from its last cast, 1 -> 0.
+     *
+     * Read straight off the skill-flash timer the game already keeps, so a cast
+     * makes the crystal in the fighter's hand burst and throw a shock ring
+     * instead of the special going off with the weapon sitting inert. There is
+     * no state of its own and nothing outside drawing reads it.
+     */
+    public float castFlare() {
+        if (skillFlashT <= 0f) {
+            return 0f;
+        }
+        return Math.min(1f, skillFlashT / 0.30f);
     }
 
     /**
@@ -2713,6 +2786,9 @@ public final class Fighter {
         flailLag = 0f;
         flailLagVel = 0f;
         flailAngleValid = false;
+        yoyoOut = 0f;
+        yoyoSpin = 0f;
+        yoyoLoopT = 99f;
         moveX = 0f;
         aimX = facing >= 0 ? 1f : -1f;
         aimY = 0f;
@@ -3994,25 +4070,58 @@ public final class Fighter {
                 }
                 break;
             }
-            case Weapons.WAND:
-                // Mage wand: slender darkwood shaft capped by a glowing crystal
-                // orbited by tiny sparkles so it reads as a magic caster at a
-                // glance (previously it was just a stick with a static dot).
-                g.stroke(-9f, 0f, 24f, 0f, 3.0f, fadeColor(0xFF3C2A1E, opacity));
-                g.rrect(-3f, -2.2f, 7f, 4.4f, 1.2f, fadeColor(0xFF9C7A4A, opacity));
-                float orbPulse = 0.85f + 0.25f * (float) Math.sin(anim * 7f);
-                g.circle(28f, 0f, 8f * orbPulse, fadeColor(Painter.mix(rawColor, 0xFFFFFFFF, 0.35f), opacity));
-                g.circle(28f, 0f, 5f, c);
-                g.circle(28f, 0f, 2.2f, fadeColor(Painter.mix(rawColor, 0xFFFFFFFF, 0.85f), opacity));
-                // 3 orbiting sparkles
-                for (int si = 0; si < 3; si++) {
-                    float sa = anim * 4f + si * 2.094f;
+            case Weapons.WAND: {
+                // Mage wand: tapered shaft, flared collar, faceted crystal. The
+                // crystal flares and throws a shock ring when the special goes
+                // off, so casting has a visible source instead of the wand
+                // sitting inert while the spell leaves.
+                float flare = castFlare();
+                g.stroke(-9f, 0f, 22f, 0f, 2.6f, fadeColor(0xFF3C2A1E, opacity));
+                g.stroke(-9f, 0f, 22f, 0f, 1.0f, fadeColor(0xFF6B4A2C, opacity));
+                g.rrect(-4f, -2.4f, 7f, 4.8f, 1.4f, fadeColor(0xFF9C7A4A, opacity));
+                // flared collar the crystal sits in
+                Path collar = scratchPath;
+                collar.reset();
+                collar.moveTo(20f, -4.6f);
+                collar.lineTo(24.4f, -3.0f);
+                collar.lineTo(24.4f, 3.0f);
+                collar.lineTo(20f, 4.6f);
+                collar.close();
+                g.path(collar, fadeColor(0xFFB08A5A, opacity));
+                // faceted crystal: a diamond, lit on one face
+                float cp = 0.9f + 0.22f * (float) Math.sin(anim * 7f) + 0.9f * flare;
+                float shardX = 29f;
+                Path shard = scratchPath;
+                shard.reset();
+                shard.moveTo(shardX + 6.4f * cp, 0f);
+                shard.lineTo(shardX, -4.6f * cp);
+                shard.lineTo(shardX - 5.2f * cp, 0f);
+                shard.lineTo(shardX, 4.6f * cp);
+                shard.close();
+                g.path(shard, fadeColor(Painter.mix(rawColor, 0xFFFFFFFF, 0.25f + 0.5f * flare), opacity));
+                g.stroke(shardX - 4.4f * cp, 0f, shardX + 5.2f * cp, 0f, 0.8f,
+                        fadeColor(0xCCFFFFFF, opacity));
+                g.circle(shardX, 0f, (5.4f + 4.5f * flare) * cp * 0.7f,
+                        fadeColor(0x66FFFFFF, opacity * (0.35f + 0.65f * flare)));
+                // shock ring thrown off by a cast
+                if (flare > 0.02f) {
+                    float rr = 11f + (1f - flare) * 26f;
+                    g.line.setColor(fadeColor(Painter.mix(rawColor, 0xFFFFFFFF, 0.6f),
+                            opacity * flare * 0.8f));
+                    g.line.setStrokeWidth(1.4f + 1.6f * flare);
+                    g.c.drawCircle(shardX, 0f, rr, g.line);
+                }
+                // orbiting sparkles, more numerous while the cast is flaring
+                int sparks = 3 + (int) Math.round(flare * 5f);
+                for (int si = 0; si < sparks; si++) {
+                    float sa = anim * (4f + 6f * flare) + si * 2.094f;
                     float sr = 11f + (si % 2 == 0 ? 1.4f : 0f) * (float) Math.sin(anim * 9f + si);
-                    g.circle(28f + (float) Math.cos(sa) * sr,
+                    g.circle(shardX + (float) Math.cos(sa) * sr,
                             (float) Math.sin(sa) * sr,
-                            1.6f, fadeColor(0xFFFFFFFF, opacity));
+                            1.3f + 1.0f * flare, fadeColor(0xFFFFFFFF, opacity));
                 }
                 break;
+            }
             case Weapons.BOMB:
                 // Classic cartoon round-bomb: big black iron sphere, thick fuse,
                 // visible spark and a skull/band highlight so the explosive
@@ -4246,20 +4355,45 @@ public final class Fighter {
                 break;
             }
             case Weapons.ICE_STAFF: {
-                // Two-handed glacier staff crowned with a levitating diamond frost shard.
-                g.stroke(-18f, 0f, 30f, 0f, 3.4f, fadeColor(0xFF425B76, opacity));
+                // Two-handed glacier staff. The suspension ring around the shard
+                // closes and the shard ices over when the staff is cast, so the
+                // frost caster visibly does something at the moment it casts.
+                float flare = castFlare();
+                g.stroke(-18f, 0f, 30f, 0f, 3.2f, fadeColor(0xFF425B76, opacity));
+                g.stroke(-18f, -0.9f, 28f, -0.9f, 0.9f, fadeColor(0xFF7397B8, opacity));
                 g.rrect(-6f, -2.3f, 10f, 4.6f, 1.5f, fadeColor(0xFF8AB6D6, opacity));
-                g.stroke(27f, 0f, 33f, -6.5f, 2.2f, fadeColor(0xFFB8F2E6, opacity));
-                g.stroke(27f, 0f, 33f, 6.5f, 2.2f, fadeColor(0xFFB8F2E6, opacity));
+                // claws holding the shard
+                g.stroke(27f, 0f, 32f, -7.5f, 2.0f, fadeColor(0xFFB8F2E6, opacity));
+                g.stroke(27f, 0f, 32f, 7.5f, 2.0f, fadeColor(0xFFB8F2E6, opacity));
+                // the shard itself, growing and brightening on a cast
+                float cs = 1f + 0.55f * flare;
                 Path gem = scratchPath;
                 gem.reset();
-                gem.moveTo(31f, 0f);
-                gem.lineTo(36.5f, -4.8f);
-                gem.lineTo(43f, 0f);
-                gem.lineTo(36.5f, 4.8f);
+                gem.moveTo(38f + 5.6f * cs, 0f);
+                gem.lineTo(34f + 1.5f * cs, -5.4f * cs);
+                gem.lineTo(31f - 1f * cs, 0f);
+                gem.lineTo(34f + 1.5f * cs, 5.4f * cs);
                 gem.close();
                 g.path(gem, c);
-                g.circle(36.8f, 0f, 2.0f, fadeColor(0xEEFFFFFF, opacity));
+                g.stroke(30f, 0f, 38f + 5.0f * cs, 0f, 0.9f, fadeColor(0xCCFFFFFF, opacity));
+                g.circle(35.5f + 1.5f * cs, 0f, 1.6f + 1.6f * flare,
+                        fadeColor(0xEEFFFFFF, opacity));
+                // frozen suspension ring, closing in as the frost builds
+                float rr = 15f - 5.5f * flare;
+                g.line.setColor(fadeColor(0xFFB8F2E6, opacity * (0.55f + 0.45f * flare)));
+                g.line.setStrokeWidth(1.2f + 1.4f * flare);
+                scratchRect.set(34.6f - rr, -rr, 34.6f + rr, rr);
+                g.c.drawOval(scratchRect, g.line);
+                // cold vapour falling away
+                if (flare > 0.02f) {
+                    for (int mi = 0; mi < 4; mi++) {
+                        float mu = ((anim * 0.9f + mi * 0.26f) % 1f);
+                        g.circle(34f + (mi - 1.5f) * 3.4f,
+                                6f + mu * 13f,
+                                (1.9f - 1.1f * mu) * flare,
+                                fadeColor(0x99DCF7FF, opacity * flare * (1f - mu)));
+                    }
+                }
                 break;
             }
             case Weapons.SCYTHE: {
@@ -4622,11 +4756,13 @@ public final class Fighter {
             }
             case Weapons.SCEPTER: {
                 // Void scepter: banded haft under a gold cup, two short caging
-                // arms, and a black orb crossed by a tilted accretion ring. The
-                // ring is kept tight to the orb so it reads as a ring around a
-                // sphere rather than a saucer under a small bead.
+                // arms, and a black orb crossed by a tilted accretion ring. On a
+                // cast the orb swells, its halo blooms and the ring is flung
+                // outward, so the void weapon has a visible event.
+                float flare = castFlare();
                 float orbX = d.reach * 0.62f;
-                g.stroke(-14f, 0f, orbX - 8f, 0f, 3.6f, fadeColor(0xFF2D1B4E, opacity));
+                g.stroke(-14f, 0f, orbX - 8f, 0f, 3.4f, fadeColor(0xFF2D1B4E, opacity));
+                g.stroke(-14f, -0.9f, orbX - 9f, -0.9f, 0.9f, fadeColor(0xFF5B3B8C, opacity));
                 g.rrect(-6f, -3f, 10f, 6f, 1.4f, fadeColor(0xFF9D4EDD, opacity));
                 g.rrect(orbX - 14f, -2.8f, 5f, 5.6f, 1.4f, fadeColor(0xFFFFD700, opacity));
                 Path cup = scratchPath;
@@ -4641,17 +4777,27 @@ public final class Fighter {
                         fadeColor(0xFFFFD700, opacity));
                 g.stroke(orbX + 6f, -5f, orbX + 7.4f, -15.4f, 2.2f,
                         fadeColor(0xFFFFD700, opacity));
-                g.circle(orbX, -2.4f, 10.4f, fadeColor(0x44B5179E, opacity));
-                g.circle(orbX, -2.4f, 8.6f, fadeColor(0xFF0E0616, opacity));
+                // halo blooms; the orb itself swells slightly
+                float orbR = 8.6f + 1.6f * flare;
+                g.circle(orbX, -2.4f, orbR + 4f + 7f * flare,
+                        fadeColor(Painter.mix(0xFFB5179E, 0xFFFFFFFF, 0.3f),
+                                opacity * (0.25f + 0.55f * flare)));
+                g.circle(orbX, -2.4f, orbR, fadeColor(0xFF0E0616, opacity));
+                g.circle(orbX, -2.4f, orbR - 1.4f, fadeColor(0xFF1A0B24, opacity));
                 g.line.setColor(fadeColor(0x99FFFFFF, opacity));
                 g.line.setStrokeWidth(1.2f);
-                g.c.drawCircle(orbX, -2.4f, 8f, g.line);
-                g.circle(orbX - 3f, -5.6f, 2.2f, fadeColor(0x99FFFFFF, opacity));
-                g.line.setColor(c);
-                g.line.setStrokeWidth(2.4f);
-                scratchRect.set(orbX - 11f, -5.4f, orbX + 11f, 0.6f);
+                g.c.drawCircle(orbX, -2.4f, orbR - 0.6f, g.line);
+                g.circle(orbX - 3f, -5.6f, 2.0f + 0.8f * flare,
+                        fadeColor(0x99FFFFFF, opacity));
+                // accretion ring: flung outward by the cast
+                float ringRX = 11f + 7f * flare;
+                float ringRY = 3f - 1.2f * flare;
+                g.line.setColor(fadeColor(Painter.mix(c, 0xFFFFFFFF, 0.35f * flare),
+                        opacity));
+                g.line.setStrokeWidth(2.4f + 1.4f * flare);
+                scratchRect.set(orbX - ringRX, -2.4f - ringRY, orbX + ringRX, -2.4f + ringRY);
                 g.c.drawOval(scratchRect, g.line);
-                g.circle(orbX + 9.4f, -3.4f, 1.5f, c);
+                g.circle(orbX + ringRX - 1.6f, -3.4f, 1.5f + 1.2f * flare, c);
                 break;
             }
             case Weapons.NUNCHUCKS: {
@@ -4673,18 +4819,88 @@ public final class Fighter {
                 break;
             }
             case Weapons.YOYO: {
-                // Tethered trick toy: the string runs from the hand to the axle,
-                // with the axle visible at the disc centre (previously a stub
-                // 2 px line and a circle - the tether mechanic was invisible).
-                float yy = 10f + (attacking ? (float) Math.sin(anim * 14f) * 8f : 2f);
-                g.stroke(0f, 0f, 10f, yy - 7f, 1.4f, fadeColor(0xFFE2E8F0, opacity));
-                g.circle(10f, yy, 8.5f, c);
-                g.circle(10f, yy, 5.2f, fadeColor(0xFFFFFAF0, opacity));
-                g.circle(10f, yy, 2.4f, fadeColor(0xFF1E293B, opacity));
-                g.rrect(8.5f, yy - 1f, 3f, 2f, 0.4f, fadeColor(0xFFFFFFFF, opacity));
-                // star decal
-                g.stroke(7f, yy - 3f, 13f, yy + 3f, 1f, fadeColor(0xFF1E293B, opacity));
-                g.stroke(7f, yy + 3f, 13f, yy - 3f, 1f, fadeColor(0xFF1E293B, opacity));
+                // Tethered trick toy. The string is a real slack curve from the
+                // hand to the axle, the disc sleeps at the end of it when idle
+                // and is thrown to full reach on a swing, and the special runs
+                // it all the way round the hand with the string taut. The disc
+                // also spins, and the spin blurs the rim decal -- a yoyo that
+                // does not spin reads as a coin on a string.
+                float out = yoyoOut;
+                // Yo-Yo is a thrown weapon and carries no melee reach, so its
+                // string length is its own number rather than d.reach.
+                final float YOYO_LENGTH = 30f;
+                float discDist = 10f + YOYO_LENGTH * out;
+                float ang = -0.20f;              // hangs slightly below the hand
+                float dx2, dy2;
+                boolean looping = yoyoLoopT < 90f;
+                if (looping) {
+                    // One clean loop around the hand, string taut throughout.
+                    float u = Math.max(0f, Math.min(1f, yoyoLoopT / 0.62f));
+                    float orbit = (float) (Math.PI * 2f * u);
+                    // The loop is tighter than the throw: the trick is the disc
+                    // going round the hand, not a 30 px orbit that leaves the
+                    // fighter's silhouette entirely.
+                    float r = YOYO_LENGTH * (0.34f + 0.20f * (float) Math.sin(u * Math.PI));
+                    dx2 = (float) Math.cos(orbit) * r;
+                    dy2 = (float) Math.sin(orbit) * r;
+                } else {
+                    // Hanging, sagging outward as it is thrown
+                    dx2 = (float) Math.cos(ang) * discDist;
+                    dy2 = (float) Math.sin(ang) * discDist;
+                    // a thrown yoyo briefly overshoots then comes back into line
+                    dy2 += (1f - out) * 2.2f;
+                }
+
+                // ---- string: a slack curve from the hand to the axle, which
+                // straightens out as the disc is thrown
+                float slack = (1f - out) * 3.2f;
+                int str = fadeColor(0xFFDCE5F0, opacity);
+                float px = 0f, py = 0f;
+                for (int k = 1; k <= 6; k++) {
+                    float t = k / 6f;
+                    float qx = dx2 * t;
+                    float qy = dy2 * t + slack * (float) Math.sin(t * Math.PI)
+                            * (looping ? 0.15f : 1f);
+                    g.stroke(px, py, qx, qy, 1.2f, str);
+                    px = qx;
+                    py = qy;
+                }
+
+                // ---- disc: rim, sidewall, face, axle
+                float rx = dx2, ry = dy2;
+                g.circle(rx, ry, 9.0f, fadeColor(0xFF0B111C, opacity));
+                g.circle(rx, ry, 8.2f, c);
+                // rim highlight on the throwing edge
+                g.circle(rx, ry, 6.4f, fadeColor(Painter.mix(c, 0xFFFFFFFF, 0.35f), opacity));
+                g.circle(rx, ry, 5.0f, fadeColor(0xFFFFFAF0, opacity));
+                // spinning face decal: two blades, rotating
+                g.c.save();
+                g.c.translate(rx, ry);
+                g.c.rotate((float) Math.toDegrees(yoyoSpin));
+                for (int bl = 0; bl < 2; bl++) {
+                    g.c.save();
+                    g.c.rotate(bl * 180f);
+                    Path blade = scratchPath;
+                    blade.reset();
+                    blade.moveTo(0f, -0.9f);
+                    blade.lineTo(4.4f, -3.4f);
+                    blade.lineTo(4.4f, 3.4f);
+                    blade.lineTo(0f, 0.9f);
+                    blade.close();
+                    g.path(blade, fadeColor(0xFF1E293B, opacity));
+                    g.c.restore();
+                }
+                g.c.restore();
+                // spin blur once it is really turning
+                if (out > 0.35f || looping) {
+                    int blurA = Math.min(120, (int) (90f * out + (looping ? 60f : 0f)));
+                    g.line.setColor((fadeColor(0xFF1E293B, opacity) & 0x00FFFFFF) | (blurA << 24));
+                    g.line.setStrokeWidth(1.0f);
+                    g.c.drawCircle(rx, ry, 3.6f, g.line);
+                }
+                // axle
+                g.circle(rx, ry, 1.9f, fadeColor(0xFF1E293B, opacity));
+                g.circle(rx, ry - 0.5f, 0.9f, fadeColor(0xFF94A3B8, opacity));
                 break;
             }
             case Weapons.PAINT_BRUSH: {

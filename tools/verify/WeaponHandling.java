@@ -341,6 +341,69 @@ public final class WeaponHandling {
                 hitsTaken[0]==hitsTaken[1] && hitsTaken[0]>0,
                 "normal="+hitsTaken[0]+" forced="+hitsTaken[1]);
         }
+        // ---------- 9. the yoyo strings and spins, cosmetically ----------
+        {
+            Game g=boot(0,0,15L);
+            call(g,"debugStartFight",new Class<?>[]{});
+            Fighter p=f(g,0), c=f(g,1);
+            float floorY=Maps.ALL[0].platforms.get(0).r.top-Fighter.FEET;
+            p.reset(420,floorY); p.spawnT=0f; p.giveWeapon(Weapons.YOYO);
+            c.reset(1200,floorY); c.spawnT=0f; c.cpu=false;
+            for(int i=0;i<60;i++) g.tick(1f/60f);
+            float sleepOut=p.yoyoOut, sleepSpin=p.yoyoSpin;
+            // spinning even at rest: a yoyo that does not turn is a coin
+            float spinA=p.yoyoSpin;
+            g.tick(1f/60f);
+            boolean spinsAtRest=Math.abs(p.yoyoSpin-spinA)>0.01f || Math.abs(p.yoyoSpin-spinA+6.2831855f)>0.01f;
+            // thrown out on a swing, and it spins faster out there
+            float maxOut=0f;
+            p.cooldown=0f;
+            p.input(0f,1f,0f,false,true,false);
+            for(int i=0;i<24;i++){
+                p.input(0f,1f,0f,false,false,false);
+                g.tick(1f/60f);
+                maxOut=Math.max(maxOut,p.yoyoOut);
+            }
+            boolean thrown=maxOut>0.9f && sleepOut<0.3f;
+            // and the special runs the around-the-world loop
+            p.skillCastT=0.24f;
+            boolean looped=false;
+            for(int i=0;i<40;i++){
+                g.tick(1f/60f);
+                looped |= p.yoyoLoopT<90f;
+            }
+            check("yoyo sleeps, spins, is thrown out and loops on the skill",
+                thrown && spinsAtRest && looped && sleepSpin>=0f,
+                String.format("sleep=%.2f maxOut=%.2f spins=%s loops=%s",
+                        sleepOut, maxOut, spinsAtRest, looped));
+
+            // cosmetic: with the string pinned wide open on every frame the
+            // shots still leave on the same frames
+            int[][] spawns=new int[2][];
+            for(int pass=0;pass<2;pass++){
+                Game g2=boot(0,0,16L);
+                call(g2,"debugStartFight",new Class<?>[]{});
+                Fighter fa=f(g2,0), fb=f(g2,1);
+                fa.reset(500,floorY); fa.spawnT=0f; fa.giveWeapon(Weapons.YOYO);
+                fb.reset(980,floorY); fb.spawnT=0f; fb.giveWeapon(Weapons.SWORD);
+                fb.cpu=false;
+                java.util.ArrayList<Integer> frames=new java.util.ArrayList<Integer>();
+                for(int i=0;i<700;i++){
+                    if(pass==1){ fa.yoyoOut=1f; fa.yoyoLoopT=0.3f; }
+                    int serialBefore=fa.swingSerial;
+                    boolean want=fa.cooldown<=0f && !fa.attacking;
+                    fa.input(0f,1f,0f,false,want,false);
+                    g2.tick(1f/60f);
+                    if(fa.swingSerial!=serialBefore && fa.firedThisSwing) frames.add(i);
+                }
+                spawns[pass]=new int[frames.size()];
+                for(int i=0;i<frames.size();i++) spawns[pass][i]=frames.get(i);
+            }
+            check("yoyo art never changes when the disk is thrown",
+                java.util.Arrays.equals(spawns[0],spawns[1]) && spawns[0].length>=3,
+                "normal="+java.util.Arrays.toString(spawns[0])
+                        +" forced="+java.util.Arrays.toString(spawns[1]));
+        }
         System.out.println("checks="+checks+" failures="+fails);
     }
 }

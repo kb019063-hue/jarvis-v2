@@ -172,6 +172,41 @@ hook loads, with a winch drum spinning while the chain is reeled in.
 
 ![chain hook](docs/screenshots/chain-hook-claw.png)
 
+## The yoyo, and the spell implements reacting to a cast
+
+**Yo-Yo: it now does the thing a yoyo does.** The disc was a circle that bobbed
+on a sine wave. It is now a real cycle:
+
+- **The string is a slack curve** from the hand to the axle, straightening out as
+  the disc is thrown.
+- **It sleeps at the end of a short string** while the weapon is idle, is **thrown
+  to full extension** on a swing, and is **reeled back in more slowly than it
+  falls** — a yoyo climbs slower than it drops, and getting that ratio wrong is
+  what makes an animated one look wrong.
+- **The disc spins**, fast enough that the face decal blurs; a yoyo that does not
+  turn reads as a coin on a string.
+- Its **special runs the disc all the way round the hand**, string taut the whole
+  way. The loop is driven by `skillCastT` — the honest "a special just fired"
+  signal — rather than `abilityT`, which is only the skill cooldown and is already
+  non-zero the moment the weapon is picked up. That distinction is why the first
+  version of this drifted and never fired.
+
+![yoyo](docs/screenshots/yoyo-cycle.png)
+
+**Wand, Ice Staff and Void Scepter: casting now has a source.** All three idled
+prettily and then did nothing at the moment the spell left. All three now read a
+shared `castFlare()` — taken straight off the skill-flash timer the game already
+keeps, with no state of its own — so on a cast:
+
+- the wand's crystal swells, a shock ring bursts off it and the sparkles multiply;
+- the ice staff's shard grows, its frozen suspension ring closes in and cold
+  vapour falls away;
+- the scepter's orb blooms a halo and its accretion ring is flung outward.
+
+![implements](docs/screenshots/implement-cast-flare.png)
+
+Each row is rest / mid-cast / full flare, driven by the real `skillFlashT`.
+
 ## Two tooling additions, because this could not be judged from code
 
 You cannot review art by reading a `switch`. Neither of these existed before:
@@ -181,7 +216,9 @@ You cannot review art by reading a `switch`. Neither of these existed before:
    carries, with a `zoom` mode for a single weapon at 4× so a barb or a chain
    link can be checked, and a `bow` mode that steps a single bow through its draw
    cycle and release, the pistol, crossbow, sniper and chain hook through theirs,
-   and the flail through one whole swing driven by the real `update()`. Output goes through the existing display-list sink and
+   the flail through one whole swing, the yoyo through its whole cycle, and the
+   three spell implements at rest and mid-cast — all driven by the real
+   `update()` / `skillFlashT` rather than hand-picked values. Output goes through the existing display-list sink and
    `tools/verify/render_menu.py`. `Shots` also grew `bow-brace`,
    `bow-loading` and `bow-full-draw`: the real fighter, in a real match, at three
    points of the draw.
@@ -203,11 +240,18 @@ catalogue rendered from this build.
 - `LayoutAudit` (120), `JUnitSuite` (196), `PickerFlow` (88), `Harness` (41),
   `BugRegressions` (97), `ModeAudit` (59) — no failures. The arsenal grid still
   exposes all 50 cards in every mode's drawer.
-- `WeaponHandling` (24) — the bow and firearm assertions, plus the flail:
+- `WeaponHandling` (26) — the bow, firearms and flail assertions, plus:
   - the head hangs at rest (`+0.41 rad`), trails the swing and overshoots it
     (`+1.45` / `-0.63` against a `+0.41` rest), which is the lag being real;
   - the same flail duel is run twice, once with the head pinned to `±1.3 rad` on
     alternating frames, and the damage dealt is identical (`21` / `21`).
+
+  the yoyo:
+  - it sleeps on a short string, spins even at rest, is thrown to full extension
+    on a swing, and runs its around-the-world loop off a real cast signal — all
+    four checked in one assertion;
+  - with the string pinned wide open on **every** frame, a whole magazine of
+    throws still lands on exactly the same frames (`15/15`).
 
   and the firearms:
   - each firearm's full magazine is fired twice, once normally and once with

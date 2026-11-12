@@ -281,9 +281,10 @@ public final class Shots {
         // out, and the crossbow with its string forward just after the shot.
         {
             String[] ftags = {"pistol-slide-back", "crossbow-released",
-                    "sniper-bolt-back", "chain-hook-claw-shut", "flail-mid-swing"};
+                    "sniper-bolt-back", "chain-hook-claw-shut", "flail-mid-swing",
+                    "yoyo-thrown"};
             int[] fweapons = {Weapons.PISTOL, Weapons.CROSSBOW,
-                    Weapons.SNIPER, Weapons.CHAIN_HOOK, Weapons.FLAIL};
+                    Weapons.SNIPER, Weapons.CHAIN_HOOK, Weapons.FLAIL, Weapons.YOYO};
             for (int fi = 0; fi < ftags.length; fi++) {
                 Game fw = game(pw, ph);
                 call(fw, "debugStartMatch", new Class<?>[] { int.class, int.class }, 0, 1);
@@ -307,6 +308,11 @@ public final class Shots {
                     a.cooldown = 0f;
                     a.startAttack();
                     for (int t = 0; t < 14; t++) fw.tick(1f / 60f);
+                } else if (fweapons[fi] == Weapons.YOYO) {
+                    // mid-swing, so the disc is out at full string
+                    a.cooldown = 0f;
+                    a.startAttack();
+                    for (int t = 0; t < 10; t++) fw.tick(1f / 60f);
                 } else if (fweapons[fi] == Weapons.CHAIN_HOOK) {
                     a.shotT = 0f;          // claw fully clamped
                     fw.tick(1f / 60f);

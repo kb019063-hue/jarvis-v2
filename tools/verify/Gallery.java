@@ -403,6 +403,102 @@ public final class Gallery {
         System.out.println("wrote flail-swing (frames " + frame + ")");
     }
 
+    /**
+     * The yoyo through its cycle: sleeping, thrown out on a swing, and running
+     * the around-the-world loop its special fires. Driven by the real update.
+     */
+    public static void yoyo(String dir) {
+        final float CELL = 250f;
+        final String[] labels = {"sleeping", "thrown", "reeling in",
+                "loop 0.1s", "loop 0.3s", "loop 0.5s"};
+        begin(dir, "yoyo-cycle", (int) (CELL * labels.length), (int) CELL);
+        Painter g = new Painter(new Canvas());
+        Maps.Arena arena = Maps.ALL[0];
+        Fighter f = new Fighter(0, "P1", 0f, 0f, false);
+        f.giveWeapon(Weapons.YOYO);
+        f.aimX = 1f;
+        f.aimY = 0f;
+        f.anim = 0.4f;
+        f.spawnT = 0f;
+        for (int t = 0; t < 40; t++) {
+            f.update(1f / 60f, arena, true, true, true);
+        }
+        float[] wantOut = {0f, 1f, 0.35f};
+        for (int i = 0; i < labels.length; i++) {
+            float cx0 = CELL * i;
+            if (i < 3) {
+                for (int t = 0; t < 45; t++) {
+                    f.yoyoOut = f.yoyoOut + (wantOut[i] - f.yoyoOut) * 0.35f;
+                    f.update(1f / 60f, arena, true, true, true);
+                }
+            } else {
+                if (i == 3) {
+                    f.yoyoOut = 1f;
+                    f.skillCastT = 0.24f;      // the real cast signal
+                    f.update(1f / 60f, arena, true, true, true);
+                } else {
+                    // step the loop on to the requested instant
+                    for (int t = 0; t < 12; t++) {
+                        f.update(1f / 60f, arena, true, true, true);
+                    }
+                }
+            }
+            g.rrect(cx0 + 4f, 4f, CELL - 8f, CELL - 8f, 10f, 0xFF101A2E);
+            g.c.save();
+            g.c.translate(cx0 + CELL * 0.26f, CELL * 0.50f);
+            g.c.scale(3.2f, 3.2f);
+            f.drawWeaponAt(g, 0f, 0f);
+            g.c.restore();
+            g.reset();
+            g.size(11f);
+            g.textCenter(labels[i], cx0 + CELL / 2f, CELL - 24f, 0xFFE6EDF7);
+            g.size(10f);
+            g.textCenter(String.format("out %.2f", f.yoyoOut),
+                    cx0 + CELL / 2f, CELL - 10f, 0xFF7A8AA6);
+        }
+        g.reset();
+        end();
+        System.out.println("wrote yoyo-cycle");
+    }
+
+    /**
+     * The three spell implements, at rest and mid-cast. A caster whose crystal
+     * does nothing when it casts is the whole point of this check.
+     */
+    public static void implements_(String dir) {
+        final int[] ws = {Weapons.WAND, Weapons.ICE_STAFF, Weapons.SCEPTER};
+        final float[] flares = {0f, 0.55f, 1f};
+        final float CELL = 250f;
+        begin(dir, "implement-cast", (int) (CELL * ws.length), (int) (CELL * flares.length));
+        Painter g = new Painter(new Canvas());
+        for (int row = 0; row < flares.length; row++) {
+            for (int col = 0; col < ws.length; col++) {
+                float x0 = CELL * col, y0 = CELL * row;
+                g.rrect(x0 + 4f, y0 + 4f, CELL - 8f, CELL - 8f, 10f, 0xFF101A2E);
+                Fighter f = new Fighter(0, "P1", 0f, 0f, false);
+                f.giveWeapon(ws[col]);
+                f.weaponAngle = 0f;
+                f.anim = 0.4f;
+                // castFlare() reads skillFlashT, so drive the real timer
+                f.skillFlashT = 0.30f * flares[row];
+                g.c.save();
+                g.c.translate(x0 + CELL * 0.20f, y0 + CELL * 0.52f);
+                g.c.scale(3.0f, 3.0f);
+                f.drawWeaponAt(g, 0f, 0f);
+                g.c.restore();
+                g.reset();
+                if (row == 0) {
+                    g.size(11f);
+                    g.textCenter(Weapons.DEFS[ws[col]].name,
+                            x0 + CELL / 2f, y0 + CELL - 10f, 0xFFE6EDF7);
+                }
+            }
+        }
+        g.reset();
+        end();
+        System.out.println("wrote implement-cast");
+    }
+
     /** The instants after the string is loosed, to check the release snap. */
     public static void bowRelease(String dir) {
         final float[] ts = {0f, 0.04f, 0.09f, 0.16f, 0.26f};
@@ -436,6 +532,8 @@ public final class Gallery {
         System.out.println("wrote bow-release");
         firearms(dir);
         flail(dir);
+        yoyo(dir);
+        implements_(dir);
     }
 
     public static void main(String[] args) {

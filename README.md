@@ -65,7 +65,9 @@ returning to battery, the crossbow's string springs forward and is winched back
 with its recurve prod flexing as it is cocked, the sniper's bolt works after each
 shot, the chain hook's three-fluke claw clamps shut and its winch spins, and the
 flail head hangs off its chain on a simulated spring — trailing the haft through
-a swing and overshooting when the swing stops. As with the rest of this
+a swing and overshooting when the swing stops — the yoyo sleeps, spins, is thrown
+out and loops the hand on its special, and the wand, ice staff and void scepter
+all flare at the moment they cast. As with the rest of this
 pass all of it is presentation only — `WeaponHandling` fires whole magazines
 twice, once with the draw and recoil pinned to their extremes on every frame, and
 the shots still leave on exactly the same frames.
@@ -78,7 +80,9 @@ The whole catalogue is rendered on every CI-free review pass by
 [the crossbow string cycle](docs/screenshots/crossbow-string-cycle.png),
 [the flail chain](docs/screenshots/flail-chain-lag.png),
 [the sniper bolt](docs/screenshots/sniper-bolt-cycle.png),
-[the chain hook claw](docs/screenshots/chain-hook-claw.png) and
+[the chain hook claw](docs/screenshots/chain-hook-claw.png),
+[the yoyo cycle](docs/screenshots/yoyo-cycle.png),
+[the spell cast flares](docs/screenshots/implement-cast-flare.png) and
 [implementation notes](docs/IMPLEMENTATION-0.4.7.md).
 
 ## Controls
