@@ -31,6 +31,8 @@ public final class JUnitSuite {
     public static void main(String[] args) throws Exception {
         Class<? extends java.lang.annotation.Annotation> testAnn =
                 (Class<? extends java.lang.annotation.Annotation>) Class.forName("org.junit.Test");
+        Class<? extends java.lang.annotation.Annotation> beforeAnn =
+                (Class<? extends java.lang.annotation.Annotation>) Class.forName("org.junit.Before");
         boolean hadBuildDir = new File("build").exists();
         int checks = 0, fails = 0;
         try {
@@ -43,6 +45,12 @@ public final class JUnitSuite {
                     m.setAccessible(true);
                     Object inst = cls.getDeclaredConstructor().newInstance();
                     try {
+                        // Match real JUnit: every @Before method runs before each @Test.
+                        for (Method b : cls.getDeclaredMethods()) {
+                            if (!b.isAnnotationPresent(beforeAnn)) continue;
+                            b.setAccessible(true);
+                            b.invoke(inst);
+                        }
                         m.invoke(inst);
                     } catch (InvocationTargetException e) {
                         fails++;

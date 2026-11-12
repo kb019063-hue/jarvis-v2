@@ -9,6 +9,7 @@ import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 
+import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
@@ -61,6 +62,23 @@ public class SmokeTest {
         @Override
         public void sfx(int id) {
         }
+    }
+
+    /**
+     * Robolectric keeps one Application (and therefore one SharedPreferences
+     * file) for the whole test class, so settings written by an earlier test
+     * leak into later ones. The control-layout editor tests persist a fixed
+     * stick anchor, which silently re-maps every pointer coordinate used by
+     * the evasion tests and made them fail on a clean checkout. Clear the
+     * persisted profile before each test so every one starts from defaults.
+     */
+    @Before
+    public void clearPersistedProfile() {
+        RuntimeEnvironment.getApplication()
+                .getSharedPreferences("duelist", Context.MODE_PRIVATE)
+                .edit()
+                .clear()
+                .commit();
     }
 
     private void boot() {
