@@ -167,6 +167,19 @@ class Ctx:
         self._blend(op, color, self._bbox([(box[0], box[1]), (box[2], box[3])], stroke if is_stroke else 0))
 
     def oval(self, l, t, r, b, color, stroke, is_stroke):
+        if self.uniform_rot():
+            # A rotated canvas turns a circle into a rotated ellipse. Mapping
+            # only the bounding corners would inflate it into an axis-aligned
+            # oval (every circle inside a rotated weapon came out wide), so
+            # sample the outline and draw it as a polygon instead.
+            cx, cy = (l + r) / 2.0, (t + b) / 2.0
+            rx, ry = (r - l) / 2.0, (b - t) / 2.0
+            pts = []
+            for i in range(24):
+                a = math.radians(15 * i)
+                pts.append((cx + math.cos(a) * rx, cy + math.sin(a) * ry))
+            self.poly(pts, color, is_stroke, stroke)
+            return
         (x0, y0), (x1, y1) = self.pt(l, t), self.pt(r, b)
         box = (min(x0, x1), min(y0, y1), max(x0, x1), max(y0, y1))
         w = max(1, int(round(stroke * self.sc())))

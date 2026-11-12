@@ -1,5 +1,8 @@
 package com.arena.duelist;
 
+import android.graphics.Path;
+import android.graphics.RectF;
+
 /** Weapon catalogue. Melee, thrown and projectile weapons. */
 public final class Weapons {
 
@@ -443,391 +446,1134 @@ public final class Weapons {
      * nothing per frame.
      *
      * @param s    scale, 1 = about 40 units wide
-     * @param tint the colour to draw in (already dimmed by the caller)
+    /**
+     * Draws a weapon glyph centred on (x, y) in the shop grid.
+     *
+     * Every card used to be at best a hint and at worst a lie: the hammer was a
+     * brown bar and a box, the flail was a plus sign, the wyrm staff was three
+     * parallel sticks, and about a dozen cards joined the same "kinetic
+     * chevrons" fallback. A player picking a weapon off this grid only had the
+     * name to go on.
+     *
+     * These are drawn as recognisable small illustrations instead: real
+     * silhouettes with the parts that name the object (a flail needs its chain
+     * and spikes, a hook needs its barb, a bell needs its flared skirt and
+     * clapper). Each card stays within about 36 units of its centre, so it
+     * still reads at card size.
+     *
+     * Everything is circles, rounded rects, strokes and short paths, all sharing
+     * one scratch Path, so the menu still allocates nothing per frame.
+     *
+     * @param s    scale, 1 = about 40 units wide
+     * @param tint the weapon's signature colour (already dimmed by the caller)
      */
     public static void icon(Painter g, int w, float x, float y, float s, int tint) {
         if (w < 0 || w >= COUNT) {
             return;
         }
         int c = tint;
+        int hi = mixKeep(c, 0xFFFFFFFF, 0.42f);
+        int lo = mixKeep(c, 0xFF060A12, 0.38f);
+
+        // Shared palette. Metals and woods are fixed so the silhouette reads
+        // the same in every card; the weapon's own colour carries its identity.
+        final int WOOD = 0xFF8A6B3A;
+        final int WOOD_D = 0xFF5A4023;
+        final int STEEL = 0xFFC7D2E0;
+        final int STEEL_HI = 0xFFF2F7FF;
+        final int STEEL_D = 0xFF78848F;
+        final int IRON = 0xFF454F5F;
+        final int IRON_D = 0xFF232A35;
+        final int GOLD = 0xFFE3B75C;
+        final int GOLD_D = 0xFF9A6E22;
+
         g.c.save();
         g.c.translate(x, y);
         g.c.scale(s, s);
         switch (w) {
             case FIST: {
-                g.circle(0f, 0f, 9f, c);
-                g.circle(-4f, -5f, 3.2f, Painter.withAlpha(0xFFFFFFFF, (c >>> 24) & 0xFF));
-                g.circle(2f, -6f, 3.2f, Painter.withAlpha(0xFFFFFFFF, (c >>> 24) & 0xFF));
-                g.circle(7f, -3f, 3f, Painter.withAlpha(0xFFFFFFFF, (c >>> 24) & 0xFF));
+                // Bare clenched fist: wrapped wrist, square palm, four separate
+                // curl knuckles (each outlined so they do not merge), thumb over
+                // the fingers.
+                g.rrect(-15f, -5.2f, 7f, 10.4f, 2.6f, IRON_D);
+                g.stroke(-12f, -3.6f, -12f, 3.6f, 1.2f, STEEL_D);
+                g.stroke(-9.5f, -3.6f, -9.5f, 3.6f, 1.2f, STEEL_D);
+                g.rrect(-8.5f, -7.5f, 16f, 15f, 4.2f, c);
+                g.rrect(-8.5f, -7.5f, 16f, 15f, 4.2f, 0x1A000000);
+                for (int k = 0; k < 4; k++) {
+                    float ky = -5.8f + k * 3.9f;
+                    g.circle(7.4f, ky, 2.5f, hi);
+                    g.stroke(5.6f, ky + 2.2f, 9.2f, ky + 2.2f, 0.8f, 0x66000000);
+                }
+                // thumb folded across the front
+                g.rrect(-6.5f, 1.2f, 10f, 4.6f, 2.2f, mixKeep(c, 0xFFFFFFFF, 0.34f));
+                g.stroke(-5.4f, 3.5f, 2.4f, 3.5f, 1f, lo);
                 break;
             }
             case SWORD: {
-                g.stroke(-13f, 0f, -6f, 0f, 4f, 0xFF8A6B3A);
-                g.stroke(-6f, -8f, -6f, 8f, 3f, 0xFFB38A4A);
-                g.rect(-4f, -2.2f, 20f, 4.4f, c);
-                g.rect(14f, -1.2f, 6f, 2.4f, c);
+                // Cruciform arming sword standing point-up: pommel, wrapped
+                // grip, straight crossguard, tapered blade with a fuller.
+                g.circle(0f, 15f, 2.6f, GOLD);
+                g.rrect(-2.2f, 5.5f, 4.4f, 9f, 1.6f, WOOD_D);
+                g.stroke(-1.4f, 7f, 1.4f, 9f, 1.1f, WOOD);
+                g.stroke(-1.4f, 10f, 1.4f, 12f, 1.1f, WOOD);
+                g.rrect(-9.5f, 2.4f, 19f, 3.4f, 1.7f, GOLD);
+                g.circle(-9.5f, 4f, 1.7f, GOLD_D);
+                g.circle(9.5f, 4f, 1.7f, GOLD_D);
+                poly(g, STEEL, -3.4f, 2.4f, 3.4f, 2.4f, 3.0f, -8f, 0f, -17f,
+                        -3.0f, -8f);
+                poly(g, STEEL_HI, -1.5f, 1.6f, 0.7f, 1.6f, 0.5f, -9f, 0f, -15f);
+                g.stroke(-3.0f, -1f, -1.9f, -6f, 1.0f, STEEL);
+                g.stroke(3.0f, -1f, 1.9f, -6f, 1.0f, STEEL);
                 break;
             }
             case SPEAR: {
-                g.stroke(-18f, 0f, 8f, 0f, 3.4f, 0xFF8A6B3A);
-                g.rect(6f, -3.4f, 8f, 6.8f, c);
-                g.rect(13f, -1.6f, 8f, 3.2f, c);
+                // Long ash shaft, socketed leaf blade with barbs, and the red
+                // tassel that makes a spear read at a glance.
+                g.stroke(-16f, 13f, 8.5f, -8.5f, 3.4f, WOOD);
+                g.stroke(-16f, 13f, -12f, 9.5f, 3.4f, WOOD_D);
+                g.circle(-17f, 14f, 2.2f, STEEL_D);
+                g.stroke(-1f, -1f, 2f, -3.5f, 2.4f, GOLD_D);
+                poly(g, c, 8f, -8f, 16.5f, -14.5f, 19f, -19f, 13f, -17f,
+                        6.5f, -12f);
+                poly(g, hi, 9f, -8.6f, 15.5f, -14f, 17.4f, -17f, 12.5f, -15.6f);
+                // tassel under the socket
+                g.stroke(4f, -5f, 1.5f, 1.5f, 2.0f, 0xFFCE4B5A);
+                g.stroke(4f, -5f, 3.5f, 2.2f, 1.6f, 0xFF9C3140);
                 break;
             }
             case DUAL_SABERS: {
-                g.stroke(-12f, 7f, 10f, -9f, 4f, c);
-                g.stroke(-12f, -9f, 10f, 7f, 4f, Painter.withAlpha(c, 190));
-                g.rrect(-15f, 4f, 6f, 5f, 2f, 0xFF76552D);
-                g.rrect(-15f, -11f, 6f, 5f, 2f, 0xFF76552D);
+                // Two matched sabers crossed at the wrists, hilts low.
+                for (int i = 0; i < 2; i++) {
+                    g.c.save();
+                    g.c.rotate(i == 0 ? 42f : -42f);
+                    g.rrect(-19f, -2.2f, 8f, 4.4f, 1.8f, WOOD_D);
+                    g.rrect(-12.5f, -4.6f, 2.6f, 9.2f, 1.2f, GOLD);
+                    poly(g, i == 0 ? c : hi, -10f, -2.6f, 12f, -1.9f, 17.5f, -0.4f,
+                            12f, 1.9f, -10f, 2.6f);
+                    g.stroke(-8f, -0.6f, 12f, -0.6f, 0.9f, STEEL_HI);
+                    g.c.restore();
+                }
                 break;
             }
             case KUNAI: {
-                g.rect(-2f, -11f, 5f, 15f, c);
-                g.rect(-1f, -14f, 3f, 4f, c);
-                g.circle(-9f, 5f, 4f, 0xFFB38A4A);
-                g.stroke(-4f, 4f, -6f, 4.6f, 2.4f, 0xFFB38A4A);
+                // Downward-pointing thrower's knife: ring pommel, red-wrapped
+                // grip, steel collar, double-edged blade.
+                ringLine(g, 0f, 15.5f, 3.4f, 1.9f, STEEL);
+                g.rrect(-2.8f, 5f, 5.6f, 8f, 1.4f, IRON_D);
+                g.rrect(-2.2f, 6.6f, 4.4f, 1.4f, 2f, 0xFFCE4B5A);
+                g.rrect(-2.2f, 9.6f, 4.4f, 1.4f, 2f, 0xFFCE4B5A);
+                g.rrect(-5.6f, 2.2f, 11.2f, 3.4f, 1.6f, STEEL_D);
+                poly(g, c, -5.6f, 2.2f, 0f, -16f, 5.6f, 2.2f);
+                poly(g, hi, -2.6f, 1.4f, 0f, -12f, 1.4f, 1.4f);
+                g.stroke(-1.4f, 0f, -1.4f, -7f, 0.9f, STEEL_HI);
                 break;
             }
             case HAMMER: {
-                g.stroke(-16f, 0f, 6f, 0f, 3.6f, 0xFF8A6B3A);
-                g.rrect(3f, -10f, 13f, 20f, 3f, c);
-                g.rrect(3f, -10f, 4f, 20f, 2f, Painter.withAlpha(c, 150));
+                // Two-handed warhammer: long haft, banded neck, block head with
+                // a bevel face and a spiked peen.
+                g.c.save();
+                g.c.rotate(-32f);
+                g.stroke(-16f, 0f, 6f, 0f, 3.8f, WOOD);
+                g.rrect(-14f, -2.6f, 4f, 5.2f, 1.8f, WOOD_D);
+                g.circle(-17.5f, 0f, 2.4f, STEEL_D);
+                g.rrect(4f, -3.2f, 4f, 6.4f, 1.4f, GOLD_D);
+                g.rrect(7f, -11f, 11f, 22f, 2.6f, STEEL_D);
+                g.rrect(8.4f, -9.6f, 8.2f, 19.2f, 2f, c);
+                g.stroke(12f, -8f, 12f, 8f, 1.1f, STEEL_HI);
+                g.rrect(17f, -4.4f, 3.6f, 8.8f, 1.6f, STEEL);
+                poly(g, STEEL, 20.5f, -3.4f, 24.5f, 0f, 20.5f, 3.4f);
+                g.c.restore();
                 break;
             }
             case BOW: {
-                g.stroke(-8f, -14f, 2f, 0f, 3f, c);
-                g.stroke(2f, 0f, -8f, 14f, 3f, c);
-                g.stroke(-10f, -14f, -10f, 14f, 1.4f, 0xFFE8E8E8);
-                g.stroke(-14f, 0f, 12f, 0f, 1.8f, 0xFFE8E8E8);
-                g.rect(10f, -1.6f, 6f, 3.2f, c);
+                // Recurve bow with a strung arrow: the shape that says "bow"
+                // is the double curve, so it gets four segments per limb.
+                poly(g, c, 5f, 0f, 8.5f, -6f, 8f, -12f, 3f, -16.5f, -2f, -18f,
+                        1.5f, -15f, 5f, -11f, 5.5f, -5.5f, 3f, 0f, 5.5f, 5.5f,
+                        5f, 11f, 1.5f, 15f, -2f, 18f, 3f, 16.5f, 8f, 12f,
+                        8.5f, 6f);
+                g.stroke(-2.4f, -17.5f, -2.4f, 17.5f, 1.2f, STEEL_HI);
+                g.rrect(-8f, -1.6f, 26f, 3.2f, 1f, WOOD);
+                poly(g, STEEL, 17f, -3.4f, 22.5f, 0f, 17f, 3.4f);
+                // fletching
+                g.stroke(-8f, 0f, -12f, -3.6f, 1.6f, STEEL);
+                g.stroke(-8f, 0f, -12f, 3.6f, 1.6f, STEEL);
+                g.circle(-8f, 0f, 1.6f, GOLD);
                 break;
             }
             case WAND: {
-                g.stroke(-14f, 8f, 4f, -6f, 3.2f, 0xFF8A6B3A);
-                g.circle(8f, -9f, 6f, c);
-                g.circle(8f, -9f, 2.4f, 0xFFFFFFFF);
-                g.circle(15f, -15f, 1.8f, c);
+                // Wizard's wand: a long slim shaft with a flared collar and a
+                // small elongated crystal on the tip. The crystal is narrow on
+                // purpose - a broad pale blob on a short shaft reads as a
+                // lollipop, not a wand.
+                g.c.save();
+                g.c.rotate(-36f);
+                g.stroke(-20f, 0f, 6f, 0f, 3.2f, 0xFF3C2A1E);
+                g.stroke(-19f, 0f, 5f, 0f, 1f, 0xFF6E4B2E);
+                g.rrect(-2.4f, -4f, 3.2f, 8f, 1.4f, GOLD_D);
+                g.rrect(-1f, -2.4f, 2.4f, 4.8f, 1f, GOLD);
+                poly(g, lo, 2f, -3.4f, 10f, -2.2f, 12.6f, 0f, 10f, 2.2f, 2f, 3.4f);
+                poly(g, c, 2f, -3.4f, 10f, -2.2f, 12.6f, 0f, 6.6f, 0.4f);
+                g.stroke(3.4f, -1.6f, 10.4f, -1.2f, 0.9f, hi);
+                g.circle(5.4f, -0.6f, 1.1f, 0xF2FFFFFF);
+                g.c.restore();
+                g.circle(-12f, -10f, 1.4f, hi);
+                g.circle(11f, 8f, 1.1f, hi);
                 break;
             }
             case BOMB: {
-                g.circle(0f, 2f, 10f, 0xFF303039);
-                g.circle(-3f, -1f, 3f, Painter.withAlpha(0xFFFFFFFF, 70));
-                g.rrect(2f, -12f, 5f, 6f, 2f, c);
-                g.circle(9f, -13f, 3f, 0xFFFFE38A);
+                // Cartoon iron bomb: heavy sphere, cast band, capped fuse and a
+                // lit spark. The band is what makes it read as ordnance.
+                g.circle(0f, 2.5f, 9.5f, IRON_D);
+                g.circle(-0.5f, 2f, 8.4f, 0xFF2B303B);
+                g.circle(-3.4f, -1.8f, 3.2f, 0x55FFFFFF);
+                g.circle(-4.4f, -2.8f, 1.6f, 0x99FFFFFF);
+                g.rrect(-9.6f, 1f, 19.2f, 3.6f, 1.4f, mixKeep(c, 0xFF1A1E26, 0.45f));
+                g.circle(-6.6f, 2.8f, 0.9f, GOLD_D);
+                g.circle(6.6f, 2.8f, 0.9f, GOLD_D);
+                g.rrect(-3.4f, -8.4f, 6.8f, 3.4f, 1.2f, IRON);
+                g.stroke(0f, -9f, 4f, -13f, 1.9f, WOOD);
+                glow(g, 4.6f, -13.6f, 3.4f, 0xFFFFC233, 90);
+                g.circle(4.6f, -13.6f, 1.5f, 0xFFFFE9A8);
+                g.stroke(5f, -15.5f, 7.5f, -19f, 0.9f, 0x88FFC233);
                 break;
             }
             case BOOMERANG: {
-                g.stroke(-12f, 8f, 0f, -10f, 4f, c);
-                g.stroke(0f, -10f, 12f, 8f, 4f, Painter.withAlpha(c, 190));
-                g.stroke(-12f, 8f, 12f, 8f, 4f, c);
+                // Two tapered wings springing from one elbow, opening to the
+                // right like a thrown boomerang. Both arms are drawn from the
+                // shared corner, so they never cross into an X.
+                g.c.save();
+                g.c.rotate(-32f);
+                g.rrect(-2f, -5.4f, 21f, 10.8f, 5f, c);
+                g.rrect(1f, 1f, 18f, 3.4f, 1.7f, lo);
+                g.c.restore();
+                g.c.save();
+                g.c.rotate(32f);
+                g.rrect(-2f, -5.4f, 21f, 10.8f, 5f, c);
+                g.rrect(1f, 1f, 18f, 3.4f, 1.7f, lo);
+                g.c.restore();
+                g.circle(0f, 0f, 5.2f, c);
+                g.rrect(-4.6f, -2.4f, 5f, 4.8f, 1.8f, WOOD_D);
+                g.stroke(-3.4f, 0f, -0.6f, 0f, 0.9f, WOOD);
+                g.stroke(4f, -9f, 14f, -12.4f, 0.9f, 0x99FFFFFF);
                 break;
             }
             case PISTOL: {
-                g.rrect(-12f, -6f, 24f, 9f, 2.5f, 0xFF4A4A55);
-                g.rrect(-8f, 2f, 8f, 9f, 2f, 0xFF2A2A32);
-                g.rect(10f, -4f, 6f, 4f, c);
+                // Service handgun in profile: slide, frame, angled grip, trigger
+                // guard and sights.
+                poly(g, IRON_D, -6f, 0f, -1f, 8.5f, 6.5f, 8.5f, 6.5f, 0f);
+                g.rrect(-14f, -6.5f, 26f, 5.6f, 1.6f, IRON);
+                g.rrect(-14f, -1f, 20f, 4.4f, 1.2f, 0xFF323A48);
+                g.rrect(11f, -6.5f, 8f, 5.6f, 1.4f, IRON_D);
+                g.rrect(-11f, -8.5f, 3.2f, 2.2f, 0.6f, STEEL_HI);
+                g.rrect(9f, -8.6f, 2.6f, 2.3f, 0.6f, STEEL_HI);
+                g.stroke(1f, -4.6f, 7f, -4.6f, 1.4f, 0xFF14181F);
+                // trigger guard
+                g.stroke(-3f, 3.4f, 0f, 6.6f, 1.3f, IRON);
+                g.stroke(0f, 6.6f, 5f, 6.4f, 1.3f, IRON);
+                g.stroke(2f, 3.4f, 3.4f, 6.2f, 1.2f, STEEL_D);
+                g.rrect(-6.5f, 7.5f, 6f, 2f, 0.8f, GOLD_D);
+                g.stroke(-2f, -7f, 10f, -7f, 0.8f, 0x66FFFFFF);
                 break;
             }
             case ENERGY_BLADE: {
-                g.rrect(-16f, -4f, 10f, 8f, 2.5f, 0xFF384650);
-                g.rect(-6f, -3.2f, 22f, 6.4f, c);
-                g.rect(6f, -1.2f, 14f, 2.4f, Painter.withAlpha(0xFFFFFFFF, 210));
+                // Plasma sword: vented emitter hilt and twin guard fins, then a
+                // blade that keeps its width for most of its length and only
+                // tapers at the very tip. A straight cone read as a party hat.
+                g.rrect(-18f, -3.4f, 14f, 6.8f, 2.6f, IRON);
+                for (int k = 0; k < 3; k++) {
+                    g.rrect(-16f + k * 4f, -2.2f, 2f, 4.4f, 0.8f, IRON_D);
+                }
+                poly(g, c, -5f, -7.5f, -1f, 0f, -5f, 7.5f);
+                poly(g, c, -4f, -4.4f, 11f, -3.6f, 20f, 0f, 11f, 3.6f, -4f, 4.4f);
+                poly(g, hi, -3f, -2.2f, 10f, -1.7f, 15.5f, 0f, 10f, 1.7f, -3f, 2.2f);
+                g.stroke(-2f, 0f, 12f, 0f, 1.2f, 0xFFFFFFFF);
+                glow(g, 6f, 0f, 10f, c, 38);
                 break;
             }
             case KATANA: {
-                g.stroke(-16f, 2f, -7f, 1f, 3.6f, 0xFF2B2430);
-                g.circle(-6.5f, 1f, 3.8f, 0xFFD9A648);
-                g.stroke(-5f, 1f, 8f, -1.5f, 3.4f, c);
-                g.stroke(8f, -1.5f, 18f, -5.5f, 2.8f, Painter.withAlpha(0xFFFFFFFF, 220));
+                // Uchigatana at a classic diagonal: curved single-edged blade
+                // with a hamon line, round tsuba, wrapped tsuka.
+                g.c.save();
+                g.c.rotate(-38f);
+                g.rrect(-19f, -2.1f, 12f, 4.2f, 1.8f, 0xFF23202B);
+                for (int k = 0; k < 3; k++) {
+                    g.stroke(-18f + k * 3.6f, -2f, -15.4f + k * 3.6f, 2f, 1.1f,
+                            0xFFE8DCEB);
+                }
+                g.circle(-19.5f, 0f, 2f, GOLD_D);
+                g.circle(-7.4f, 0f, 4.2f, GOLD);
+                g.circle(-7.4f, 0f, 2.3f, 0xFF6E4E16);
+                poly(g, c, -6f, -2.4f, 6f, -4.4f, 14f, -6.4f, 18f, -5.2f,
+                        12f, 0.2f, 2f, 1.4f, -6f, 2.4f);
+                g.stroke(-4f, -1.6f, 12f, -3.6f, 1.0f, 0xCCFFFFFF);
+                g.c.restore();
                 break;
             }
             case GAUNTLETS: {
-                g.rrect(-13f, -6f, 12f, 11f, 3.5f, c);
-                g.rrect(1f, -9f, 13f, 12f, 4f, c);
-                g.stroke(-11f, -3f, -3f, -3f, 2f, 0xFFFFFFFF);
-                g.stroke(3f, -5f, 12f, -5f, 2f, 0xFFFFFFFF);
+                // Plated fist: steel bracer with two rivet bands, then a heavy
+                // armoured hand whose four knuckle plates are separated by dark
+                // seams so the shape reads as fingers, not a block.
+                g.rrect(-19f, -6.8f, 12f, 13.6f, 3f, IRON);
+                g.rrect(-18f, -5.6f, 10f, 11.2f, 2.6f, mixKeep(c, 0xFF34404F, 0.55f));
+                g.rrect(-16.5f, -7.2f, 2.4f, 14.4f, 1f, GOLD);
+                g.rrect(-10f, -7.2f, 2.4f, 14.4f, 1f, GOLD);
+                g.rrect(-9f, -8.4f, 15f, 15.4f, 3.6f, c);
+                for (int k = 0; k < 4; k++) {
+                    float ky = -6f + k * 4f;
+                    g.rrect(3.2f, ky - 1.8f, 7.4f, 3.6f, 1.6f, hi);
+                    g.rrect(3.2f, ky + 1.2f, 7.4f, 0.9f, 0.4f, lo);
+                }
+                g.rrect(-8f, -8.4f, 11f, 3.4f, 1.6f, lo);
+                g.rrect(-7f, 2.4f, 9f, 5.2f, 2.4f, mixKeep(c, 0xFFFFFFFF, 0.26f));
+                g.circle(-2.6f, 0.6f, 1.2f, STEEL_D);
                 break;
             }
             case BLINK_DAGGER: {
-                g.stroke(-13f, 5f, -5f, 1f, 3.4f, 0xFF283442);
-                g.stroke(-6f, -4f, -3f, 5f, 2.4f, 0xFF8AA2B4);
-                g.stroke(-4f, 0.5f, 14f, -6f, 4.2f, c);
-                g.circle(2f, -2f, 2.2f, 0xFFFFFFFF);
+                // Faceted phase crystal: two-tone blade, twin fang guard, ring
+                // pommel and a sparkle.
+                ringLine(g, -1f, 14.5f, 2.6f, 1.6f, STEEL);
+                g.rrect(-2.4f, 6f, 4.8f, 7f, 1.4f, IRON_D);
+                g.stroke(-2f, 7.5f, 2f, 10f, 1.0f, hi);
+                g.stroke(-2f, 10f, 2f, 12.5f, 1.0f, hi);
+                g.stroke(-2.6f, 5.6f, -8f, 1.6f, 2.2f, hi);
+                g.stroke(2.6f, 5.6f, 8f, 1.6f, 2.2f, hi);
+                poly(g, lo, -5.4f, 4.6f, 0f, -16f, 0f, 4.6f);
+                poly(g, c, 0f, 4.6f, 5.4f, 4.6f, 0f, -16f);
+                g.stroke(0f, 3f, 0f, -10f, 0.9f, 0xCCFFFFFF);
+                g.circle(3.4f, -6.5f, 1.3f, 0xFFFFFFFF);
                 break;
             }
             case CHAIN_HOOK: {
-                g.circle(-12f, 3f, 2.8f, 0xFF8A96A8);
-                g.circle(-6f, 1.5f, 2.8f, 0xFF8A96A8);
-                g.circle(0f, 0f, 2.8f, 0xFF8A96A8);
-                g.stroke(3f, -1f, 14f, -4f, 3.6f, c);
-                g.stroke(14f, -4f, 9f, -11f, 3.2f, c);
-                g.stroke(14f, -4f, 11f, 5f, 3.2f, c);
+                // Winch launcher with chain and a grappling hook whose two
+                // flukes curl back toward the shaft. Straight prongs read as a
+                // tuning fork, so every fluke is built from three short
+                // segments that bend back on themselves.
+                g.rrect(-20f, -4.6f, 14f, 9.2f, 3f, IRON);
+                g.circle(-13f, 0f, 4.4f, STEEL_D);
+                g.circle(-13f, 0f, 1.9f, IRON_D);
+                g.circle(-13f, 0f, 0.9f, STEEL_HI);
+                g.rrect(-7f, -6.4f, 6.6f, 12.8f, 2.4f, c);
+                g.stroke(-1f, -6f, -1f, 6f, 1.2f, hi);
+                for (int k = 0; k < 3; k++) {
+                    g.circle(-5.4f + k * 3.6f, 7.6f + k * 0.6f, 2.1f, STEEL_D);
+                    g.circle(-5.4f + k * 3.6f, 7.6f + k * 0.6f, 0.9f, IRON_D);
+                }
+                g.stroke(-1f, 0f, 6f, 0f, 2.6f, STEEL_HI);
+                // upper fluke: out, up and curling back
+                Path fluke = scratch();
+                fluke.reset();
+                fluke.moveTo(5f, -1f);
+                fluke.lineTo(12f, -8f);
+                fluke.lineTo(13.5f, -14f);
+                fluke.lineTo(10.5f, -14.5f);
+                fluke.lineTo(9f, -9.5f);
+                fluke.lineTo(4f, -3f);
+                fluke.close();
+                g.path(fluke, STEEL);
+                // lower fluke mirrors it
+                fluke.reset();
+                fluke.moveTo(5f, 1f);
+                fluke.lineTo(12f, 8f);
+                fluke.lineTo(13.5f, 14f);
+                fluke.lineTo(10.5f, 14.5f);
+                fluke.lineTo(9f, 9.5f);
+                fluke.lineTo(4f, 3f);
+                fluke.close();
+                g.path(fluke, STEEL);
+                g.circle(6.2f, 0f, 2.2f, STEEL_HI);
                 break;
             }
             case ICE_STAFF: {
-                g.stroke(-15f, 8f, 5f, -4f, 3.4f, 0xFF536B88);
-                g.circle(10f, -7f, 6.2f, c);
-                g.stroke(10f, -14f, 10f, 0f, 2.2f, 0xFFFFFFFF);
-                g.stroke(3f, -7f, 17f, -7f, 2.2f, 0xFFFFFFFF);
+                // Frost staff: iron-banded shaft under a clean six-armed
+                // snowflake. The arms are straight and unbarred so they do not
+                // weave into a web, and a dark diamond core keeps the centre
+                // readable.
+                g.c.save();
+                g.c.rotate(-22f);
+                g.stroke(-21f, 0f, 2f, 0f, 3.6f, 0xFF536B88);
+                g.rrect(-13f, -2.8f, 4.4f, 5.6f, 1.4f, GOLD_D);
+                g.rrect(-6f, -2.8f, 4.4f, 5.6f, 1.4f, GOLD_D);
+                for (int k = 0; k < 6; k++) {
+                    float a = k * 1.047f;
+                    float c1 = (float) Math.cos(a);
+                    float s1 = (float) Math.sin(a);
+                    g.stroke(9f, 0f, 9f + 11f * c1, 11f * s1, 2f, hi);
+                    // a short crossbar at two thirds out, along the arm's normal
+                    g.stroke(9f + 7.4f * c1 - 2.6f * s1, 7.4f * s1 + 2.6f * c1,
+                            9f + 7.4f * c1 + 2.6f * s1, 7.4f * s1 - 2.6f * c1,
+                            1.5f, c);
+                }
+                g.circle(9f, 0f, 4.6f, c);
+                g.circle(9f, 0f, 3.2f, 0xFF1C4A66);
+                poly(g, hi, 9f, -4.6f, 12f, 0f, 9f, 4.6f, 6f, 0f);
+                g.c.restore();
                 break;
             }
             case SCYTHE: {
-                g.stroke(-15f, 8f, 10f, -8f, 3.4f, 0xFF443750);
-                g.stroke(8f, -9f, 16f, 4f, 4.2f, c);
-                g.stroke(16f, 4f, 10f, 12f, 3.0f, Painter.withAlpha(0xFFFFFFFF, 210));
+                // Reaper's scythe: long shaft with a broad crescent blade set
+                // across the top, tapering to a point at the outer tip and
+                // meeting the shaft in a blunt heel.
+                g.c.save();
+                g.c.rotate(-20f);
+                g.stroke(-23f, 4f, 6f, 2f, 3.6f, 0xFF35293F);
+                g.stroke(-23f, 4f, -19f, 4.4f, 3.6f, 0xFF241C2B);
+                g.circle(-23.5f, 4f, 2.2f, 0xFF9D84B7);
+                g.rrect(-6f, -1.4f, 4.6f, 7.4f, 1.6f, 0xFF6E578A);
+                crescent(g, c, 9f, 6f, 19f, 9.5f, -1.72f, 1.62f);
+                crescent(g, hi, 9f, 6f, 17f, 5f, -1.66f, 1.5f);
+                g.circle(24f, -10f, 1.5f, 0xCCFFFFFF);
+                g.c.restore();
                 break;
             }
             case HOVER_BOOTS: {
-                g.rrect(-13f, -10f, 9f, 13f, 2.5f, c);
-                g.rrect(-13f, 0f, 15f, 7f, 2.5f, c);
-                g.rrect(2f, -8f, 9f, 13f, 2.5f, Painter.withAlpha(c, 210));
-                g.rrect(2f, 2f, 15f, 7f, 2.5f, Painter.withAlpha(c, 210));
-                g.circle(-7f, 10f, 3.2f, 0xFFFFD166);
-                g.circle(8f, 12f, 3.2f, 0xFFFFD166);
+                // Jet boot in profile, toe to the right: cuffed shin, ankle,
+                // thick treaded sole and a lit thruster under the heel.
+                poly(g, c, -13f, -13f, 2f, -13f, 3f, -4f, 4f, 3f, 16f, 3f,
+                        16f, 9f, -13f, 9f);
+                g.rrect(-14f, -14.6f, 17f, 4f, 1.8f, IRON);
+                g.rrect(-12f, -11.4f, 13f, 2f, 0.9f, lo);
+                g.rrect(-13f, 9f, 29f, 4.2f, 2f, IRON_D);
+                for (int k = 0; k < 4; k++) {
+                    g.rrect(-11f + k * 7f, 10f, 3.4f, 2.2f, 0.9f, IRON);
+                }
+                g.circle(1f, 5f, 4.4f, IRON);
+                g.circle(1f, 5f, 2.8f, 0xFF7EE8FF);
+                g.circle(1f, 5f, 1.2f, 0xFFFFFFFF);
+                g.stroke(2f, 4f, 10f, 12.5f, 3.2f, 0x99FFB84D);
+                g.stroke(-2f, 5.5f, 6f, 14.5f, 2.4f, 0x88FF8A3D);
+                g.stroke(-10f, -9f, -3f, -9f, 0.9f, 0x66FFFFFF);
                 break;
             }
             case SHURIKEN: {
-                g.stroke(-13f, 0f, 13f, 0f, 4.2f, c);
-                g.stroke(0f, -13f, 0f, 13f, 4.2f, c);
-                g.stroke(-9f, -9f, 9f, 9f, 2.6f, Painter.withAlpha(c, 190));
-                g.stroke(-9f, 9f, 9f, -9f, 2.6f, Painter.withAlpha(c, 190));
-                g.circle(0f, 0f, 3.5f, 0xFF1E293B);
+                // Four-point throwing star with concave edges and a bored
+                // centre, which is what separates it from a plus sign.
+                Path star = scratch();
+                star.moveTo(0f, -16f);
+                star.lineTo(3.4f, -4.4f);
+                star.lineTo(16f, 0f);
+                star.lineTo(3.4f, 4.4f);
+                star.lineTo(0f, 16f);
+                star.lineTo(-3.4f, 4.4f);
+                star.lineTo(-16f, 0f);
+                star.lineTo(-3.4f, -4.4f);
+                star.close();
+                g.path(star, c);
+                poly(g, hi, 0f, -15f, 1.8f, -4f, 15f, 0f, 1.8f, 4f, 0f, 6f,
+                        -1.8f, 4f, -15f, 0f, -1.8f, -4f);
+                g.circle(0f, 0f, 3.6f, IRON_D);
+                g.circle(0f, 0f, 1.6f, 0xFF18202B);
                 break;
             }
             case CROSSBOW: {
-                g.stroke(-14f, 0f, 12f, 0f, 3.6f, 0xFF6B4F35);
-                g.stroke(4f, -12f, 10f, 0f, 3.0f, c);
-                g.stroke(4f, 12f, 10f, 0f, 3.0f, c);
-                g.stroke(4f, -12f, -2f, 0f, 1.3f, 0xFFE8E8E8);
-                g.stroke(4f, 12f, -2f, 0f, 1.3f, 0xFFE8E8E8);
-                g.rect(10f, -1.6f, 7f, 3.2f, 0xFFFFFFFF);
+                // Crossbow seen from above: a wooden stock, a steel prod across
+                // the front, the string drawn back to the nut, and a bolt lying
+                // in the groove. Kept to five solid parts so it reads at card
+                // size instead of collapsing into a bundle of lines.
+                g.rrect(-19f, -2.6f, 33f, 5.2f, 2f, WOOD);
+                g.rrect(-19f, 1.2f, 10f, 5.2f, 2f, WOOD_D);
+                g.rrect(11f, -3.2f, 5f, 6.4f, 1.8f, STEEL_D);
+                // prod: one curved bar across the front of the stock
+                g.stroke(11f, -14f, 14.5f, -7f, 3.2f, c);
+                g.stroke(14.5f, -7f, 14.5f, 7f, 3.6f, c);
+                g.stroke(14.5f, 7f, 11f, 14f, 3.2f, c);
+                g.stroke(13.4f, -13f, 13.4f, 13f, 1f, hi);
+                // string drawn back to a nut on the stock
+                g.stroke(11f, -13.4f, 1f, 0f, 1.2f, STEEL_HI);
+                g.stroke(11f, 13.4f, 1f, 0f, 1.2f, STEEL_HI);
+                // loaded bolt in the groove
+                g.rrect(-2f, -1.3f, 20f, 2.6f, 0.9f, 0xFFEFE6D2);
+                poly(g, STEEL, 16.5f, -3.2f, 22.5f, 0f, 16.5f, 3.2f);
+                g.stroke(-2f, 0f, -6.4f, -2.8f, 1.4f, STEEL);
+                g.stroke(-2f, 0f, -6.4f, 2.8f, 1.4f, STEEL);
+                // trigger below the stock
+                g.stroke(-11f, 3f, -7.4f, 7.4f, 1.4f, STEEL_D);
+                g.stroke(-7.4f, 7.4f, -2.4f, 6.6f, 1.4f, STEEL_D);
                 break;
             }
             case BATTLE_GUITAR: {
-                g.stroke(-4f, 2f, 15f, -11f, 3.0f, 0xFF282032);
-                g.circle(15f, -11f, 2.8f, c);
-                g.stroke(-15f, 4f, -2f, 1f, 5.2f, c);
-                g.stroke(-9f, 14f, -2f, 1f, 5.2f, c);
-                g.circle(-5f, 4f, 2.5f, 0xFFFFFFFF);
+                // Battle guitar, upright: flying-V body with two swept horns, a
+                // bound neck, angled headstock with three tuners a side, pickups
+                // and strings. Upright keeps the neck out of the card corner.
+                // body
+                poly(g, c, -15f, 9f, 15f, 9f, 11f, 18f, -11f, 18f);
+                poly(g, c, -15f, 9f, -11.5f, 1f, -6.5f, 6f);
+                poly(g, c, 15f, 9f, 11.5f, 1f, 6.5f, 6f);
+                poly(g, lo, -11f, 10.4f, 11f, 10.4f, 9f, 13f, -9f, 13f);
+                g.rrect(-6f, 13.4f, 12f, 2.6f, 1f, 0xFF161219);
+                g.rrect(-5f, 16.6f, 10f, 2f, 0.8f, GOLD_D);
+                // neck, frets, headstock
+                g.rrect(-3.4f, -13f, 6.8f, 22f, 1.4f, 0xFF241E2B);
+                g.stroke(-3.4f, -13f, -3.4f, 9f, 1f, GOLD_D);
+                g.stroke(3.4f, -13f, 3.4f, 9f, 1f, GOLD_D);
+                for (int k = 0; k < 4; k++) {
+                    g.stroke(-2.8f, -10f + k * 4.6f, 2.8f, -10f + k * 4.6f, 0.8f,
+                            STEEL_D);
+                }
+                poly(g, 0xFF241E2B, -6.4f, -18.4f, 6.4f, -18.4f, 4.4f, -12.6f,
+                        -4.4f, -12.6f);
+                for (int k = 0; k < 3; k++) {
+                    g.circle(-7.6f, -17.4f + k * 2.6f, 1.3f, STEEL_HI);
+                    g.circle(7.6f, -17.4f + k * 2.6f, 1.3f, STEEL_HI);
+                }
+                // strings
+                g.stroke(-1.6f, -13f, -1.6f, 14f, 0.7f, 0xCCFFFFFF);
+                g.stroke(0f, -13f, 0f, 14f, 0.7f, 0xCCFFFFFF);
+                g.stroke(1.6f, -13f, 1.6f, 14f, 0.7f, 0xCCFFFFFF);
+                g.circle(-11f, 9f, 1.8f, GOLD);
                 break;
             }
             case TRIDENT: {
-                g.stroke(-17f, 0f, 8f, 0f, 3.4f, 0xFF1E4E68);
-                g.stroke(6f, -7f, 6f, 7f, 2.8f, c);
-                g.stroke(6f, -7f, 16f, -7f, 2.6f, c);
-                g.stroke(6f, 0f, 18f, 0f, 3.0f, 0xFFFFFFFF);
-                g.stroke(6f, 7f, 16f, 7f, 2.6f, c);
+                // Sea trident: shaft, a short crossbar, and three long prongs
+                // with the middle one standing proud of the outer pair, each
+                // tipped with a swept barb.
+                g.stroke(-21f, 0f, 2f, 0f, 3.6f, 0xFF1B4D6B);
+                g.rrect(-14f, -2.8f, 4.4f, 5.6f, 1.4f, GOLD);
+                g.rrect(-2f, -9.5f, 3.4f, 19f, 1.6f, c);
+                poly(g, c, 0f, -9.5f, 16f, -8f, 18.5f, -6.6f, 16f, -5.2f, 0f, -5.6f);
+                poly(g, c, 0f, 5.6f, 16f, 5.2f, 18.5f, 6.6f, 16f, 8f, 0f, 9.5f);
+                poly(g, c, 1f, -2.2f, 21.5f, -1.2f, 24.5f, 0f, 21.5f, 1.2f, 1f, 2.2f);
+                poly(g, hi, 2f, -8.8f, 14f, -7.6f, 14f, -6.4f, 2f, -6.4f);
+                poly(g, hi, 2f, -1.8f, 20f, -0.8f, 20f, 0.8f, 2f, 1.8f);
+                poly(g, hi, 2f, 6.4f, 14f, 6.4f, 14f, 7.6f, 2f, 8.8f);
+                // barbs swept back toward the shaft
+                g.stroke(4f, -5.6f, 0.5f, -11f, 1.8f, c);
+                g.stroke(4f, 5.6f, 0.5f, 11f, 1.8f, c);
                 break;
             }
             case PORTAL_GUN: {
-                g.rrect(-13f, -6f, 22f, 10f, 4.5f, 0xFFEFF6FF);
-                g.rrect(-8f, 2f, 7f, 8f, 2f, 0xFF334155);
-                g.circle(11f, -1f, 4.4f, 0xFF38BDF8);
-                g.circle(11f, -1f, 2.2f, c);
+                // Two-portal emitter: white shell, forward ring glowing cyan,
+                // aft ring glowing orange, pressure tank and pistol grip.
+                g.rrect(-15f, -6.5f, 27f, 13f, 5f, 0xFFEDF3FA);
+                g.rrect(-15f, 1.5f, 27f, 3.2f, 1.4f, 0xFFCBD5E1);
+                g.circle(8f, 0f, 5.4f, 0xFF2B3444);
+                g.circle(8f, 0f, 3.8f, 0xFF38BDF8);
+                g.circle(8f, 0f, 1.8f, 0xFFFFFFFF);
+                g.rrect(-13f, -3.4f, 5f, 6.8f, 2.4f, 0xFFFF8C42);
+                g.circle(-15.5f, 0f, 3f, 0x99000000);
+                g.rrect(-8f, 5.6f, 7f, 8f, 2.2f, IRON);
+                g.rrect(-11f, -8.6f, 5f, 3f, 1.2f, 0xFFB7C4D4);
                 break;
             }
             case LASER_GUN: {
-                g.rrect(-14f, -5.5f, 23f, 8.5f, 2.8f, 0xFF283044);
-                g.rrect(-9f, 2f, 7f, 8f, 2f, 0xFF1A202C);
-                g.rect(-4f, -3.2f, 14f, 3.0f, c);
-                g.rect(9f, -2.6f, 8f, 2.2f, 0xFFFFFFFF);
+                // Beam pistol: vented shroud, glowing core strip, heat fins and
+                // an emitter lens with a bloom.
+                g.rrect(-15f, -3.4f, 8f, 6.8f, 2.4f, IRON);
+                g.rrect(-4f, -6.6f, 20f, 7f, 2.2f, 0xFF2E3644);
+                for (int k = 0; k < 3; k++) {
+                    g.rrect(0f + k * 4f, -5.4f, 1.8f, 4.6f, 0.7f, 0xFF151A22);
+                }
+                g.rrect(-2f, -1.4f, 16f, 2.8f, 1.2f, c);
+                g.rrect(14f, -3.6f, 5.6f, 7.2f, 2.4f, IRON_D);
+                glow(g, 19.5f, 0f, 5.4f, c, 90);
+                g.circle(19.5f, 0f, 2.2f, hi);
+                g.circle(19.5f, 0f, 1f, 0xFFFFFFFF);
+                g.rrect(-10f, 3.4f, 6f, 8f, 2f, IRON);
+                g.rrect(-7f, 8.6f, 4f, 2.4f, 1f, c);
+                g.rrect(-13f, -8f, 4.4f, 2.6f, 1f, STEEL_D);
                 break;
             }
             case FLAIL: {
-                g.stroke(-15f, 7f, -2f, -2f, 3.6f, 0xFF5C4738);
-                g.circle(2f, -4f, 2.3f, 0xFF94A3B8);
-                g.circle(7f, -5f, 2.3f, 0xFF94A3B8);
-                g.circle(12f, 2f, 6.8f, c);
-                g.stroke(12f, -8f, 12f, 12f, 2.2f, 0xFFFFFFFF);
-                g.stroke(2f, 2f, 22f, 2f, 2.2f, 0xFFFFFFFF);
+                // Morning star: bound haft, three chain links and a heavy spiked
+                // ball. The spikes are drawn before the ball so they grow out of
+                // it, and they are thick enough to survive card-size rendering.
+                g.c.save();
+                g.c.rotate(-32f);
+                g.stroke(-21f, 0f, -6f, 0f, 4f, WOOD_D);
+                g.stroke(-21f, 0f, -18f, 0f, 4f, STEEL_D);
+                g.rrect(-8f, -3.4f, 4.6f, 6.8f, 1.8f, STEEL);
+                g.circle(-1f, 0f, 2.6f, STEEL_D);
+                g.circle(2.8f, 0f, 2.6f, STEEL);
+                g.circle(6.6f, 0f, 2.6f, STEEL_D);
+                for (int k = 0; k < 6; k++) {
+                    float a = k * 1.047f + 0.5f;
+                    float c1 = (float) Math.cos(a);
+                    float s1 = (float) Math.sin(a);
+                    g.stroke(14f + 4f * c1, 4f * s1, 14f + 12.4f * c1,
+                            12.4f * s1, 4.4f, STEEL);
+                }
+                g.circle(14f, 0f, 8.6f, lo);
+                g.circle(14f, 0f, 7.6f, c);
+                g.circle(11.4f, -3f, 2.8f, hi);
+                g.stroke(9.6f, 4f, 18.4f, 4f, 1.2f, lo);
+                g.c.restore();
                 break;
             }
             case CARDS: {
-                g.rrect(-12f, -8f, 12f, 16f, 2.2f, Painter.withAlpha(c, 185));
-                g.rrect(-4f, -10f, 12f, 16f, 2.2f, 0xFFF8FAFC);
-                g.rrect(-2f, -8f, 8f, 12f, 1.5f, c);
-                g.circle(2f, -2f, 2.4f, 0xFFFFFFFF);
+                // Fanned deck with suit pips and a razor edge highlight.
+                for (int k = 0; k < 3; k++) {
+                    g.c.save();
+                    g.c.rotate(-20f + k * 16f);
+                    g.rrect(-6f, -13f, 12f, 26f, 2f, 0xFFF7FAFF);
+                    g.rrect(-4.4f, -11.4f, 8.8f, 22.8f, 1.4f,
+                            k == 2 ? c : mixKeep(c, 0xFFFFFFFF, 0.55f));
+                    g.line.setColor(k == 2 ? 0xFFFFFFFF : lo);
+                    g.line.setStrokeWidth(0.9f);
+                    g.c.drawCircle(0f, -1f, 3f, g.line);
+                    g.circle(0f, -1f, 1.4f, k == 2 ? 0xFFFFFFFF : lo);
+                    g.c.restore();
+                }
                 break;
             }
             case PICKAXE: {
-                g.stroke(-15f, 9f, 9f, -7f, 3.6f, 0xFF6B4F35);
-                g.stroke(1f, -14f, 15f, 2f, 4.2f, c);
-                g.stroke(1f, -14f, -4f, -10f, 2.8f, 0xFFFFFFFF);
-                g.stroke(15f, 2f, 12f, 7f, 2.8f, 0xFFFFFFFF);
+                // War pick, upright: bound haft, steel collar, a needle-pointed
+                // beak curving down to the right and a short flat adze on the
+                // left. The long taper is what makes it a pick, not a hammer.
+                g.stroke(0f, 18f, 0f, -6f, 4f, WOOD);
+                g.stroke(-2f, 16f, -2f, 12f, 4f, WOOD_D);
+                for (int k = 0; k < 4; k++) {
+                    g.stroke(-1.8f, 8f + k * 3f, 1.8f, 6.4f + k * 3f, 1.1f, 0xFF3E2C18);
+                }
+                g.rrect(-3.6f, -9f, 7.2f, 6.4f, 2f, STEEL_D);
+                poly(g, c, 3f, -8.8f, 9f, -8f, 14.5f, -4.6f, 20.5f, 1.2f,
+                        18.6f, 2.2f, 13f, -3f, 3f, -4.2f);
+                poly(g, hi, 3.4f, -8.2f, 8.6f, -7.4f, 13.6f, -4.2f, 17f, -1.2f,
+                        12f, -4.6f);
+                poly(g, STEEL, -3f, -8.8f, -10.4f, -7.4f, -13.4f, -4.6f, -11.6f, -3f,
+                        -4f, -4.2f);
+                g.stroke(-5f, -6.6f, 8f, -6.4f, 1.3f, STEEL_HI);
+                g.circle(0f, 18.5f, 2.2f, STEEL_D);
                 break;
             }
             case UMBRELLA: {
-                g.stroke(-15f, 8f, 11f, -6f, 2.8f, 0xFF475569);
-                g.stroke(-15f, 8f, -12f, 12f, 2.6f, 0xFFFFD166);
-                g.stroke(1f, -14f, 13f, -7f, 5.2f, c);
-                g.stroke(13f, -7f, 10f, 7f, 5.2f, c);
-                g.stroke(4f, -8f, 10f, 1f, 2.2f, 0xFFFFFFFF);
+                // Open parasol: scalloped canopy with ribs, hooked shaft and
+                // finial. An open canopy is unmistakable; a folded one is not.
+                g.stroke(0f, 8f, 0f, -14f, 2.4f, IRON);
+                poly(g, c, -17f, 1f, -13f, -7f, -6f, -11f, 0f, -12.5f, 6f, -11f,
+                        13f, -7f, 17f, 1f, 10f, -1.5f, 3.4f, -3f, -3.4f, -3f,
+                        -10f, -1.5f);
+                poly(g, hi, -13f, -1f, -9f, -7.4f, -3f, -10f, 0f, -11f, -1f, -3f);
+                for (int k = -1; k <= 1; k++) {
+                    g.stroke(k * 8f, -11f + Math.abs(k) * 2.4f, k * 11f, 0.6f,
+                            1.1f, lo);
+                }
+                g.circle(0f, -14.5f, 2f, GOLD);
+                g.stroke(0f, 8f, -3.6f, 12f, 2.4f, IRON);
+                g.stroke(-3.6f, 12f, -7.4f, 10.5f, 2.4f, IRON);
                 break;
             }
             case SCEPTER: {
-                g.stroke(-16f, 8f, 6f, -4f, 3.4f, 0xFF4A2545);
-                g.circle(11f, -7f, 6.8f, Painter.withAlpha(c, 190));
-                g.circle(11f, -7f, 3.8f, 0xFF48CAE4);
-                g.circle(11f, -7f, 1.8f, 0xFFFFFFFF);
+                // Void scepter: a banded haft, a shallow gold cup, two caging
+                // arms, and a black orb larger than the cup rim, crossed by a
+                // tilted accretion ring. The orb must be the biggest thing on
+                // the scepter, or the card reads as a goblet.
+                g.stroke(0f, 18f, 0f, 1f, 3.8f, 0xFF2C1B45);
+                g.rrect(-3.4f, 3f, 6.8f, 4.4f, 1.6f, GOLD_D);
+                g.rrect(-3.4f, 9.6f, 6.8f, 4f, 1.4f, GOLD_D);
+                g.circle(0f, 18.5f, 2.2f, 0xFF6E578A);
+                poly(g, GOLD, -5.4f, 0.4f, 5.4f, 0.4f, 3.2f, 4.2f, -3.2f, 4.2f);
+                // caging arms behind the orb
+                g.stroke(-4.6f, -0.6f, -8.2f, -13f, 2.2f, GOLD);
+                g.stroke(4.6f, -0.6f, 8.2f, -13f, 2.2f, GOLD);
+                g.circle(-8.2f, -13f, 1.7f, GOLD);
+                g.circle(8.2f, -13f, 1.7f, GOLD);
+                // the void orb, bigger than the cup
+                g.circle(0f, -5.4f, 8.4f, 0x44B5179E);
+                g.circle(0f, -5.4f, 6.8f, 0xFF0E0616);
+                g.circle(-2.4f, -8f, 1.8f, 0x99FFFFFF);
+                g.line.setColor(c);
+                g.line.setStrokeWidth(2.4f);
+                g.c.drawOval(oval(-11.4f, -7.6f, 11.4f, -2.2f), g.line);
+                g.circle(7.4f, -3.6f, 1.5f, c);
                 break;
             }
             case NUNCHUCKS: {
-                g.stroke(-14f, 9f, -3f, -5f, 4.4f, 0xFF7C4D2B);
-                g.stroke(14f, 7f, 4f, -6f, 4.4f, 0xFF7C4D2B);
-                g.stroke(-4.5f, -3.5f, -3f, -5f, 4.4f, c);
-                g.stroke(5.5f, -4f, 4f, -6f, 4.4f, c);
-                g.circle(0.5f, -7.5f, 2.2f, 0xFFE2E8F0);
+                // Two batons on a swivel chain held in a guard V: the visible
+                // gap and links are what make it nunchaku, not two sticks.
+                g.c.save();
+                g.c.rotate(27f);
+                g.stroke(-17f, 0f, -4f, 0f, 5.6f, WOOD_D);
+                g.stroke(-16f, 0f, -5f, 0f, 3.6f, 0xFF9A6236);
+                g.rrect(-15f, -1.9f, 3f, 3.8f, 1.6f, GOLD_D);
+                g.c.restore();
+                g.c.save();
+                g.c.rotate(-27f);
+                g.stroke(4f, 0f, 17f, 0f, 5.6f, WOOD_D);
+                g.stroke(5f, 0f, 16f, 0f, 3.6f, 0xFF9A6236);
+                g.rrect(12f, -1.9f, 3f, 3.8f, 1.6f, GOLD_D);
+                g.c.restore();
+                g.circle(-3.8f, 0f, 2.3f, STEEL);
+                g.circle(0f, 0f, 2.3f, STEEL_HI);
+                g.circle(3.8f, 0f, 2.3f, STEEL);
+                g.circle(-3.8f, 0f, 1f, IRON_D);
+                g.circle(0f, 0f, 1f, IRON_D);
+                g.circle(3.8f, 0f, 1f, IRON_D);
                 break;
             }
             case YOYO: {
-                g.stroke(-14f, 7f, 3f, -1f, 1.8f, 0xFFE2E8F0);
-                g.circle(6f, -2f, 8.5f, c);
-                g.circle(6f, -2f, 5.2f, 0xFF1E293B);
-                g.circle(6f, -2f, 2.3f, 0xFFFFFFFF);
+                // Trick yo-yo: rim, face plate, star decal and the string back
+                // to the finger loop.
+                g.stroke(3f, -6f, 12f, -15f, 1.2f, STEEL_HI);
+                ringLine(g, 12.5f, -16.5f, 2.4f, 1.2f, STEEL);
+                g.circle(0f, 1f, 12f, c);
+                g.circle(0f, 1f, 9.2f, hi);
+                g.circle(0f, 1f, 7.4f, c);
+                g.circle(0f, 1f, 3f, IRON_D);
+                g.circle(0f, 1f, 1.2f, STEEL_HI);
+                g.stroke(-4.4f, -1.4f, 4.4f, 3.4f, 1.1f, 0xFFFFFFFF);
+                g.stroke(-4.4f, 3.4f, 4.4f, -1.4f, 1.1f, 0xFFFFFFFF);
+                g.stroke(-7f, 7f, -2f, 9.4f, 1.4f, 0x66000000);
                 break;
             }
             case PAINT_BRUSH: {
-                g.stroke(-15f, 8f, 4f, -3f, 3.8f, 0xFF8B5E34);
-                g.rrect(2f, -6.5f, 5f, 7f, 1.4f, 0xFFCBD5E1);
-                g.rrect(6f, -8.5f, 10f, 10f, 3.5f, c);
-                g.circle(14f, -6f, 2.8f, 0xFFFF2E63);
-                g.circle(15f, 0f, 2.4f, 0xFFFFD166);
+                // Round brush: lacquered handle, crimped ferrule, splayed
+                // bristles, and three flung paint blobs.
+                g.c.save();
+                g.c.rotate(-38f);
+                g.rrect(-18f, -2.6f, 17f, 5.2f, 2.4f, 0xFF8B5E34);
+                g.rrect(-18f, -1.2f, 15f, 1.6f, 0.8f, 0xFFB8875A);
+                g.rrect(-2f, -3f, 5f, 6f, 1.2f, STEEL);
+                poly(g, c, 3f, -3.4f, 13f, -2.2f, 15f, 0f, 13f, 2.2f, 3f, 3.4f);
+                g.stroke(6f, -0.4f, 13.5f, -0.6f, 1f, hi);
+                g.c.restore();
+                g.circle(-13f, -10f, 2.4f, 0xFFFF2E63);
+                g.circle(-9f, 12f, 1.8f, 0xFFFFD166);
+                g.circle(12f, 10f, 1.4f, 0xFF00F5D4);
                 break;
             }
             case CHAINSAW: {
-                g.rrect(-15f, -6f, 12f, 11f, 2.8f, c);
-                g.rrect(-4f, -4f, 21f, 7.5f, 3.5f, 0xFFCBD5E1);
-                g.stroke(-2f, -4.8f, 15f, -4.8f, 2.0f, 0xFFFFFFFF);
-                g.stroke(-2f, 4.2f, 15f, 4.2f, 2.0f, 0xFFFFFFFF);
+                // Chainsaw in profile with the bar pointing right: compact engine
+                // housing with a top wrap handle and pull start, then a long
+                // guide bar whose full run of teeth makes it unmistakable.
+                g.rrect(-18f, -6f, 14f, 12f, 3f, c);
+                g.rrect(-16.4f, -4.6f, 10.6f, 9.2f, 2.4f, lo);
+                g.rrect(-13f, -8.4f, 7.4f, 3.4f, 1.4f, IRON_D);
+                g.rrect(-16.8f, 2.4f, 6f, 4.4f, 1.6f, 0xFF12181F);
+                g.circle(-11f, 4.6f, 2.6f, IRON);
+                g.stroke(-4f, 0f, 1f, 0f, 1.2f, 0xFF8C99AB);
+                // guide bar, longer than the housing, teeth top and bottom + nose
+                g.rrect(-1f, -3.6f, 23f, 7.2f, 3.4f, STEEL_D);
+                g.rrect(0.4f, -1.8f, 20.4f, 3.6f, 1.8f, 0xFF8C99AB);
+                for (int k = 0; k < 7; k++) {
+                    float tx = 0.6f + k * 3.1f;
+                    g.rect(tx, -5.6f, 1.9f, 1.9f, STEEL_HI);
+                    g.rect(tx, 3.7f, 1.9f, 1.9f, STEEL_HI);
+                }
+                g.rect(21f, -3.6f, 2.6f, 7.2f, STEEL_HI);
+                g.circle(2.4f, 0f, 2.2f, c);
                 break;
             }
             case SNIPER: {
-                g.rrect(-16f, -4f, 15f, 7f, 2f, 0xFF334155);
-                g.stroke(-2f, -1.5f, 18f, -1.5f, 2.8f, 0xFF94A3B8);
-                g.rrect(-6f, -8.5f, 11f, 3.6f, 1.6f, c);
-                g.rrect(-9f, 2f, 5.5f, 7f, 1.6f, 0xFF1E293B);
+                // Bolt-action rifle: long barrel with a muzzle brake, a big
+                // telescopic sight (the shape that says "sniper"), bolt handle
+                // and box magazine.
+                g.rrect(-20f, -1.6f, 33f, 4.4f, 1.8f, 0xFF2E3644);
+                g.rrect(9f, -1.9f, 13f, 1.9f, 0.8f, 0xFF151A22);
+                g.rrect(9f, 1f, 13f, 1.9f, 0.8f, 0xFF151A22);
+                g.rrect(-19f, 1.4f, 11f, 5.4f, 2f, WOOD_D);
+                g.stroke(-17f, 3f, -10f, 5f, 1.1f, WOOD);
+                g.rrect(-6f, -9.8f, 19f, 6f, 2.6f, c);
+                g.rrect(-6f, -9.8f, 19f, 2.4f, 1.2f, lo);
+                g.rrect(-2.6f, -8.6f, 3f, 3.4f, 1f, IRON_D);
+                g.rrect(8f, -8.6f, 3f, 3.4f, 1f, IRON_D);
+                g.circle(12.4f, -6.8f, 3f, hi);
+                g.circle(12.4f, -6.8f, 1.6f, 0xFF14202E);
+                g.circle(-5.4f, -6.8f, 3f, 0xFF14202E);
+                g.stroke(-3f, 2.4f, -8f, 6.4f, 2.2f, IRON);
+                g.circle(-8.6f, 7f, 1.6f, IRON_D);
+                g.rrect(-14f, 5.6f, 6f, 5f, 1.4f, IRON_D);
+                g.stroke(-18f, 0f, 6f, 0f, 0.8f, 0x55FFFFFF);
                 break;
             }
             case TITAN_GAUNTLET: {
-                g.rrect(-11f, -8f, 22f, 16f, 4.8f, c);
-                g.rrect(-8f, -5.5f, 16f, 11f, 3.2f, 0xFFB45309);
-                g.circle(-3f, -3f, 2.1f, 0xFFEF4444);
-                g.circle(2f, -3.5f, 2.1f, 0xFF3B82F6);
-                g.circle(7f, -2.5f, 2.1f, 0xFFA855F7);
-                g.circle(0f, 2.5f, 2.4f, 0xFF10B981);
+                // Cosmic gauntlet: the same clenched fist that carries Fists,
+                // cast in gold, with six set stones across the knuckles and one
+                // huge power stone on the back of the hand.
+                g.rrect(-15f, -5.2f, 8f, 10.4f, 2.6f, GOLD_D);
+                g.stroke(-12f, -3.4f, -12f, 3.4f, 1.4f, GOLD);
+                g.stroke(-9f, -3.4f, -9f, 3.4f, 1.4f, GOLD);
+                g.rrect(-8.5f, -8f, 16f, 16f, 4.2f, GOLD_D);
+                g.rrect(-7.6f, -7.1f, 14.2f, 14.2f, 3.8f, GOLD);
+                int[] gems = {0xFFEF4444, 0xFFF97316, 0xFFFACC15, 0xFF22C55E,
+                        0xFF3B82F6, 0xFFA855F7};
+                for (int k = 0; k < 4; k++) {
+                    float ky = -4.9f + k * 3.3f;
+                    g.circle(6.6f, ky, 1.7f, gems[k]);
+                }
+                g.circle(6.6f, 5f, 1.7f, gems[4]);
+                // power stone on the back of the hand
+                g.circle(-2f, 0.6f, 5.4f, 0xFFFFE59A);
+                g.circle(-2f, 0.6f, 3.6f, 0xFFFFB703);
+                g.circle(-3f, -0.6f, 1.6f, 0xFFFFFFFF);
+                g.stroke(-7f, 7.4f, 9f, 7.4f, 1.2f, GOLD_D);
                 break;
             }
             case WRENCH: {
-                g.stroke(-13f, 5f, 8f, -4f, 4.2f, c);
-                g.rrect(-15f, 3f, 7f, 5f, 2f, 0xFFEF4444);
-                g.circle(10f, -5f, 6.2f, c);
-                g.circle(12.5f, -6.5f, 3.2f, 0xFF0F172A);
+                // Adjustable wrench: red grip, toothed worm gear, then a C-shaped
+                // jaw head. The head is built from three solid bars, so the
+                // opening is always a clean gap rather than overlapping shards.
+                g.c.save();
+                g.c.rotate(-38f);
+                g.rrect(-19f, -3.4f, 16f, 6.8f, 2.8f, 0xFFDC2626);
+                for (int k = 0; k < 3; k++) {
+                    g.stroke(-17f + k * 3.6f, -2.8f, -15.6f + k * 3.6f, 2.8f, 1.2f,
+                            0x77000000);
+                }
+                g.rrect(-5f, -3.8f, 13f, 7.6f, 2f, STEEL);
+                for (int k = 0; k < 4; k++) {
+                    g.stroke(-3f + k * 2.6f, -3.2f, -3f + k * 2.6f, 3.2f, 1f, STEEL_D);
+                }
+                // spine, then upper and lower jaws leaving a gap at the right
+                g.rrect(6.6f, -11.4f, 5.6f, 22.8f, 1.6f, STEEL);
+                g.rrect(9.4f, -11.4f, 11.6f, 4.6f, 1.8f, STEEL);
+                g.rrect(9.4f, 6.8f, 11.6f, 4.6f, 1.8f, STEEL);
+                g.rrect(8.2f, -9.6f, 2f, 3.2f, 0.6f, STEEL_HI);
+                g.rrect(8.2f, 6.4f, 2f, 3.2f, 0.6f, STEEL_HI);
+                g.rrect(7f, -6.8f, 2.6f, 13.6f, 1f, STEEL_D);
+                g.c.restore();
+                g.circle(-14f, 6f, 3f, GOLD);
+                g.circle(-14f, 6f, 1.4f, 0xFF3A2B10);
                 break;
             }
             case FLAMETHROWER: {
-                g.rrect(-15f, -5f, 11f, 10f, 3f, 0xFFDC2626);
-                g.rrect(-4f, -3.5f, 15f, 6.5f, 2f, 0xFF475569);
-                g.circle(14f, -0.5f, 4.8f, c);
-                g.circle(16.5f, -0.5f, 2.6f, 0xFFFFEA70);
+                // Fuel torch: dark lance with a red fuel bottle slung under the
+                // rear half, a wrap grip below, and a flame that grows straight
+                // out of the muzzle. The flame starts inside the nozzle so it
+                // reads as attached fire, not a floating triangle.
+                g.rrect(-19f, -4.4f, 34f, 5.2f, 2.2f, IRON);
+                g.rrect(-19f, -4.4f, 6f, 5.2f, 2.2f, IRON_D);
+                g.rrect(-15f, 0.6f, 9.4f, 13f, 3.2f, 0xFFDC2626);
+                g.rrect(-14f, 2f, 7.4f, 4.4f, 1.8f, 0xFFFCA5A5);
+                g.rrect(-12.6f, 11f, 4.6f, 2.4f, 1f, 0xFFB91C1C);
+                g.stroke(-6f, 3f, -1f, 3f, 1.8f, IRON_D);
+                g.rrect(1f, 1.4f, 4f, 7f, 1.6f, IRON_D);
+                // flared nozzle
+                poly(g, IRON_D, 10f, -3.4f, 15.5f, -5f, 15.5f, 5f, 10f, 3.4f);
+                // flame: outer, mid, core, all overlapping the muzzle
+                poly(g, 0xFFD24A18, 14f, -5.8f, 24f, -2.2f, 26.5f, 0f, 24f, 2.2f,
+                        14f, 5.8f);
+                poly(g, 0xFFFF7A28, 14f, -4f, 21.5f, -1.4f, 23.5f, 0f, 21.5f, 1.4f,
+                        14f, 4f);
+                poly(g, 0xFFFFD166, 14f, -2.2f, 19f, -0.8f, 20f, 0f, 19f, 0.8f,
+                        14f, 2.2f);
+                g.circle(17f, 0f, 1.4f, 0xFFFFF6D6);
+                g.circle(-13f, -6.4f, 1.8f, STEEL_D);
                 break;
             }
             case LIGHT_WHEELS: {
-                g.circle(0f, 0f, 11f, c);
-                g.circle(0f, 0f, 7.2f, 0xFF0F172A);
-                g.stroke(-6f, 0f, 6f, 0f, 2f, 0xFFFFFFFF);
-                g.stroke(0f, -6f, 0f, 6f, 2f, 0xFFFFFFFF);
+                // Chakram pair: two flat rings with four sharp blade fins
+                // around the rim. Concentric rings plus fins is what makes a
+                // chakram; spokes sticking out of a disc looked like a mine.
+                for (int k = 0; k < 4; k++) {
+                    float a = k * 1.5708f + 0.785f;
+                    float c1 = (float) Math.cos(a);
+                    float s1 = (float) Math.sin(a);
+                    // blade fin, three points
+                    poly(g, c, 14f * c1, 14f * s1,
+                            19.5f * c1 - 4.4f * s1, 19.5f * s1 + 4.4f * c1,
+                            22.5f * c1, 22.5f * s1,
+                            19.5f * c1 + 4.4f * s1, 19.5f * s1 - 4.4f * c1);
+                }
+                ringLine(g, 0f, 0f, 14.5f, 4.6f, lo);
+                ringLine(g, 0f, 0f, 14.5f, 3.2f, c);
+                ringLine(g, 0f, 0f, 11.6f, 1.4f, hi);
+                ringLine(g, 0f, 0f, 5.6f, 2.4f, c);
+                g.circle(0f, 0f, 2.2f, 0xFF0F172A);
+                // the second chakram, tilted behind the first
+                g.c.save();
+                g.c.rotate(-28f);
+                ringLine(g, 6f, 6f, 11.4f, 3f, lo);
+                ringLine(g, 6f, 6f, 11.4f, 1.9f, c);
+                g.c.restore();
                 break;
             }
             case SCROLL: {
-                g.rrect(-11f, -7f, 22f, 14f, 3f, c);
-                g.rrect(-13f, -8.5f, 4f, 17f, 2f, 0xFFDC2626);
-                g.rrect(9f, -8.5f, 4f, 17f, 2f, 0xFFDC2626);
-                g.stroke(-5f, 0f, 5f, 0f, 2f, 0xFF1E293B);
+                // Sealed ninja scroll: rolled parchment, two lacquered end
+                // rollers, a red seal on a ribbon, and ink strokes.
+                g.rrect(-13f, -8f, 26f, 16f, 2.4f, 0xFFEFE2C0);
+                g.rrect(-13f, -8f, 26f, 4f, 0.6f, 0xD9FFF9E8);
+                g.rrect(-16f, -10f, 5f, 20f, 2.4f, 0xFFCE3B4C);
+                g.rrect(11f, -10f, 5f, 20f, 2.4f, 0xFFCE3B4C);
+                g.rect(-12f, -10f, 2f, 20f, 0xFF7E1F2B);
+                g.rect(12f, -10f, 2f, 20f, 0xFF7E1F2B);
+                g.stroke(-7f, -3.4f, 7f, -3.4f, 1.4f, 0xFF3A2C20);
+                g.stroke(-7f, 0f, 5f, 0f, 1.4f, 0xFF3A2C20);
+                g.stroke(-7f, 3.4f, 8f, 3.4f, 1.4f, 0xFF3A2C20);
+                g.circle(3f, 0f, 3.6f, c);
+                g.circle(3f, 0f, 1.6f, 0xFFFFE9A8);
                 break;
             }
             case GRIMOIRE: {
-                g.rrect(-10f, -12f, 20f, 24f, 3f, 0xFF4C1D95);
-                g.rrectStroke(-10f, -12f, 20f, 24f, 3f, 1.8f, 0xFFFACC15);
-                g.circle(0f, 0f, 4.5f, c);
-                g.circle(0f, 0f, 2.0f, 0xFFFFFFFF);
+                // Spellbook seen from the front: cover boards, spine, gilt
+                // corners, clasp and a rune stone floating over the pages.
+                g.rrect(-11f, -13f, 22f, 26f, 2.6f, 0xFF3B1E63);
+                g.rrect(-9f, -11f, 18f, 22f, 2f, 0xFF5B2E8F);
+                g.rrect(-11f, -13f, 6f, 26f, 2.4f, GOLD_D);
+                g.rrect(-9f, -13f, 2.6f, 26f, 1.2f, GOLD);
+                for (int k = 0; k < 4; k++) {
+                    g.circle(-5f, -9f + k * 6f, 1.1f, GOLD);
+                }
+                g.rrect(7f, -11f, 4f, 22f, 1.4f, 0x33FFFFFF);
+                g.rrect(7f, -11f, 3.4f, 22f, 1.2f, 0xFFEDE4D2);
+                g.rrect(8.6f, -3.4f, 4f, 2.6f, 0.8f, GOLD);
+                g.circle(-2f, 0f, 5.4f, 0x66FFFFFF);
+                g.circle(-2f, 0f, 3.4f, c);
+                g.circle(-2.6f, -0.8f, 1.4f, 0xFFFFFFFF);
                 break;
             }
             case TWINBLADE: {
-                g.stroke(-18f, 7f, -5f, 2f, 3.8f, c);
-                g.stroke(5f, -2f, 18f, -7f, 3.8f, c);
-                g.stroke(-5f, 2f, 5f, -2f, 3.8f, 0xFFE2E8F0);
-                g.stroke(-17f, 6.5f, -6f, 2.3f, 1.5f, 0xFFFFFFFF);
-                g.stroke(6f, -2.3f, 17f, -6.5f, 1.5f, 0xFFFFFFFF);
+                // Double-ended plasma glaive: central grip, guards both sides,
+                // two mirrored blades with glow.
+                g.rrect(-5f, -3f, 10f, 6f, 2.2f, IRON);
+                g.stroke(-4f, 0f, 4f, 0f, 1f, STEEL_D);
+                g.rrect(-7.4f, -5.6f, 2.6f, 11.2f, 1.2f, GOLD);
+                g.rrect(4.8f, -5.6f, 2.6f, 11.2f, 1.2f, GOLD);
+                glow(g, 12f, 0f, 7f, c, 55);
+                glow(g, -12f, 0f, 7f, c, 55);
+                poly(g, c, 7.4f, -3.4f, 18.5f, -1.1f, 18.5f, 1.1f, 7.4f, 3.4f);
+                poly(g, c, -7.4f, -3.4f, -18.5f, -1.1f, -18.5f, 1.1f, -7.4f, 3.4f);
+                poly(g, hi, 8f, -1.4f, 17f, -0.5f, 17f, 0.5f, 8f, 1.4f);
+                poly(g, hi, -8f, -1.4f, -17f, -0.5f, -17f, 0.5f, -8f, 1.4f);
                 break;
             }
             case TONFA: {
-                g.stroke(-13f, -2f, 13f, -2f, 4.2f, 0xFF334155);
-                g.stroke(-12f, -2f, 12f, -2f, 2.2f, c);
-                g.stroke(-4f, -2f, -4f, 6f, 3.6f, 0xFF1E293B);
-                g.stroke(-10f, 5f, 12f, 5f, 3.8f, c);
+                // Tonfa pair: the main nightstick with its 90-degree side handle
+                // near the butt (the defining detail), plus the off-hand baton.
+                g.rrect(-17f, -3f, 30f, 6f, 2.6f, 0xFF2E3644);
+                g.rrect(-16f, -1.6f, 27f, 3.2f, 1.4f, c);
+                g.rrect(-9f, 2.6f, 4.6f, 12f, 2.2f, IRON_D);
+                g.rrect(-8.4f, 3.4f, 3.4f, 10.4f, 1.6f, c);
+                g.circle(13f, 0f, 2.6f, STEEL_HI);
+                g.circle(-16.6f, 0f, 2.2f, STEEL_D);
+                g.c.save();
+                g.c.rotate(24f);
+                g.rrect(-13f, 11f, 19f, 4.6f, 1.9f, 0xFF2E3644);
+                g.rrect(-12f, 12.2f, 17f, 2.2f, 1f, c);
+                g.c.restore();
                 break;
             }
             case POTION: {
-                g.circle(0f, 3f, 8.8f, 0xCCF8FAFC);
-                g.circle(0f, 3.5f, 6.8f, c);
-                g.rrect(-3.5f, -10.5f, 7f, 6f, 1.5f, 0xFFE2E8F0);
-                g.rrect(-2.5f, -13f, 5f, 3f, 1f, 0xFFB45309);
-                g.circle(-2.2f, 1.5f, 2.0f, 0xFFFFFFFF);
+                // Alchemist flask: bulging glass body, corked neck, liquid with
+                // a bubble, and a drip. The silhouette is the round-bottom boil.
+                g.circle(0f, 4f, 10f, 0xCCEAF4FF);
+                g.circle(0f, 4f, 8.6f, c);
+                g.circle(0f, 4f, 6.2f, mixKeep(c, 0xFFFFFFFF, 0.25f));
+                g.rrect(-3.2f, -9f, 6.4f, 7f, 1.4f, 0xCCEAF4FF);
+                g.rrect(-4.4f, -11.6f, 8.8f, 3f, 1.2f, WOOD_D);
+                g.stroke(-5.2f, 1.2f, -3.4f, -5f, 1.2f, 0x99FFFFFF);
+                g.circle(2.4f, 6.4f, 1.6f, 0x99FFFFFF);
+                g.circle(-2f, 2f, 1f, 0x66FFFFFF);
+                g.circle(9f, -10.5f, 1.8f, c);
+                g.circle(-9.5f, 12f, 1.3f, c);
                 break;
             }
             case BELL: {
-                g.stroke(-14f, 6f, 0f, -2f, 3.4f, 0xFF78350F);
-                g.rrect(0f, -8f, 14f, 15f, 5.5f, c);
-                g.rect(10f, -9f, 4.5f, 17f, 0xFFFDE68A);
-                g.circle(14.5f, 0f, 2.8f, 0xFFFFFFFF);
+                // Bronze bell: crown loop, flared skirt with a thick rim and the
+                // clapper swinging under the mouth.
+                ringLine(g, 0f, -12.5f, 2.8f, 1.6f, GOLD_D);
+                poly(g, c, -2.6f, -11f, 2.6f, -11f, 4.6f, 2f, 11f, 7.4f, 13f, 10.6f,
+                        -13f, 10.6f, -11f, 7.4f, -4.6f, 2f);
+                poly(g, hi, -2.2f, -10f, -0.4f, -10f, -1.4f, 9.4f, -4.4f, 9.4f);
+                g.rrect(-13.4f, 9.4f, 26.8f, 3.4f, 1.4f, GOLD_D);
+                g.stroke(-11f, 9.6f, 11f, 9.6f, 1f, GOLD);
+                g.stroke(-3.4f, -6f, -3.4f, 6f, 1.1f, lo);
+                g.circle(0f, 14.5f, 2.6f, GOLD);
+                g.stroke(-9f, 5f, -6f, 5f, 1.1f, lo);
                 break;
             }
             case ROCKET: {
-                g.rrect(-16f, -4.5f, 26f, 9f, 2.5f, 0xFF334155);
-                g.rrect(-6f, 4f, 5f, 6f, 1.5f, 0xFF1E293B);
-                g.rrect(10f, -3.5f, 7f, 7f, 3f, c);
-                g.circle(16f, 0f, 2.2f, 0xFFFFEA70);
+                // Rocket launcher with a live rocket in the tube: venturi at the
+                // back, warhead cone and fins out front, grip and sight under.
+                g.rrect(-17f, -5f, 33f, 10f, 3f, 0xFF3B4657);
+                g.rrect(-17f, -5f, 10f, 10f, 3f, 0xFF25303D);
+                g.rrect(-11f, -3.4f, 12f, 1.6f, 0.8f, c);
+                g.rrect(-16f, 4.6f, 6f, 3.2f, 1.4f, IRON);
+                poly(g, c, 16f, -5f, 22.5f, 0f, 16f, 5f);
+                poly(g, hi, 16f, -2.4f, 20f, 0f, 16f, 2.4f);
+                g.rrect(13f, -6.2f, 3.4f, 1.8f, 0.7f, STEEL_D);
+                g.rrect(13f, 4.4f, 3.4f, 1.8f, 0.7f, STEEL_D);
+                g.circle(-13f, 0f, 3.4f, IRON_D);
+                g.circle(-13f, 0f, 1.6f, 0xFF1A1F26);
+                g.rrect(-8f, 5f, 6f, 7f, 1.8f, IRON_D);
+                g.rrect(1f, -9.4f, 9f, 4f, 1.6f, IRON);
+                g.stroke(3f, -8.6f, 8f, -8.6f, 1f, c);
                 break;
             }
             case WHIP: {
-                g.rrect(-16f, 3f, 8f, 4.5f, 2f, 0xFF334155);
-                g.stroke(-9f, 5f, 1f, -6f, 3.2f, c);
-                g.stroke(1f, -6f, 11f, 3f, 2.6f, c);
-                g.stroke(11f, 3f, 17f, -5f, 2.0f, 0xFFFFFFFF);
+                // Plasma whip: wrapped handle with a wrist strap and a lash that
+                // arcs in a real curve, tapering as it goes, with a hot core and
+                // a bright tip. A zigzag reads as lightning, not a whip.
+                g.rrect(-19f, -3.2f, 13f, 6.4f, 2.6f, 0xFF7C4D2B);
+                g.stroke(-17f, -2.6f, -8f, 2.6f, 1.1f, 0xFF3E2C18);
+                g.stroke(-17f, 2.6f, -8f, -2.6f, 1.1f, 0xFF3E2C18);
+                g.rrect(-7.2f, -2.4f, 3.4f, 4.8f, 1.4f, GOLD_D);
+                g.stroke(-18f, 3f, -21f, 8f, 1.6f, 0xFF3E2C18);
+                // the lash: a quarter-sine arc, drawn thick to thin
+                float px = -4f;
+                float py = 0f;
+                for (int k = 1; k <= 8; k++) {
+                    float t = k / 8f;
+                    float lashX = -4f + 24f * t;
+                    float lashY = -12f * (float) Math.sin(t * 2.5f) + 7f * t;
+                    g.stroke(px, py, lashX, lashY, 3.6f - 2.6f * t, c);
+                    g.stroke(px, py, lashX, lashY, 1.4f - 0.9f * t, hi);
+                    px = lashX;
+                    py = lashY;
+                }
+                g.circle(px, py, 2.4f, 0xFFFFE9A8);
+                g.circle(px, py, 1.2f, 0xFFFFFFFF);
                 break;
             }
             case METEOR_STAFF: {
-                g.stroke(-16f, 8f, 6f, -4f, 3.4f, 0xFF7C2D12);
-                g.circle(10f, -6f, 7.2f, 0x55FB923C);
-                g.circle(10f, -6f, 4.6f, c);
-                g.circle(10f, -6f, 2.2f, 0xFFFFFFFF);
+                // Solar staff: dark ironwood haft under a sun medallion with a
+                // dark rim, alternating long and short rays, and a molten core.
+                // The rim is what keeps the disc from vanishing against a
+                // light card.
+                g.c.save();
+                g.c.rotate(-30f);
+                g.stroke(-21f, 0f, 6f, 0f, 4.2f, 0xFF4A2A16);
+                g.rrect(-14f, -3f, 4.4f, 6f, 1.4f, 0xFFB45309);
+                g.rrect(-7f, -3f, 4.4f, 6f, 1.4f, 0xFFB45309);
+                for (int k = 0; k < 8; k++) {
+                    float a = k * 0.785f;
+                    float c1 = (float) Math.cos(a);
+                    float s1 = (float) Math.sin(a);
+                    float inner = 8.4f;
+                    float outer = (k % 2 == 0) ? 13.4f : 11.2f;
+                    g.stroke(14f + inner * c1, inner * s1,
+                            14f + outer * c1, outer * s1, 2.2f, 0xFFFACC15);
+                }
+                g.circle(14f, 0f, 9f, 0xFF7C3A0B);
+                g.circle(14f, 0f, 8f, c);
+                g.circle(14f, 0f, 5f, 0xFFFFD166);
+                g.circle(14f, 0f, 2.4f, 0xFFFFF6D6);
+                g.circle(12.4f, -2.2f, 1.4f, 0xFFFFFFFF);
+                g.c.restore();
+                g.circle(-15f, -9f, 1.5f, 0xFFFFB347);
+                g.circle(-18f, 3f, 1.1f, 0xFFFF7A3D);
                 break;
             }
             case TESLA_COIL: {
-                g.rrect(-15f, -5f, 20f, 10f, 2.5f, 0xFF1E293B);
-                g.stroke(-8f, -6.5f, -8f, 6.5f, 2.2f, 0xFFFACC15);
-                g.stroke(-2f, -6.5f, -2f, 6.5f, 2.2f, 0xFFFACC15);
-                g.stroke(5f, -3.5f, 15f, -3.5f, 2.4f, c);
-                g.stroke(5f, 3.5f, 15f, 3.5f, 2.4f, c);
-                g.circle(15.5f, 0f, 4.2f, c);
-                g.circle(15.5f, 0f, 1.9f, 0xFFFFFFFF);
+                // Arc cannon: a dark receiver with copper coil windings, a twin
+                // prong emitter, and a live arc jumping between the prongs.
+                g.rrect(-17f, -4.6f, 16f, 9.2f, 3f, 0xFF2B3441);
+                for (int k = 0; k < 3; k++) {
+                    g.rrect(-15f + k * 4.4f, -6.4f, 3.4f, 12.8f, 1.4f, 0xFFB87333);
+                    g.rrect(-14.4f + k * 4.4f, -6.4f, 1.2f, 12.8f, 0.6f, 0xFFE8A87C);
+                }
+                g.rrect(-1f, -2.6f, 6f, 5.2f, 1.8f, IRON);
+                // two prongs forming a gap
+                poly(g, STEEL, 5f, -2.6f, 16f, -8.4f, 18f, -5.6f, 9f, -0.6f);
+                poly(g, STEEL, 5f, 2.6f, 16f, 8.4f, 18f, 5.6f, 9f, 0.6f);
+                glow(g, 15f, 0f, 6.4f, c, 90);
+                g.stroke(13f, -5f, 16.5f, -1.2f, 1.3f, 0xFFFFFFFF);
+                g.stroke(16.5f, -1.2f, 13.4f, 1.4f, 1.3f, 0xFFFFFFFF);
+                g.stroke(13.4f, 1.4f, 16.5f, 4.6f, 1.3f, 0xFFFFFFFF);
+                g.rrect(-12f, 5.4f, 9f, 3.2f, 1.2f, IRON_D);
+                g.rrect(-9.4f, -9.4f, 4f, 3f, 1.2f, 0xFFB87333);
                 break;
             }
             case VORTEX_BLADE: {
-                g.stroke(-16f, 7f, 16f, -7f, 4.2f, c);
-                g.stroke(-14f, 6f, 14f, -6f, 1.6f, 0xFFFFFFFF);
-                g.circle(0f, 0f, 7.5f, 0x5522D3EE);
-                g.circle(0f, 0f, 4.2f, 0xFF22D3EE);
-                g.circle(0f, 0f, 1.8f, 0xFFFFFFFF);
+                // Cyclone saber held blade-up: ribbed hilt, a straight plasma
+                // blade, and a spinning vortex ring clamped around the blade.
+                g.rrect(-3.4f, 6f, 6.8f, 13f, 2.6f, IRON);
+                for (int k = 0; k < 3; k++) {
+                    g.rrect(-2.2f, 7.4f + k * 3.6f, 4.4f, 1.6f, 0.7f, IRON_D);
+                }
+                g.rrect(-6f, 3.4f, 12f, 3f, 1.4f, GOLD);
+                poly(g, c, -3.4f, 3.4f, -1.4f, -18f, 1.4f, -18f, 3.4f, 3.4f);
+                poly(g, hi, -1.4f, 2f, -0.7f, -15f, 0.7f, -15f, 1.4f, 2f);
+                glow(g, 0f, -8f, 9f, c, 60);
+                ringLine(g, 0f, -8f, 8.4f, 2.6f, c);
+                ringLine(g, 0f, -8f, 8.4f, 0.9f, 0xEEFFFFFF);
+                g.circle(0f, -8f, 2.8f, 0xFFFFFFFF);
+                g.stroke(-7.4f, -1f, -10.4f, 4f, 1.4f, c);
+                g.stroke(7.4f, -1f, 10.4f, 4f, 1.4f, c);
                 break;
             }
             default: {
-                g.circle(0f, 0f, 8f, c);
+                // A weapon added without art still shows its own colours: the
+                // old shared "chevrons" glyph made unrelated weapons look alike.
+                g.circle(0f, 0f, 9f, c);
+                g.circle(0f, 0f, 4.4f, hi);
+                g.stroke(-13f, 0f, -9f, 0f, 2.4f, c);
+                g.stroke(9f, 0f, 13f, 0f, 2.4f, c);
                 break;
             }
         }
         g.c.restore();
         g.reset();
+    }
+
+    /** Lazily created scratch path for the icon art; never allocated per frame. */
+    private static Path iconPath;
+
+    private static Path scratch() {
+        if (iconPath == null) {
+            iconPath = new Path();
+        }
+        iconPath.reset();
+        return iconPath;
+    }
+
+    /** Filled polygon through flat (x, y) pairs, sharing the scratch path. */
+    private static void poly(Painter g, int color, float... xy) {
+        Path p = scratch();
+        p.moveTo(xy[0], xy[1]);
+        for (int i = 2; i + 1 < xy.length; i += 2) {
+            p.lineTo(xy[i], xy[i + 1]);
+        }
+        p.close();
+        g.path(p, color);
+    }
+
+    /**
+     * Filled crescent: an outer arc of radius rOuter over [a0, a0 + sweep],
+     * closed by an inner arc that meets the outer one in a point at both tips.
+     * Built from straight segments because the path helper here is flat.
+     */
+    private static void crescent(Painter g, int color, float cx, float cy,
+                                 float rOuter, float width, float a0, float sweep) {
+        final int SEG = 7;
+        Path p = scratch();
+        for (int i = 0; i <= SEG; i++) {
+            float t = i / (float) SEG;
+            float a = a0 + sweep * t;
+            float x = cx + rOuter * (float) Math.cos(a);
+            float y = cy + rOuter * (float) Math.sin(a);
+            if (i == 0) {
+                p.moveTo(x, y);
+            } else {
+                p.lineTo(x, y);
+            }
+        }
+        for (int i = SEG; i >= 0; i--) {
+            float t = i / (float) SEG;
+            float a = a0 + sweep * t;
+            float r = rOuter - width * (float) Math.sin(Math.PI * t);
+            p.lineTo(cx + r * (float) Math.cos(a), cy + r * (float) Math.sin(a));
+        }
+        p.close();
+        g.path(p, color);
+    }
+
+    /** Soft additive-looking halo; Canvas here has no blend modes. */
+    private static void glow(Painter g, float x, float y, float r, int color, int alpha) {
+        g.circle(x, y, r, Painter.withAlpha(color, alpha));
+        g.circle(x, y, r * 0.62f, Painter.withAlpha(color, Math.min(255, alpha + 45)));
+    }
+
+    private static void ringLine(Painter g, float x, float y, float r, float width, int color) {
+        g.line.setColor(color);
+        g.line.setStrokeWidth(width);
+        g.c.drawCircle(x, y, r, g.line);
+    }
+
+    private static RectF ovalRect;
+
+    private static RectF oval(float l, float t, float r, float b) {
+        if (ovalRect == null) {
+            ovalRect = new RectF();
+        }
+        ovalRect.set(l, t, r, b);
+        return ovalRect;
+    }
+
+    /** mix() but keeping `a`'s alpha, so a dimmed card stays dim. */
+    private static int mixKeep(int a, int b, float t) {
+        int rgb = Painter.mix(a | 0xFF000000, b | 0xFF000000, t);
+        return (rgb & 0x00FFFFFF) | (a & 0xFF000000);
     }
 
     /**

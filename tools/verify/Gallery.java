@@ -1,0 +1,175 @@
+import android.graphics.Canvas;
+import com.arena.duelist.*;
+import raster.RasterDump;
+
+/**
+ * Renders the whole weapon catalogue so the art can actually be looked at.
+ *
+ * The arsenal grid and the fighters are the only two places weapons appear, and
+ * neither can be judged from a hitbox test. This probe draws, at large scale:
+ *
+ *   1. every catalogue icon exactly as the arsenal card draws it, and
+ *   2. every held weapon as a fighter carries it, in the combat pose.
+ *
+ * Both go through the real drawing code into a display list, which
+ * tools/verify/render_menu.py rasterises with Pillow.
+ *
+ * Usage: java Gallery <outDir> [cols]
+ */
+public final class Gallery {
+
+    private static RasterDump dump;
+
+    private static void begin(String dir, String name, int w, int h) {
+        try {
+            dump = new RasterDump(dir + "/" + name + ".txt", w, h);
+            Canvas.SINK = dump;
+        } catch (Exception e) {
+            throw new RuntimeException(e);
+        }
+    }
+
+    private static void end() {
+        dump.close();
+        Canvas.SINK = null;
+    }
+
+    /** Field for `--icons`: the same call the arsenal card makes. */
+    public static void icons(String dir) {
+        final int COLS = 5, ROWS = 5;         // 24 cards per sheet
+        final float CELL = 132f;              // virtual units per cell
+        final int PER = COLS * ROWS;
+        final int sheets = (Weapons.COUNT + PER - 1) / PER;
+
+        for (int sheet = 0; sheet < sheets; sheet++) {
+            int w = (int) (CELL * COLS), h = (int) (CELL * ROWS);
+            begin(dir, String.format("icons-%d", sheet), w, h);
+            Painter g = new Painter(new Canvas());
+
+            for (int i = 0; i < PER; i++) {
+                int idx = sheet * PER + i;
+                if (idx >= Weapons.COUNT) {
+                    break;
+                }
+                int cx0 = (int) ((i % COLS) * CELL);
+                int cy0 = (int) ((i / COLS) * CELL);
+
+                // card plate, so the icon is judged on the surface it ships on
+                g.rrect(cx0 + 5f, cy0 + 5f, CELL - 10f, CELL - 10f, 10f, 0xFF16203A);
+                g.rrectStroke(cx0 + 5f, cy0 + 5f, CELL - 10f, CELL - 10f, 10f, 1.4f, 0xFF2A3A5C);
+
+                float cx = cx0 + CELL / 2f;
+                float cy = cy0 + CELL * 0.42f;
+                // The arsenal passes s = min(1.15, cardW/84); a real card is
+                // ~140 units wide, so this is the shipped size, doubled for
+                // inspection.
+                Weapons.icon(g, idx, cx, cy, 2.1f, Weapons.DEFS[idx].color);
+
+                g.size(11f);
+                g.textCenter(Weapons.DEFS[idx].name, cx, cy0 + CELL - 26f, 0xFFE6EDF7);
+                g.size(9f);
+                g.textCenter("#" + idx, cx, cy0 + CELL - 13f, 0xFF7A8AA6);
+            }
+            g.reset();
+            end();
+            System.out.println("wrote icons-" + sheet);
+        }
+    }
+
+    /** Every weapon as a fighter holds it, hands on a plain backdrop. */
+    public static void held(String dir) {
+        final int COLS = 5, ROWS = 5;
+        final float CELL = 170f;
+        final int PER = COLS * ROWS;
+        final int sheets = (Weapons.COUNT + PER - 1) / PER;
+
+        for (int sheet = 0; sheet < sheets; sheet++) {
+            int w = (int) (CELL * COLS), h = (int) (CELL * ROWS);
+            begin(dir, String.format("held-%d", sheet), w, h);
+            Painter g = new Painter(new Canvas());
+
+            int slot = 0;
+            for (int i = 0; i < PER; i++) {
+                int idx = sheet * PER + i;
+                if (idx >= Weapons.COUNT) {
+                    break;
+                }
+                if (idx == Weapons.FIST || idx == Weapons.GAUNTLETS
+                        || idx == Weapons.HOVER_BOOTS || idx == Weapons.TITAN_GAUNTLET) {
+                    // drawn by the arm rig rather than drawWeapon
+                    continue;
+                }
+                int cx0 = (int) ((slot % COLS) * CELL);
+                int cy0 = (int) ((slot / COLS) * CELL);
+                slot++;
+                g.rrect(cx0 + 4f, cy0 + 4f, CELL - 8f, CELL - 8f, 10f, 0xFF101A2E);
+
+                Fighter f = new Fighter(0, "P1", 0f, 0f, false);
+                f.giveWeapon(idx);
+                f.weaponAngle = 0f;          // held out horizontally, as in a swing
+                f.anim = 0.4f;
+
+                g.c.save();
+                g.c.translate(cx0 + CELL * 0.30f, cy0 + CELL * 0.50f);
+                float k = 2.35f;
+                g.c.scale(k, k);
+                f.drawWeaponProbe(g);
+                g.c.restore();
+                g.reset();
+
+                g.size(11f);
+                g.textCenter(Weapons.DEFS[idx].name, cx0 + CELL / 2f, cy0 + CELL - 8f, 0xFFE6EDF7);
+            }
+            g.reset();
+            end();
+            System.out.println("wrote held-" + sheet);
+        }
+    }
+
+    /**
+     * A big single-cell view of the named weapons, for judging fine detail
+     * (a barb, a chain link, a gem) that is invisible at card size.
+     */
+    public static void zoom(String dir, String csv) {
+        String[] names = csv.split(",");
+        final float CELL = 210f;
+        begin(dir, "zoom", (int) CELL, (int) (CELL * names.length));
+        Painter g = new Painter(new Canvas());
+        for (int i = 0; i < names.length; i++) {
+            int idx = -1;
+            for (int k = 0; k < Weapons.COUNT; k++) {
+                if (Weapons.DEFS[k].name.equalsIgnoreCase(names[i].trim())) {
+                    idx = k;
+                    break;
+                }
+            }
+            if (idx < 0) {
+                System.out.println("unknown weapon " + names[i]);
+                continue;
+            }
+            float cy0 = CELL * i;
+            g.rrect(4f, cy0 + 4f, CELL - 8f, CELL - 8f, 10f, 0xFF16203A);
+            Weapons.icon(g, idx, CELL / 2f, cy0 + CELL * 0.46f, 4.4f,
+                    Weapons.DEFS[idx].color);
+            g.size(12f);
+            g.textCenter(Weapons.DEFS[idx].name, CELL / 2f, cy0 + CELL - 12f, 0xFFE6EDF7);
+        }
+        g.reset();
+        end();
+        System.out.println("wrote zoom");
+    }
+
+    public static void main(String[] args) {
+        String dir = args.length > 0 ? args[0] : "/tmp/gallery";
+        new java.io.File(dir).mkdirs();
+        if (args.length > 2 && args[1].equals("zoom")) {
+            zoom(dir, args[2]);
+            return;
+        }
+        icons(dir);
+        held(dir);
+    }
+
+    private Gallery() {
+    }
+}
