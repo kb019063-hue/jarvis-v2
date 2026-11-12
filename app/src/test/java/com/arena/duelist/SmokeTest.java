@@ -31,7 +31,13 @@ import java.io.InputStream;
  */
 @RunWith(RobolectricTestRunner.class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = 33, manifest = Config.NONE)
+// xhdpi is part of the contract, not decoration: the touch-control layout sizes
+// itself in dp (STICK_RADIUS_DP and friends resolved against displayDensity /
+// scale) so that a real phone keeps the historic 74-unit joystick. Robolectric
+// otherwise defaults to mdpi, which shrinks every control by 25%, and the
+// literal pixel gestures below then land outside the hit areas -- the stick
+// never reads as deflected, so whip and double-nudge evades silently die.
+@Config(sdk = 33, manifest = Config.NONE, qualifiers = "xhdpi")
 public class SmokeTest {
 
     private static final int SCREEN_W = 1600;
