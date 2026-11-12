@@ -59,15 +59,20 @@ untouched — `Balance` still measures a `1.9x` fair-TTK spread.
 The weapons moved, too. The bow now has a real draw cycle: it loads during the
 recovery window and sits visibly at full draw until the arrow is loosed, the
 drawing hand rides the string nock, the limbs bend with the pull and whip forward
-past rest on release, and the nocked arrow points where the shot will go. As with
-the rest of this pass the draw is presentation only — `WeaponHandling` runs the
-same duel twice, once with the draw forced to full on every frame, and the arrows
-still leave on exactly the same frames.
+past rest on release, and the nocked arrow points where the shot will go. The
+pistol's slide blows back off the barrel and ejects a casing on every shot before
+returning to battery, and the crossbow's string springs forward and is winched
+back, with its recurve prod flexing as it is cocked. As with the rest of this
+pass all of it is presentation only — `WeaponHandling` fires whole magazines
+twice, once with the draw and recoil pinned to their extremes on every frame, and
+the shots still leave on exactly the same frames.
 
 The whole catalogue is rendered on every CI-free review pass by
 `tools/headless/probe Gallery`; see
 [the two sheets](docs/screenshots/weapon-art-sheet-1.png),
-[the bow draw cycle](docs/screenshots/bow-draw-cycle.png) and
+[the bow draw cycle](docs/screenshots/bow-draw-cycle.png),
+[the pistol slide cycle](docs/screenshots/pistol-slide-cycle.png),
+[the crossbow string cycle](docs/screenshots/crossbow-string-cycle.png) and
 [implementation notes](docs/IMPLEMENTATION-0.4.7.md).
 
 ## Controls

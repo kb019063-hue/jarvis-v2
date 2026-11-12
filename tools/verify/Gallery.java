@@ -221,6 +221,76 @@ public final class Gallery {
         bowRelease(dir);
     }
 
+    /**
+     * The mechanisms of the two firearms, frame by frame: the pistol's slide
+     * blowing back and returning to battery with the casing flung clear, and the
+     * crossbow's string springing forward and being hauled back.
+     */
+    public static void firearms(String dir) {
+        final float[] ts = {99f, 0f, 0.03f, 0.07f, 0.12f, 0.20f};
+        final String[] labels = {"ready", "shot", "+3f", "+7f", "+12f", "+20f"};
+        final float CELL = 340f;
+        begin(dir, "firearm-pistol", (int) (CELL * ts.length), (int) CELL);
+        Painter g = new Painter(new Canvas());
+        for (int i = 0; i < ts.length; i++) {
+            float cx0 = CELL * i;
+            g.rrect(cx0 + 4f, 4f, CELL - 8f, CELL - 8f, 10f, 0xFF101A2E);
+            Fighter f = new Fighter(0, "P1", 0f, 0f, false);
+            f.giveWeapon(Weapons.PISTOL);
+            f.weaponAngle = 0f;
+            f.anim = 0.4f;
+            f.shotT = ts[i];
+            g.c.save();
+            g.c.translate(cx0 + CELL * 0.30f, CELL * 0.48f);
+            g.c.scale(7.5f, 7.5f);
+            f.drawWeaponAt(g, 0f, 0f);
+            g.c.restore();
+            g.reset();
+            g.size(11f);
+            g.textCenter(labels[i], cx0 + CELL / 2f, CELL - 22f, 0xFFE6EDF7);
+            g.size(10f);
+            g.textCenter(String.format("kick %.2f", f.weaponKick()),
+                    cx0 + CELL / 2f, CELL - 9f, 0xFF7A8AA6);
+        }
+        g.reset();
+        end();
+        System.out.println("wrote firearm-pistol");
+
+        // the crossbow also gets its reload, which is most of its life
+        final float[] ts2 = {99f, 0f, 0.03f, 0.07f, 0.12f, 0.20f, 99f};
+        final String[] labels2 = {"ready", "shot", "+3f", "+7f", "+12f", "+20f", "reloading"};
+        begin(dir, "firearm-crossbow", (int) (CELL * ts2.length), (int) CELL);
+        g = new Painter(new Canvas());
+        for (int i = 0; i < ts2.length; i++) {
+            float cx0 = CELL * i;
+            g.rrect(cx0 + 4f, 4f, CELL - 8f, CELL - 8f, 10f, 0xFF101A2E);
+            Fighter f = new Fighter(0, "P1", 0f, 0f, false);
+            f.giveWeapon(Weapons.CROSSBOW);
+            f.weaponAngle = 0f;
+            f.anim = 0.4f;
+            f.shotT = ts2[i];
+            if (i == ts2.length - 1) {
+                // half way into the reload: the string is being hauled back
+                f.ammo = 0;
+                f.reloadT = Weapons.reloadTime(Weapons.CROSSBOW) * 0.55f;
+            }
+            g.c.save();
+            g.c.translate(cx0 + CELL * 0.30f, CELL * 0.50f);
+            g.c.scale(5.4f, 5.4f);
+            f.drawWeaponAt(g, 0f, 0f);
+            g.c.restore();
+            g.reset();
+            g.size(11f);
+            g.textCenter(labels2[i], cx0 + CELL / 2f, CELL - 22f, 0xFFE6EDF7);
+            g.size(10f);
+            g.textCenter(String.format("span %.2f", f.crossbowSpan()),
+                    cx0 + CELL / 2f, CELL - 9f, 0xFF7A8AA6);
+        }
+        g.reset();
+        end();
+        System.out.println("wrote firearm-crossbow");
+    }
+
     /** The instants after the string is loosed, to check the release snap. */
     public static void bowRelease(String dir) {
         final float[] ts = {0f, 0.04f, 0.09f, 0.16f, 0.26f};
@@ -252,6 +322,7 @@ public final class Gallery {
         g.reset();
         end();
         System.out.println("wrote bow-release");
+        firearms(dir);
     }
 
     public static void main(String[] args) {

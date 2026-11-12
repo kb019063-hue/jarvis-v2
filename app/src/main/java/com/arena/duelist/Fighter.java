@@ -113,6 +113,15 @@ public final class Fighter {
     public float bowDraw;
     /** Seconds since the string was released, for the limb-return spring. */
     public float bowReleaseT = 99f;
+    /**
+     * Seconds since this weapon last fired.
+     *
+     * Drives mechanical recoil only: the pistol's slide blowing back and the
+     * crossbow's string springing forward. No hit test, spawn frame or timing
+     * value reads it; it is armed from the same `firedThisSwing` flag the game
+     * already sets when it spawns the projectile.
+     */
+    public float shotT = 99f;
     /** How far the nock travels from brace to full draw, in hand-local px. */
     public static final float BOW_STRING_TRAVEL = 15f;
     /** Monotonic attack identities let props distinguish overlapping fighters' swings. */
@@ -453,28 +462,38 @@ public final class Fighter {
      * the same world region that the hit test uses.
      */
     /**
-     * Advances the cosmetic bow-draw state one frame.
+     * Advances the cosmetic weapon-mechanism state one frame: the bow's draw,
+     * the pistol's slide and the crossbow's string.
      *
-     * The draw tracks the existing wind-up, so the string is already deep at
-     * the frame the arrow leaves; the arrow's launch frame, speed and damage
-     * are untouched. Release is faster than the draw so it reads as a snap.
+     * Everything here is display state. The frame a shot leaves on, its speed,
+     * its damage and its hitbox are decided elsewhere and never read these
+     * values; the only input is the same `firedThisSwing` flag the game sets
+     * when it spawns the projectile.
      */
-    private void updateBowVisual(float dt) {
+    private void updateWeaponVisual(float dt) {
         if (bowReleaseT < 90f) {
             bowReleaseT += dt;
+        }
+        if (shotT < 90f) {
+            shotT += dt;
+        }
+        // A ranged weapon fires on the first frame of its swing, so that is
+        // where every mechanism cycle starts. `firedThisSwing` stays true for
+        // the rest of the swing, so the 0.25 s guard stops the cycle restarting
+        // on every later frame.
+        if (attacking && firedThisSwing && shotT > 0.25f) {
+            shotT = 0f;
+            if (weapon == Weapons.BOW) {
+                bowReleaseT = 0f;
+            }
         }
         if (weapon != Weapons.BOW) {
             bowDraw = 0f;
             return;
         }
-        // An arrow leaves on the very first frame of the attack, so a draw that
-        // tracked the swing would flash for one frame and never be seen. The
-        // bow therefore loads during the recovery window instead: the archer
-        // re-nocks and hauls the string back after each shot, and the bow sits
+        // The bow loads during the recovery window instead of the wind-up: the
+        // archer re-nocks and hauls the string back after each shot and it sits
         // at full draw -- visibly loaded -- until the next arrow is loosed.
-        if (attacking && firedThisSwing && bowReleaseT > 0.9f) {
-            bowReleaseT = 0f;
-        }
         float target;
         if (outOfAmmo()) {
             target = 0f;                       // empty quiver: string at rest
@@ -507,6 +526,40 @@ public final class Fighter {
         float slack = bowDraw * (float) Math.exp(-t * 26f);
         float ring = -(float) Math.exp(-t * 9f) * (float) Math.sin(t * 42f) * 0.62f;
         return slack + ring;
+    }
+
+    /**
+     * Cosmetic recoil, 1 at the instant of the shot easing back to 0. Blowback
+     * is violent and brief and the return to battery is slower, which is what
+     * makes a slide read as slamming back rather than sliding gently.
+     */
+    public float weaponKick() {
+        if (shotT > 0.30f) {
+            return 0f;
+        }
+        float t = Math.max(0f, shotT);
+        float blowback = (float) Math.exp(-t * 26f);
+        float battery = 0.30f * (float) Math.exp(-t * 11f);
+        return Math.min(1f, blowback + battery);
+    }
+
+    /**
+     * Crossbow string span: 1 when a bolt is nocked and the string is drawn
+     * back, 0 when the string is sitting forward at rest.
+     *
+     * The string springs forward on the shot and is hauled back again as the
+     * magazine refills, so the mechanism shows the reload instead of the
+     * crossbow waiting to fire with no visible change at all.
+     */
+    public float crossbowSpan() {
+        float fired = 1f - smoothstep(0f, 0.16f, shotT);
+        if (outOfAmmo()) {
+            float rt = Math.max(0.1f, Weapons.reloadTime(weapon));
+            float p = 1f - Math.max(0f, Math.min(1f, reloadT / rt));
+            // The archer re-cocks late in the reload, not on its first frame.
+            return smoothstep(0.2f, 0.9f, p);
+        }
+        return 1f - fired * 0.75f;
     }
 
     public float visualAngle() {
@@ -1307,7 +1360,7 @@ public final class Fighter {
         captureWeaponPose();
         jumpedThisFrame = false;
         anim += dt;
-        updateBowVisual(dt);
+        updateWeaponVisual(dt);
         if (spawnT > 0) {
             spawnT -= dt;
         }
@@ -2604,6 +2657,7 @@ public final class Fighter {
         firedThisSwing = false;
         bowDraw = 0f;
         bowReleaseT = 99f;
+        shotT = 99f;
         moveX = 0f;
         aimX = facing >= 0 ? 1f : -1f;
         aimY = 0f;
@@ -3934,25 +3988,94 @@ public final class Fighter {
                 break;
             case Weapons.PISTOL: {
                 // Keep grip pointing down and sights on top even when aiming left!
-                // Extended slide + muzzle + visible hammer + trigger guard so it
-                // reads as a handgun at combat distance (previously the grip was
-                // 9 px tall and the whole gun looked like a small grey brick).
+                // A pistol is the one ranged weapon whose whole mechanism is
+                // visible from the side, so it gets one: the slide is a separate
+                // part that blows back on the shot, the barrel hood shows through
+                // the gap it opens, a spent casing is flung out of the ejection
+                // port and the hammer falls. Watching it cycle is most of what
+                // makes it read as a gun rather than a grey block.
                 if (Math.cos(wAng) < 0.0) {
                     g.c.scale(1f, -1f);
                 }
-                g.rrect(-4f, 0f, 8f, 10f, 2f, fadeColor(0xFF282C36, opacity));
-                g.rrect(-5f, -6f, 27f, 7f, 2f, fadeColor(0xFF525866, opacity));
-                // ejection port
-                g.rrect(1f, -5.4f, 7f, 2f, 0.6f, fadeColor(0xFF1A1F27, opacity));
-                // muzzle + front sight post
-                g.rrect(19f, -4.4f, 6f, 3.2f, 1f, fadeColor(0xFF1E222B, opacity));
-                g.rrect(22.5f, -7.5f, 2f, 2f, 0.5f, fadeColor(0xFFDDE4F0, opacity));
-                // rear sight
-                g.rrect(-1f, -7.5f, 3f, 2f, 0.5f, fadeColor(0xFFDDE4F0, opacity));
-                // trigger guard
-                g.rrect(-1f, 4f, 6f, 3f, 1f, fadeColor(0xFF3A404C, opacity));
-                // brass accent on the grip
-                g.rrect(-4f, 7f, 8f, 2f, 0.6f, fadeColor(c, opacity));
+                float kick = weaponKick();
+                // Slide travel is short and violent: fully back on the shot
+                // frame, eased forward into battery afterwards.
+                float slideX = -4.6f * kick;
+                int steel = fadeColor(0xFF565C6B, opacity);
+                int steelLit = fadeColor(0xFF868E9E, opacity);
+                int steelDark = fadeColor(0xFF3A404C, opacity);
+                int black = fadeColor(0xFF1E222B, opacity);
+
+                // ---- raked grip + backstrap (static): the rake is what stops
+                // the frame reading as a plain rectangle
+                g.c.save();
+                g.c.translate(-0.6f, 1.2f);
+                g.c.rotate(-9f);
+                g.rrect(-3.4f, 0f, 7.4f, 10.4f, 2.2f, fadeColor(0xFF2B3038, opacity));
+                g.rrect(-3.4f, 7.4f, 7.4f, 2.4f, 0.8f, fadeColor(c, opacity));
+                // checkering on the front strap
+                for (int ci = 0; ci < 3; ci++) {
+                    g.stroke(-2.6f + ci * 1.7f, 2.6f, -2.6f + ci * 1.7f, 6.4f,
+                            0.7f, fadeColor(0xFF454B57, opacity));
+                }
+                g.c.restore();
+                // beavertail where the hand meets the frame
+                g.rrect(-6.4f, 0.2f, 4.4f, 2.6f, 1.1f, fadeColor(0xFF2B3038, opacity));
+
+                // ---- frame: dust cover + accessory rail (static). It stops
+                // short of the muzzle so the barrel, not the frame, is what
+                // sticks out past the slide when the slide is back.
+                g.rrect(-5f, -1.4f, 19f, 2.8f, 1.1f, fadeColor(0xFF33383F, opacity));
+                g.rrect(4f, 0.8f, 9f, 1.4f, 0.5f, fadeColor(0xFF262A32, opacity));
+
+                // ---- barrel and muzzle: these do NOT move. The slide cycles
+                // around them, which is exactly what a locked-breech pistol
+                // looks like from the side.
+                g.rrect(11f, -4.6f, 10.5f, 3.4f, 1.2f, fadeColor(0xFF9AA2B2, opacity));
+                g.rrect(20.4f, -4.9f, 2.2f, 4.0f, 0.9f, fadeColor(0xFF7C8494, opacity));
+                g.circle(21.1f, -2.9f, 1.25f, black);
+
+                // ---- trigger + guard (static)
+                g.rrect(-1f, 3.2f, 6f, 2.2f, 0.9f, steelDark);
+                g.stroke(1.4f, 2.0f, 1.8f, 4.4f, 1.3f, fadeColor(0xFF20242C, opacity));
+
+                // ---- hammer: cocked when ready, fallen on the shot
+                float hammerA = 1f - kick;
+                g.stroke(-4.2f, -1.2f, -4.2f - 2.4f * hammerA, -1.2f - 2.4f * hammerA,
+                        1.9f, fadeColor(0xFF31363F, opacity));
+
+                // ---- slide (moving): wraps the barrel, so it is drawn over it.
+                // At rest its nose is flush with the muzzle; the shot uncovers
+                // the barrel, which is what makes the travel readable.
+                g.rrect(-5.6f + slideX, -6.4f, 28f, 7.2f, 1.8f, steel);
+                g.stroke(-5f + slideX, -6.4f, 21.4f + slideX, -6.4f, 1.0f, steelLit);
+                // cocking serrations at the rear
+                for (int sIdx = 0; sIdx < 4; sIdx++) {
+                    float sx2 = -5f + slideX + sIdx * 1.4f;
+                    g.stroke(sx2, -4.8f, sx2, -1.2f, 0.9f, fadeColor(0xFF3E434E, opacity));
+                }
+                // ejection port: opens as the slide travels back
+                g.rrect(0.8f + slideX, -5.2f, 7f, 2.1f, 0.6f, fadeColor(0xFF12151A, opacity));
+                // slide nose with the muzzle crown set into it
+                g.rrect(20.2f + slideX, -5.9f, 2.4f, 6.2f, 0.8f, fadeColor(0xFF454B57, opacity));
+                g.circle(21.6f + slideX, -2.9f, 1.2f, black);
+                // sights: a front post and a rear notch, both riding the slide
+                g.rrect(19.6f + slideX, -8.4f, 1.7f, 2.2f, 0.4f, fadeColor(0xFFDDE4F0, opacity));
+                g.rrect(-3.6f + slideX, -8.4f, 3.4f, 2.2f, 0.4f, fadeColor(0xFFDDE4F0, opacity));
+                g.rrect(-2.8f + slideX, -8.6f, 1.6f, 1.2f, 0.3f, fadeColor(0xFF0E1116, opacity));
+
+                // ---- spent casing, flung from the port and tumbling away
+                if (shotT < 0.26f) {
+                    float cu = Math.max(0f, shotT) / 0.26f;
+                    float cxp = 4f + slideX + cu * 8f;
+                    float cyp = -7.5f - cu * 8f + 24f * cu * cu;
+                    int brass = fadeColor(0xFFE0B040, opacity * (1f - cu * 0.7f));
+                    g.c.save();
+                    g.c.translate(cxp, cyp);
+                    g.c.rotate(-cu * 430f);
+                    g.rrect(-1.6f, -0.9f, 3.2f, 1.8f, 0.5f, brass);
+                    g.c.restore();
+                }
                 break;
             }
             case Weapons.ENERGY_BLADE:
@@ -4082,18 +4205,101 @@ public final class Fighter {
                 break;
             }
             case Weapons.CROSSBOW: {
+                // A crossbow spends most of its life being cocked, so the string
+                // is the moving part: drawn back with a bolt on the rail when
+                // ready, sprung forward on the shot, hauled back by the winch as
+                // the magazine refills. The prod is a real recurve -- it bows
+                // forward at the middle and its tips sweep back -- so it reads as
+                // a bow mounted across the stock rather than a funnel.
                 if (Math.cos(wAng) < 0.0) {
                     g.c.scale(1f, -1f);
                 }
-                g.rrect(-10f, -2.5f, 24f, 5f, 2f, fadeColor(0xFF5A402A, opacity));
-                g.rrect(-6f, 2f, 5f, 7f, 1.5f, fadeColor(0xFF3A281A, opacity));
-                g.stroke(9f, -12f, 15f, 0f, 3.0f, c);
-                g.stroke(9f, 12f, 15f, 0f, 3.0f, c);
-                g.stroke(9f, -12f, 1f, 0f, 1.2f, fadeColor(0xFFE8E8E8, opacity));
-                g.stroke(9f, 12f, 1f, 0f, 1.2f, fadeColor(0xFFE8E8E8, opacity));
-                if (ammo != 0) {
-                    g.rect(4f, -1.3f, 15f, 2.6f, fadeColor(0xFFFFFFFF, opacity));
+                float span = crossbowSpan();
+                int wood = fadeColor(0xFF5A402A, opacity);
+                int woodLit = fadeColor(0xFF7B5C3C, opacity);
+                int steel = fadeColor(0xFFC9CFDA, opacity);
+                int steelDim = fadeColor(0xFF8B93A1, opacity);
+
+                // ---- stock: butt, wrist, rail, fore-end
+                g.rrect(-13f, -2.6f, 9.5f, 5.2f, 2f, wood);
+                g.rrect(-14.6f, -3.4f, 2.8f, 6.8f, 1.2f, fadeColor(0xFF3A281A, opacity));
+                g.rrect(-3.5f, -2.0f, 21f, 4.0f, 1.5f, wood);
+                g.stroke(-3.5f, -2.0f, 16f, -2.0f, 0.9f, woodLit);
+                // bolt channel down the rail
+                g.rrect(0f, -0.65f, 16.5f, 1.3f, 0.6f, fadeColor(0xFF2A1C10, opacity));
+                // trigger + guard
+                g.stroke(-2.2f, 2.0f, -2.6f, 4.8f, 1.3f, fadeColor(0xFF20242C, opacity));
+                g.rrect(-3.3f, 4.4f, 5f, 1.3f, 0.6f, fadeColor(0xFF3A404C, opacity));
+
+                // ---- prod: a recurve bow lying across the stock. The middle
+                // bows forward, the tips sweep back, and the whole thing flexes
+                // flatter as the string is hauled back.
+                // One continuous limb through the mount, drawn as a shallow
+                // parabola: forward-most at the middle, sweeping back to the
+                // tips. Segmenting a curve keeps the silhouette a bow instead of
+                // a funnel, and the taper is what makes it read as a prod.
+                float bulge = 13.6f - 1.2f * span;      // forward-most point
+                float tipY2 = 14.4f + 1.2f * span;      // tip spread opens on draw
+                float tipX = 4.6f + 1.8f * span;        // tips sweep well back of it
+                float bend = bulge - tipX;
+                final int LIMB_SEGS = 9;
+                float prevX = bulge, prevY = -tipY2;
+                for (int seg2 = 1; seg2 <= LIMB_SEGS; seg2++) {
+                    float u = -1f + 2f * seg2 / LIMB_SEGS;   // -1 (top) .. +1
+                    float qx2 = bulge - bend * u * u;
+                    float qy2 = tipY2 * u;
+                    float w2 = 3.0f - 1.1f * Math.abs(u);
+                    g.stroke(prevX, prevY, qx2, qy2, w2, c);
+                    prevX = qx2;
+                    prevY = qy2;
                 }
+                // lit edge down the belly of the prod (the archer's side)
+                for (int seg3 = 1; seg3 <= LIMB_SEGS; seg3++) {
+                    float u = -1f + 2f * seg3 / LIMB_SEGS;
+                    float uPrev = -1f + 2f * (seg3 - 1) / LIMB_SEGS;
+                    g.stroke(bulge - bend * uPrev * uPrev + 0.8f, tipY2 * uPrev,
+                            bulge - bend * u * u + 0.8f, tipY2 * u,
+                            1.0f, fadeColor(0xFFFFE6A8, opacity));
+                }
+                // slim steel lugs where the string is tied off
+                g.circle(bulge - bend, -tipY2, 1.4f, steelDim);
+                g.circle(bulge - bend, tipY2, 1.4f, steelDim);
+
+                // ---- string: always spans the current nock, so how loaded the
+                // weapon is is legible in a single frame
+                float nockX = 12.5f - 15.5f * span;
+                g.stroke(tipX, -tipY2, nockX, 0f, 1.3f, fadeColor(0xFFEDEDED, opacity));
+                g.stroke(tipX, tipY2, nockX, 0f, 1.3f, fadeColor(0xFFEDEDED, opacity));
+
+                // ---- loaded bolt, tail on the string, head over the fore-end
+                if (!outOfAmmo() && span > 0.5f) {
+                    float tail = nockX + 0.8f;
+                    g.stroke(tail, 0f, 20.5f, 0f, 1.9f, fadeColor(0xFFE8D8B8, opacity));
+                    // fletching right behind the nock
+                    g.stroke(tail + 2.2f, 0f, tail + 0.2f, -2.4f, 1.4f,
+                            fadeColor(0xFF4B7FCC, opacity));
+                    g.stroke(tail + 2.2f, 0f, tail + 0.2f, 2.4f, 1.4f,
+                            fadeColor(0xFF4B7FCC, opacity));
+                    // tapered steel head, not a block
+                    Path head = scratchPath;
+                    head.reset();
+                    head.moveTo(24.6f, 0f);
+                    head.lineTo(20.4f, -2.7f);
+                    head.lineTo(21.2f, 0f);
+                    head.lineTo(20.4f, 2.7f);
+                    head.close();
+                    g.path(head, steel);
+                }
+
+                // ---- winch: ratchets round as the string is hauled back
+                g.c.save();
+                g.c.translate(-5.5f, 0f);
+                g.c.rotate(span * 300f);
+                g.stroke(-2.4f, 0f, 2.4f, 0f, 1.5f, steelDim);
+                g.stroke(0f, -2.4f, 0f, 2.4f, 1.5f, steelDim);
+                g.c.restore();
+                g.circle(-5.5f, 0f, 1.8f, fadeColor(0xFF3A404C, opacity));
+                g.circle(-5.5f, 0f, 0.85f, steel);
                 break;
             }
             case Weapons.BATTLE_GUITAR: {

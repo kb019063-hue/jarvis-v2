@@ -149,15 +149,14 @@ public final class WeaponHandling {
                 c.reset(980,floorY); c.spawnT=0f; c.giveWeapon(Weapons.SWORD);
                 c.cpu=false;
                 java.util.ArrayList<Integer> frames=new java.util.ArrayList<Integer>();
-                int seen=0;
                 for(int i=0;i<240;i++){
                     if(pass==1){                 // worst case: always at full draw
                         p.bowDraw=1f; p.bowReleaseT=0f;
                     }
+                    int serialBefore=p.swingSerial;
                     p.input(0f,1f,0f,false,i%30==0,false);
                     g.tick(1f/60f);
-                    int now=(Integer)invoke(g,"debugShotCount",new Class<?>[]{});
-                    if(now>seen){ for(int k=seen;k<now;k++) frames.add(i); seen=now; }
+                    if(p.swingSerial!=serialBefore && p.firedThisSwing) frames.add(i);
                 }
                 spawns[pass]=new int[frames.size()];
                 for(int i=0;i<frames.size();i++) spawns[pass][i]=frames.get(i);
@@ -209,6 +208,81 @@ public final class WeaponHandling {
             check("the drawing hand travels with the string",
                 gapLoaded-gapSlack>10f,
                 String.format("gap at brace=%.1f at full draw=%.1f", gapSlack, gapLoaded));
+        }
+        // ---------- 6. the firearm mechanisms are cosmetic only ----------
+        for(int w : new int[]{Weapons.PISTOL, Weapons.CROSSBOW}){
+            String tag = Weapons.name(w).toLowerCase();
+            // run the same magazine twice: once normally, once with the recoil
+            // and cocking visuals forced to their extremes on every frame
+            int[][] spawns = new int[2][];
+            float[][] kickSeen = new float[2][];
+            for(int pass=0; pass<2; pass++){
+                Game g=boot(0,0,11L);
+                call(g,"debugStartFight",new Class<?>[]{});
+                Fighter p=f(g,0), c=f(g,1);
+                float floorY=Maps.ALL[0].platforms.get(0).r.top-Fighter.FEET;
+                p.reset(500,floorY); p.spawnT=0f; p.giveWeapon(w);
+                c.reset(980,floorY); c.spawnT=0f; c.giveWeapon(Weapons.SWORD);
+                c.cpu=false;
+                java.util.ArrayList<Integer> frames=new java.util.ArrayList<Integer>();
+                float maxKick=0f;
+                for(int i=0;i<900;i++){
+                    if(pass==1){                 // worst case: pinned to full recoil
+                        p.shotT=0f;
+                    }
+                    // press again the moment the weapon is ready, so a whole
+                    // magazine goes out and every spawn frame is compared
+                    boolean want=p.cooldown<=0f && !p.attacking;
+                    int serialBefore=p.swingSerial;
+                    p.input(0f,1f,0f,false,want,false);
+                    g.tick(1f/60f);
+                    maxKick=Math.max(maxKick,p.weaponKick());
+                    // A projectile leaves on the first frame of its swing, so
+                    // a new swing that has just fired is exactly one shot. Using
+                    // the swing identity rather than the live projectile list
+                    // means a shot that already flew off screen still counts.
+                    if(p.swingSerial!=serialBefore && p.firedThisSwing) frames.add(i);
+                }
+                spawns[pass]=new int[frames.size()];
+                for(int i=0;i<frames.size();i++) spawns[pass][i]=frames.get(i);
+                kickSeen[pass]=new float[]{maxKick};
+            }
+            check(tag+" recoil art never changes when the shot leaves",
+                java.util.Arrays.equals(spawns[0],spawns[1]) && spawns[0].length>=8,
+                "normal="+java.util.Arrays.toString(spawns[0])
+                        +" forced="+java.util.Arrays.toString(spawns[1]));
+            check(tag+" actually shows recoil", kickSeen[0][0]>0.8f,
+                "peak kick="+String.format("%.2f", kickSeen[0][0]));
+        }
+
+        // ---------- 7. the crossbow string tracks its magazine ----------
+        {
+            Game g=boot(0,0,12L);
+            call(g,"debugStartFight",new Class<?>[]{});
+            Fighter p=f(g,0), c=f(g,1);
+            float floorY=Maps.ALL[0].platforms.get(0).r.top-Fighter.FEET;
+            p.reset(500,floorY); p.spawnT=0f; p.giveWeapon(Weapons.CROSSBOW);
+            c.reset(980,floorY); c.spawnT=0f; c.cpu=false;
+            p.shotT=99f;
+            boolean drawnWhenLoaded=p.crossbowSpan()>0.95f;
+            // fire the magazine dry, watching what the string does
+            float minSpan=1f;
+            for(int i=0;i<600 && p.ammo>0;i++){
+                p.input(0f,1f,0f,false,i%26==0,false);
+                g.tick(1f/60f);
+                if(i%26==0) minSpan=Math.min(minSpan,p.crossbowSpan());
+            }
+            boolean springsForward=minSpan<0.5f;
+            // and is hauled back again during the reload
+            float spanMidReload=p.crossbowSpan();
+            int wait=0;
+            while(p.ammo==0 && wait<200){ g.tick(1f/60f); wait++; }
+            float spanReloaded=p.crossbowSpan();
+            check("crossbow string springs forward on the shot and is re-cocked by the reload",
+                drawnWhenLoaded && springsForward && spanReloaded>0.9f
+                        && spanMidReload<spanReloaded,
+                String.format("loaded=%.2f afterShot=%.2f mid-reload=%.2f reloaded=%.2f",
+                        drawnWhenLoaded?1f:0f, minSpan, spanMidReload, spanReloaded));
         }
         System.out.println("checks="+checks+" failures="+fails);
     }

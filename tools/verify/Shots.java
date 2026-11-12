@@ -277,6 +277,31 @@ public final class Shots {
             }
         }
 
+        // Firearm mechanisms in a live match: pistol slide back with the casing
+        // out, and the crossbow with its string forward just after the shot.
+        {
+            String[] ftags = {"pistol-slide-back", "crossbow-released"};
+            int[] fweapons = {Weapons.PISTOL, Weapons.CROSSBOW};
+            for (int fi = 0; fi < ftags.length; fi++) {
+                Game fw = game(pw, ph);
+                call(fw, "debugStartMatch", new Class<?>[] { int.class, int.class }, 0, 1);
+                call(fw, "debugStartFight", new Class<?>[] {});
+                Fighter a = (Fighter) invoke(fw, "debugFighter", new Class<?>[] { int.class }, 0);
+                Fighter b2 = (Fighter) invoke(fw, "debugFighter", new Class<?>[] { int.class }, 1);
+                float neonFloor3 = Maps.ALL[1].platforms.get(0).r.top - Fighter.FEET;
+                a.reset(960f, neonFloor3);
+                b2.reset(1240f, neonFloor3);
+                a.spawnT = b2.spawnT = 0f;
+                a.giveWeapon(fweapons[fi]);
+                b2.giveWeapon(Weapons.SWORD);
+                b2.cpu = false;
+                a.aimX = 1f; a.aimY = 0f;
+                for (int t = 0; t < 6; t++) fw.tick(1f / 60f);
+                a.shotT = 0.035f;          // 2 frames after the trigger
+                shot(fw, dir, ftags[fi]);
+            }
+        }
+
         // Realism showcase 3: Hand-planted ledge grab & vault over Lava Core's molten pit
         Game lc = game(pw, ph);
         call(lc, "debugStartMatch", new Class<?>[] { int.class, int.class }, 0, 2);

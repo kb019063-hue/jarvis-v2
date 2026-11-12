@@ -102,6 +102,42 @@ near full and full draw driven through the real `update()`; and
 `docs/screenshots/bow-release-snap.png` is the 0.26 s after the shot, where the
 limbs spring forward past rest and ring back.
 
+## The firearms now cycle
+
+The same test applied to the other two weapons whose mechanism is visible from
+the side: a gun that does nothing when it fires reads as a prop.
+
+**Pistol.** The slide was welded to the frame; now it is a separate part.
+
+- At rest its nose is flush with the muzzle, so the gun is a clean silhouette.
+- On the shot it blows back off the frame and **uncovers the barrel**, which was
+  previously hidden behind it — that uncovered barrel is what makes the travel
+  visible rather than a 3 px nudge nobody can see.
+- The **muzzle and barrel do not move**; the slide cycles around them, which is
+  what a locked-breech pistol looks like from the side.
+- A **spent brass casing** is flung out of the ejection port and tumbles away,
+  and the **hammer falls** as the slide travels.
+- The grip got a rake and checkering, because a perfectly rectangular frame is
+  the other half of why it read as a grey block.
+
+**Crossbow.** It spends most of its life being cocked, so the string is the
+moving part.
+
+- The **string always spans the current nock**, so how loaded the weapon is is
+  legible in a single frame: drawn back to the nut with a bolt on the rail, or
+  forward at rest after the shot.
+- The **prod is one continuous recurve** — a shallow arc that bows forward at the
+  middle and sweeps back to steel-tipped lugs — not the funnel it was before.
+  It flexes flatter as the string is hauled back.
+- A **ratcheting winch** turns as the string is cocked, and the **bolt's
+  fletching and tapered head** appear only when a bolt is actually loaded.
+- Pulling is slow and the release is instant, matching the bow.
+
+Screenshots: `docs/screenshots/pistol-slide-cycle.png` and
+`docs/screenshots/crossbow-string-cycle.png` step each weapon through its cycle
+(each includes the reload), and `docs/screenshots/pistol-slide-in-match.png`
+shows the slide back on a real fighter mid-fight.
+
 ## Two tooling additions, because this could not be judged from code
 
 You cannot review art by reading a `switch`. Neither of these existed before:
@@ -110,7 +146,7 @@ You cannot review art by reading a `switch`. Neither of these existed before:
    arsenal cards at real card scale, and once as the silhouette a fighter
    carries, with a `zoom` mode for a single weapon at 4× so a barb or a chain
    link can be checked, and a `bow` mode that steps a single bow through its draw
-   cycle and release. Output goes through the existing display-list sink and
+   cycle, its release, and the pistol and crossbow through theirs. Output goes through the existing display-list sink and
    `tools/verify/render_menu.py`. `Shots` also grew `bow-brace`,
    `bow-loading` and `bow-full-draw`: the real fighter, in a real match, at three
    points of the draw.
@@ -132,8 +168,13 @@ catalogue rendered from this build.
 - `LayoutAudit` (120), `JUnitSuite` (196), `PickerFlow` (88), `Harness` (41),
   `BugRegressions` (97), `ModeAudit` (59) — no failures. The arsenal grid still
   exposes all 50 cards in every mode's drawer.
-- `WeaponHandling` (17) — the four new bow assertions above, alongside the
-  existing reload and weapon-drop checks.
+- `WeaponHandling` (22) — the bow assertions, plus the firearms:
+  - each firearm's full magazine is fired twice, once normally and once with
+    recoil pinned to its maximum on **every** frame, and the frames every shot
+    leaves on are identical (`pistol 19/19`, `crossbow 10/10`);
+  - both weapons are actually seen cycling (`peak kick 1.00`);
+  - the crossbow's string is drawn when loaded, springs forward on the shot and
+    is hauled back by the reload.
 - `Balance`, `CombatFeelAudit`, `SkillReliabilityAudit`, `RealismAudit` — unchanged,
   because no gameplay value was touched.
 
