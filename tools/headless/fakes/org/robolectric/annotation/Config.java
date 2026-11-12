@@ -14,4 +14,7 @@ public @interface Config {
     int sdk() default -1;
 
     String manifest() default "";
+
+    /** Device qualifiers, e.g. "xhdpi". The harness models xhdpi through its DisplayMetrics stub. */
+    String[] qualifiers() default {};
 }

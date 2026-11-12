@@ -2,6 +2,8 @@
 
 A native Android 2D stick-fighting game inspired by Neron's Brother's *Supreme Duelist Stickman*, built with original Java code and Canvas artwork.
 
+**Current release: 0.4.7** (`versionCode 45`) — a weapon-art pass; see below.
+
 **Scope:** this is an independent recreation—not a port and not content-volume parity with the original's ~66-weapon / ~46-map roster. Every major system from the reference game is now live: **50 weapons** (crowned by **Tesla Cannon** & **Vortex Blade**, fair-TTK spread `4.7s .. 8.8s = 1.9x`) with **Per-Weapon Mastery Ranks** (`Bronze` / `Silver` / `Gold` XP badges + Gold weapon-tip glints), **Dedicated Zero-Text Attack & Special Skill Buttons** (**Clenched Striking Hand** icon for Melee weapons, **Circular Crosshair Target** icon for Gun/Ranged & Thrown weapons, and **16 bespoke Weapon Special Skill vector emblem families** across all 50 weapons — enabling stationary sniper fire with zero foot drift, 360° drag-to-aim sightlines, backpedal kiting, and instant/dragged Special Moves alongside classic one-stick play), **Quick Double-Move Joystick Evasion Techniques** (**Ground Phantom Roll**, **Guard-Cancel Vault Roll**, and **Aerial Phantom Air-Dash** triggered via held-thumb double-nudge or quick double-flick, complete with cyan ghost afterimages, **Perfect Dodge** skill cooldown refunds, and `+25%` **Counter-Strike Surge**), and an **overhauled Special Skill engine** (guard-release protection + guard-counter flicks, `90 ms` thumb peel-off aim stabilization, `0.45 s` near-ready/mantle skill input buffering, cliff-edge dash safety brakes, hit-stop lunge anchoring, startup poise armor, active clash/parry/headshot cooldown momentum, ranged reload synergy, armed gold joystick aim chevrons, and dedicated cast stances), 2H/dual-wield/twin-emitter IK grips, auto-turret drones, chain-lightning arc shocks, thermal burn & frost elements, ricocheting chakrams, live stick-whip swinging, blade clashes & projectile parrying; **`Arms Race` (`ARMS`) 6-Tier Gun-Game Mode** (continuous instant-respawn escalation through 6 seeded weapon categories per K.O., culminating in `+14%`-haste **Golden Fists**, 1P vs CPU or 2P Local); **`Bomb Tag` (`TAG`) Hot-Potato Mode** (`10.0s` sizzling fuse, `+10%` carrier speed haste, pass via melee/projectile hit or body tag with `>= 2.2s` fuse floor, 1P vs CPU or 2P Local); **`Crown Rush` (`CROWN`) Objective Mode** (claim & hold the gleaming Golden Crown for `12.0s` per round, knock it loose with heavy hits, `+2.5s` K.O. bonus & instant mid-round respawns, 1P vs CPU or 2P Local); **Sumo `KOOUT` Ring-Out Mode** (infinite HP, Smash-style escalating `%` knockback meter, side/pit blast zones, 1P vs CPU or 2P Local); **1–4 Fighter Party Play** (`4P FFA`, `2V2 TEAM`, and `3P FFA` with 1–4 simultaneous corner touch joysticks + CPU bots); **36 curated plasma-sawblade, plasma-laser, skill-shrine, bumper, warp, wind-tunnel, kinetic & interactive arenas** (with patrolling **Plasma Sawblades**, cycling **Plasma Laser Gates**, Hyper-Charge **Skill Pylons**, radial Shock-Ring Bumpers, linked bidirectional Warp Portals, aerodynamic Wind-Tunnel updrafts/gales, motorized conveyor belts, oscillating hover platforms, jump pads, fusion barrels, and power orbs) plus an in-game **Custom Map Editor** (**3 independent save slots** `SLOT 1..3`, **12 brushes** including Patrolling Sawblades, Plasma Laser Gates, Skill Pylons, Shock Bumpers & Mirrored Warp Portals, and 6 themes); **3-Tier Stickman Wardrobe** (8 body colors, 8 headgear archetypes, and **8 Wings & Back Gear styles** including Angel Wings, Demon Wings, Cyber Jetpack, Crossed Katanas, and Raijin Ring); **Player Progression** (XP/Levels, Rank titles, Weapon Mastery, **Daily Bounty Bout** `+150c`, **12 claimable Achievements**, and a Daily Login Streak Chest); **5 CPU difficulty tiers** up to `IMPOSSIBLE` (now tactically phantom-dodging projectiles, melee rushes, and sawblades); **10 battle modifiers** (including `Mirror Match`, `Blind Health`, `Radioactive`, and `Random Gravity`); and ten mode families (eleven CPU/local/party/minigame entries). See [the current fidelity and reliability audit](docs/FIDELITY-AUDIT.md) for repository counts, recent fixes and remaining validation limits.
 
 **Install (latest test build):** download the APK from the [latest release](https://github.com/kb019063-hue/jarvis-v2/releases/latest) and side-load it on Android 7.0 or newer (allow unknown sources). Landscape, touch-only and offline. From v0.4.3 the debug APKs use a stable, deliberately public test signing key so later compatible builds can update in place. The first stable-key build cannot update an older build signed by a different key; uninstalling an old build erases its local data. Install these public-key test APKs only from this repository; they are not store-ready production packages. See [test signing](tools/test-signing/README.md) and the [current bug and performance audit](docs/FIDELITY-AUDIT.md).
@@ -41,6 +43,47 @@ The Robolectric suite renders real game frames to PNG on every CI push; these ar
 | ![Target & Plasma Skill HUD](docs/screenshots/sniper-target-skill-hud.png) | ![Melee Hand & Energy Skill HUD](docs/screenshots/melee-hand-skill-hud.png) |
 
 More frames, including every arena and ragdoll states, are in [`docs/screenshots`](docs/screenshots).
+
+## Weapon art pass (0.4.7)
+
+Every one of the 50 arsenal cards is now a literal drawing of the weapon it
+names. Before this pass eleven weapons shared one generic "chevrons" glyph and
+several others were only symbols: the flail was a plus sign, the pickaxe was a
+pair of scissors, the chain hook was a tuning fork, the scythe blade was a
+chevron and the battle guitar was three diverging strokes. The same 13 weapons
+that read wrong in the hand were redrawn too, and two drawing bugs went with
+them (the flail head was drawn beyond its own reach; the parasol shaft poked out
+through its canopy). Damage, reach, cooldowns, ammo, skills and balance are
+untouched — `Balance` still measures a `1.9x` fair-TTK spread.
+
+The weapons moved, too. The bow now has a real draw cycle: it loads during the
+recovery window and sits visibly at full draw until the arrow is loosed, the
+drawing hand rides the string nock, the limbs bend with the pull and whip forward
+past rest on release, and the nocked arrow points where the shot will go. The
+pistol's slide blows back off the barrel and ejects a casing on every shot before
+returning to battery, the crossbow's string springs forward and is winched back
+with its recurve prod flexing as it is cocked, the sniper's bolt works after each
+shot, the chain hook's three-fluke claw clamps shut and its winch spins, and the
+flail head hangs off its chain on a simulated spring — trailing the haft through
+a swing and overshooting when the swing stops — the yoyo sleeps, spins, is thrown
+out and loops the hand on its special, and the wand, ice staff and void scepter
+all flare at the moment they cast. As with the rest of this
+pass all of it is presentation only — `WeaponHandling` fires whole magazines
+twice, once with the draw and recoil pinned to their extremes on every frame, and
+the shots still leave on exactly the same frames.
+
+The whole catalogue is rendered on every CI-free review pass by
+`tools/headless/probe Gallery`; see
+[the two sheets](docs/screenshots/weapon-art-sheet-1.png),
+[the bow draw cycle](docs/screenshots/bow-draw-cycle.png),
+[the pistol slide cycle](docs/screenshots/pistol-slide-cycle.png),
+[the crossbow string cycle](docs/screenshots/crossbow-string-cycle.png),
+[the flail chain](docs/screenshots/flail-chain-lag.png),
+[the sniper bolt](docs/screenshots/sniper-bolt-cycle.png),
+[the chain hook claw](docs/screenshots/chain-hook-claw.png),
+[the yoyo cycle](docs/screenshots/yoyo-cycle.png),
+[the spell cast flares](docs/screenshots/implement-cast-flare.png) and
+[implementation notes](docs/IMPLEMENTATION-0.4.7.md).
 
 ## Controls
 

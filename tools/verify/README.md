@@ -34,6 +34,7 @@ There are **57 top-level Java probe sources** in this directory. The battery inv
 | `Timing.java` / `Clock.java` / `ClockTests.java` | Frame-rate independence, game clocks and match termination |
 | `ModeAudit.java` | Scoring, draws, Survival, boss progression, Football and rewards across modes |
 | `Draw.java` | Game-side graphics-object draw allocations and menu hitbox checks |
+| `Gallery.java` | Renders every weapon's arsenal icon and held silhouette to PNG display lists (`probe Gallery <dir>`, or `probe Gallery <dir> zoom "Sword,Hammer"` for one big cell each), so weapon art can be looked at instead of guessed at |
 | `AllocAudit.java` | Per-thread allocation-budget gate for title/duel/4P HUD text |
 | `ControlConfigAudit.java` | Config B 1P-only scope and Config A fallback in football/local/party modes |
 | `ControlLayout.java` | Independent control dragging/scaling, opacity, presets, mirroring, cancel/save, density consistency and 48 dp targets |

@@ -243,6 +243,84 @@ public final class Shots {
         df.tick(1f / 60f);
         shot(df, dir, "sword-deflect");
 
+        // Bow draw cycle in a live match: braced, half drawn, at full draw.
+        // These are real renders of the real fighter, not posed artwork.
+        {
+            String[] tags = {"bow-brace", "bow-loading", "bow-full-draw"};
+            float[] draws = {0f, 0.55f, 1f};
+            for (int bi = 0; bi < tags.length; bi++) {
+                Game bw = game(pw, ph);
+                call(bw, "debugStartMatch", new Class<?>[] { int.class, int.class }, 0, 1);
+                call(bw, "debugStartFight", new Class<?>[] {});
+                Fighter a = (Fighter) invoke(bw, "debugFighter", new Class<?>[] { int.class }, 0);
+                Fighter b2 = (Fighter) invoke(bw, "debugFighter", new Class<?>[] { int.class }, 1);
+                float neonFloor2 = Maps.ALL[1].platforms.get(0).r.top - Fighter.FEET;
+                a.reset(960f, neonFloor2);
+                b2.reset(1240f, neonFloor2);
+                a.spawnT = b2.spawnT = 0f;
+                a.giveWeapon(Weapons.BOW);
+                b2.giveWeapon(Weapons.SWORD);
+                b2.cpu = false;
+                a.cooldown = 0f;
+                a.aimX = 1f; a.aimY = 0f;
+                for (int t = 0; t < 6; t++) bw.tick(1f / 60f);
+                // Held at the requested draw while the match keeps rendering.
+                for (int t = 0; t < 3; t++) {
+                    a.bowDraw = draws[bi];
+                    a.bowReleaseT = 99f;
+                    a.cooldown = 0f;
+                    bw.tick(1f / 60f);
+                }
+                a.bowDraw = draws[bi];
+                a.bowReleaseT = 99f;
+                shot(bw, dir, tags[bi]);
+            }
+        }
+
+        // Firearm mechanisms in a live match: pistol slide back with the casing
+        // out, and the crossbow with its string forward just after the shot.
+        {
+            String[] ftags = {"pistol-slide-back", "crossbow-released",
+                    "sniper-bolt-back", "chain-hook-claw-shut", "flail-mid-swing",
+                    "yoyo-thrown"};
+            int[] fweapons = {Weapons.PISTOL, Weapons.CROSSBOW,
+                    Weapons.SNIPER, Weapons.CHAIN_HOOK, Weapons.FLAIL, Weapons.YOYO};
+            for (int fi = 0; fi < ftags.length; fi++) {
+                Game fw = game(pw, ph);
+                call(fw, "debugStartMatch", new Class<?>[] { int.class, int.class }, 0, 1);
+                call(fw, "debugStartFight", new Class<?>[] {});
+                Fighter a = (Fighter) invoke(fw, "debugFighter", new Class<?>[] { int.class }, 0);
+                Fighter b2 = (Fighter) invoke(fw, "debugFighter", new Class<?>[] { int.class }, 1);
+                float neonFloor3 = Maps.ALL[1].platforms.get(0).r.top - Fighter.FEET;
+                a.reset(960f, neonFloor3);
+                b2.reset(1240f, neonFloor3);
+                a.spawnT = b2.spawnT = 0f;
+                a.giveWeapon(fweapons[fi]);
+                b2.giveWeapon(Weapons.SWORD);
+                b2.cpu = false;
+                a.aimX = 1f; a.aimY = 0f;
+                for (int t = 0; t < 6; t++) fw.tick(1f / 60f);
+                a.shotT = 0.035f;          // 2 frames after the trigger
+                if (fweapons[fi] == Weapons.FLAIL) {
+                    // Catch it at the moment the haft has stopped dead and the
+                    // head is still travelling: that is the frame the chain lag
+                    // is actually visible.
+                    a.cooldown = 0f;
+                    a.startAttack();
+                    for (int t = 0; t < 14; t++) fw.tick(1f / 60f);
+                } else if (fweapons[fi] == Weapons.YOYO) {
+                    // mid-swing, so the disc is out at full string
+                    a.cooldown = 0f;
+                    a.startAttack();
+                    for (int t = 0; t < 10; t++) fw.tick(1f / 60f);
+                } else if (fweapons[fi] == Weapons.CHAIN_HOOK) {
+                    a.shotT = 0f;          // claw fully clamped
+                    fw.tick(1f / 60f);
+                }
+                shot(fw, dir, ftags[fi]);
+            }
+        }
+
         // Realism showcase 3: Hand-planted ledge grab & vault over Lava Core's molten pit
         Game lc = game(pw, ph);
         call(lc, "debugStartMatch", new Class<?>[] { int.class, int.class }, 0, 2);
