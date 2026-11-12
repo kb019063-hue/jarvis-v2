@@ -1,7 +1,8 @@
 # 0.4.7 — Weapon art pass
 
-**Scope:** the *drawing* of every weapon, in the arsenal grid and in the fighter's
-hand. No damage, reach, cooldown, ammo, skill, hitbox or balance value changed.
+**Scope:** the *drawing* and *animation* of every weapon, in the arsenal grid, in
+the fighter's hand, and while it is being used. No damage, reach, cooldown, ammo,
+skill, hitbox, spawn frame or balance value changed.
 `Balance` still reports `4.8s .. 9.0s = 1.9x`, and every other gameplay probe is
 unchanged.
 
@@ -136,7 +137,40 @@ moving part.
 Screenshots: `docs/screenshots/pistol-slide-cycle.png` and
 `docs/screenshots/crossbow-string-cycle.png` step each weapon through its cycle
 (each includes the reload), and `docs/screenshots/pistol-slide-in-match.png`
-shows the slide back on a real fighter mid-fight.
+shows the slide back on a real fighter mid-fight, with
+`docs/screenshots/sniper-bolt-in-match.png` doing the same for the sniper.
+
+## Three more weapons that now have a mechanism
+
+**Flail: the head actually hangs off the chain.** This is the one weapon whose
+whole identity is physical rather than decorative, so it is *simulated* rather
+than animated: a damped spring chases the negative of the haft's own angular
+velocity, with a gravity bias. The result is what a chained weight really does —
+it hangs below the haft at rest, trails behind as the haft comes round, and keeps
+travelling after the haft stops dead.
+
+![flail](docs/screenshots/flail-chain-lag.png)
+
+That is eight frames of one real `update()` swing, with the simulated lag printed
+under each frame: `+0.42` at rest, driven to `-0.15` mid-swing when the haft
+accelerates past it, then overshooting to `+0.97` after the haft has stopped. The
+chain links are strung along the same arc and alternate across the tangent, so
+the chain carries the weight instead of being a dashed line.
+
+**Sniper: it had no bolt at all.** The rifle was a block with a barrel. It now
+has the mechanism that says "precision rifle": a bolt handle that rides back with
+the shot and returns to battery, an ejection port that only opens while the bolt
+is back, a spent case thrown clear, and a scope that sits on visible mounts.
+
+![sniper](docs/screenshots/sniper-bolt-cycle.png)
+
+**Chain hook: the claw clamps.** The grapple was two static prongs, so the tether —
+the reason to pick the weapon — was invisible. It is now three talons that sweep
+out and hook *back* toward the launcher (the backward turn is what makes it a
+grapple and not a trident), clamped shut on the shot and opening again as a fresh
+hook loads, with a winch drum spinning while the chain is reeled in.
+
+![chain hook](docs/screenshots/chain-hook-claw.png)
 
 ## Two tooling additions, because this could not be judged from code
 
@@ -146,7 +180,8 @@ You cannot review art by reading a `switch`. Neither of these existed before:
    arsenal cards at real card scale, and once as the silhouette a fighter
    carries, with a `zoom` mode for a single weapon at 4× so a barb or a chain
    link can be checked, and a `bow` mode that steps a single bow through its draw
-   cycle, its release, and the pistol and crossbow through theirs. Output goes through the existing display-list sink and
+   cycle and release, the pistol, crossbow, sniper and chain hook through theirs,
+   and the flail through one whole swing driven by the real `update()`. Output goes through the existing display-list sink and
    `tools/verify/render_menu.py`. `Shots` also grew `bow-brace`,
    `bow-loading` and `bow-full-draw`: the real fighter, in a real match, at three
    points of the draw.
@@ -168,7 +203,13 @@ catalogue rendered from this build.
 - `LayoutAudit` (120), `JUnitSuite` (196), `PickerFlow` (88), `Harness` (41),
   `BugRegressions` (97), `ModeAudit` (59) — no failures. The arsenal grid still
   exposes all 50 cards in every mode's drawer.
-- `WeaponHandling` (22) — the bow assertions, plus the firearms:
+- `WeaponHandling` (24) — the bow and firearm assertions, plus the flail:
+  - the head hangs at rest (`+0.41 rad`), trails the swing and overshoots it
+    (`+1.45` / `-0.63` against a `+0.41` rest), which is the lag being real;
+  - the same flail duel is run twice, once with the head pinned to `±1.3 rad` on
+    alternating frames, and the damage dealt is identical (`21` / `21`).
+
+  and the firearms:
   - each firearm's full magazine is fired twice, once normally and once with
     recoil pinned to its maximum on **every** frame, and the frames every shot
     leaves on are identical (`pistol 19/19`, `crossbow 10/10`);

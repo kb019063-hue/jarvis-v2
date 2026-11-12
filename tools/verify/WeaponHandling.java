@@ -284,6 +284,63 @@ public final class WeaponHandling {
                 String.format("loaded=%.2f afterShot=%.2f mid-reload=%.2f reloaded=%.2f",
                         drawnWhenLoaded?1f:0f, minSpan, spanMidReload, spanReloaded));
         }
+        // ---------- 8. the flail head hangs off the end of its chain ----------
+        {
+            Game g=boot(0,0,13L);
+            call(g,"debugStartFight",new Class<?>[]{});
+            Fighter p=f(g,0), c=f(g,1);
+            float floorY=Maps.ALL[0].platforms.get(0).r.top-Fighter.FEET;
+            p.reset(420,floorY); p.spawnT=0f; p.giveWeapon(Weapons.FLAIL);
+            c.reset(1200,floorY); c.spawnT=0f; c.cpu=false;
+            // at rest the head must hang, not point straight out like a mace
+            for(int i=0;i<90;i++) g.tick(1f/60f);
+            float restLag=p.flailLag;
+            boolean hangs=restLag>0.2f;
+            // then it has to lag through a swing and overshoot after it
+            float minLag=restLag, maxLag=restLag, swingLag=restLag;
+            p.cooldown=0f;
+            p.input(0f,1f,0f,false,true,false);
+            for(int i=0;i<70;i++){
+                p.input(0f,1f,0f,false,false,false);
+                g.tick(1f/60f);
+                if(i>0 && i<6) swingLag=Math.min(swingLag,p.flailLag);
+                minLag=Math.min(minLag,p.flailLag);
+                maxLag=Math.max(maxLag,p.flailLag);
+            }
+            // the head keeps travelling after the haft has stopped
+            // Overshoot is the signature: the head keeps swinging after the haft
+            // has stopped, so it must go further from rest than the swing itself
+            // pulled it.
+            boolean overshoots=maxLag-restLag>0.4f && restLag-minLag>0.4f;
+            check("flail head hangs at rest and trails the swing",
+                hangs && overshoots,
+                String.format("rest=%+.2f swing=%+.2f min=%+.2f max=%+.2f",
+                        restLag, swingLag, minLag, maxLag));
+
+            // and the chain is a cosmetic body: it never decides a hit. Run the
+            // same flail duel with the head pinned to nonsense angles and check
+            // the damage landed and the swings taken are identical.
+            int[] hitsTaken=new int[2];
+            for(int pass=0; pass<2; pass++){
+                Game g2=boot(0,0,14L);
+                call(g2,"debugStartFight",new Class<?>[]{});
+                Fighter fa=f(g2,0), fb=f(g2,1);
+                fa.reset(500,floorY); fa.spawnT=0f; fa.giveWeapon(Weapons.FLAIL);
+                fb.reset(560,floorY); fb.spawnT=0f; fb.giveWeapon(Weapons.SWORD);
+                fb.cpu=false;
+                float startHealth=fb.health;
+                for(int i=0;i<200;i++){
+                    if(pass==1) fa.flailLag=(i%2==0)?1.3f:-1.3f;
+                    fa.cooldown=0f;
+                    fa.input(0f,1f,0f,false,!fa.attacking,false);
+                    g2.tick(1f/60f);
+                }
+                hitsTaken[pass]=Math.round(startHealth-fb.health);
+            }
+            check("flail chain art never changes what it hits",
+                hitsTaken[0]==hitsTaken[1] && hitsTaken[0]>0,
+                "normal="+hitsTaken[0]+" forced="+hitsTaken[1]);
+        }
         System.out.println("checks="+checks+" failures="+fails);
     }
 }

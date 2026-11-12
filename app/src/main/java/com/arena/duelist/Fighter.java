@@ -122,6 +122,15 @@ public final class Fighter {
      * already sets when it spawns the projectile.
      */
     public float shotT = 99f;
+    /**
+     * Flail head lag, radians. The head is on a chain, so it trails whatever the
+     * haft is doing: it streams out behind a swing and overshoots at the end of
+     * one. Pure display state, driven by the drawn weapon angle and nothing else.
+     */
+    public float flailLag;
+    private float flailLagVel;
+    private float flailPrevAngle;
+    private boolean flailAngleValid;
     /** How far the nock travels from brace to full draw, in hand-local px. */
     public static final float BOW_STRING_TRAVEL = 15f;
     /** Monotonic attack identities let props distinguish overlapping fighters' swings. */
@@ -471,6 +480,7 @@ public final class Fighter {
      * when it spawns the projectile.
      */
     private void updateWeaponVisual(float dt) {
+        updateFlailHead(dt);
         if (bowReleaseT < 90f) {
             bowReleaseT += dt;
         }
@@ -508,6 +518,48 @@ public final class Fighter {
         if (bowDraw < 0.004f) {
             bowDraw = 0f;
         }
+    }
+
+    /**
+     * Simulates the flail head hanging off the end of its chain.
+     *
+     * A chained weight has no choice but to lag: it swings out behind the haft
+     * as the haft comes round and keeps going after the haft stops. That lag is
+     * the entire visual identity of a flail, so it is simulated as a damped
+     * spring chasing the negative of the haft's own angular velocity, plus a
+     * gravity bias so a flail at rest hangs instead of sticking straight out.
+     */
+    private void updateFlailHead(float dt) {
+        float a = visualAngle();
+        if (!flailAngleValid || weapon != Weapons.FLAIL) {
+            flailPrevAngle = a;
+            flailAngleValid = true;
+            flailLagVel = 0f;
+            flailLag = 0f;
+            return;
+        }
+        float omega = dt > 0.0001f ? wrapAngle(a - flailPrevAngle) / dt : 0f;
+        flailPrevAngle = a;
+        // Where the head wants to be: dragged behind the haft's rotation, and
+        // pulled down by gravity when the haft is still.
+        float target = -Math.max(-30f, Math.min(30f, omega)) * 0.075f;
+        // gravity: at rest the head hangs below the horizontal, but not so far
+        // that it dangles through the floor of the platform the fighter is on
+        target += 0.30f;
+        target = Math.max(-1.25f, Math.min(1.25f, target));
+        // Damped spring. Stiff enough to follow a fast swing, soft enough to
+        // overshoot when the swing stops dead.
+        flailLagVel += (target - flailLag) * 120f * dt;
+        flailLagVel *= (float) Math.exp(-5.5f * dt);
+        flailLag += flailLagVel * dt;
+        flailLag = Math.max(-1.45f, Math.min(1.45f, flailLag));
+    }
+
+    /** Shortest signed difference between two angles, so a wrap is not a spin. */
+    private static float wrapAngle(float d) {
+        while (d > (float) Math.PI) d -= (float) (Math.PI * 2f);
+        while (d < -(float) Math.PI) d += (float) (Math.PI * 2f);
+        return d;
     }
 
     /**
@@ -2658,6 +2710,9 @@ public final class Fighter {
         bowDraw = 0f;
         bowReleaseT = 99f;
         shotT = 99f;
+        flailLag = 0f;
+        flailLagVel = 0f;
+        flailAngleValid = false;
         moveX = 0f;
         aimX = facing >= 0 ? 1f : -1f;
         aimY = 0f;
@@ -4112,17 +4167,81 @@ public final class Fighter {
                 break;
             }
             case Weapons.CHAIN_HOOK: {
-                // Compact winch launcher + heavy 3-prong grappling claw ready at the muzzle.
+                // Winch launcher with a three-fluke grapple claw on the muzzle.
+                // The claw is the point of the weapon: it hangs open while the
+                // hook is ready, clamps shut the instant it is fired, opens again
+                // as a fresh hook is loaded, and the winch drum spins while the
+                // chain is reeled back in. Before this it was two static prongs,
+                // so the tether -- the reason to pick it -- was invisible.
                 if (Math.cos(wAng) < 0.0) {
                     g.c.scale(1f, -1f);
                 }
-                g.rrect(-4f, 0f, 6.5f, 8.5f, 1.8f, fadeColor(0xFF2A313C, opacity));
-                g.rrect(-5f, -5.5f, 20f, 7f, 2.2f, fadeColor(0xFF495464, opacity));
-                g.circle(4f, -2f, 3.8f, fadeColor(0xFF8894A6, opacity));
-                if (ammo > 0 && reloadT <= 0f) {
-                    g.stroke(15f, -2f, 25f, -2f, 2.4f, c);
-                    g.stroke(25f, -2f, 19f, -8f, 2.3f, c);
-                    g.stroke(25f, -2f, 19f, 4f, 2.3f, c);
+                // 1 = clamped shut, 0 = flukes wide open. Shut on the shot,
+                // opening again as the launcher reloads.
+                float close = 1f - smoothstep(0f, 0.10f, shotT);
+                if (outOfAmmo()) {
+                    float rt = Math.max(0.1f, Weapons.reloadTime(weapon));
+                    close = 1f - smoothstep(0.45f, 0.95f,
+                            1f - Math.max(0f, Math.min(1f, reloadT / rt)));
+                }
+                int steel = fadeColor(0xFF8894A6, opacity);
+                int steelDark = fadeColor(0xFF3B4552, opacity);
+                int gunBody = fadeColor(0xFF495464, opacity);
+
+                // ---- launcher body: grip, receiver, winch housing
+                g.rrect(-5f, 0.6f, 6.4f, 8.0f, 1.8f, fadeColor(0xFF2A313C, opacity));
+                g.rrect(-6f, -5.6f, 21f, 7.4f, 2.4f, gunBody);
+                g.stroke(-5.4f, -5.4f, 14.4f, -5.4f, 0.9f, fadeColor(0xFF66748A, opacity));
+                // muzzle collar
+                g.rrect(13.4f, -3.6f, 3.4f, 7.2f, 1.2f, steelDark);
+                // trigger + guard
+                g.stroke(-2.4f, 1.6f, -2.8f, 4.4f, 1.2f, fadeColor(0xFF20242C, opacity));
+                g.rrect(-3.6f, 4.0f, 4.6f, 1.2f, 0.5f, steelDark);
+
+                // ---- winch drum, spinning while the chain is reeled in
+                float spin = outOfAmmo() ? anim * 320f : anim * 22f;
+                g.c.save();
+                g.c.translate(2.2f, -1.8f);
+                g.c.rotate(spin);
+                g.circle(0f, 0f, 3.4f, fadeColor(0xFF232C37, opacity));
+                for (int sp = 0; sp < 3; sp++) {
+                    float sa = sp * 2.094f;
+                    g.stroke(0f, 0f, (float) Math.cos(sa) * 2.9f,
+                            (float) Math.sin(sa) * 2.9f, 1.1f, steel);
+                }
+                g.c.restore();
+                g.circle(2.2f, -1.8f, 1.0f, steel);
+
+                // ---- the claw. Each fluke is a talon: it sweeps out and
+                // forward, then hooks back toward the launcher. That backward
+                // turn is what makes it a grapple rather than a trident, and it
+                // is why the open/closed states read at all.
+                float clawX = 16.4f;
+                float open = 1f - close;
+                for (int fk = -1; fk <= 1; fk++) {
+                    float sgn = fk;
+                    // Direction of the fluke: fk=0 straight ahead, +-1 splayed.
+                    float px2 = clawX, py2 = sgn * 1.0f;
+                    float outY = sgn * (2.4f + 4.6f * open);
+                    float outX = clawX + 4.4f - 1.4f * close;
+                    float hookX = clawX + 6.4f - 2.0f * close;
+                    float hookY = outY + sgn * (2.6f + 2.4f * open) * (sgn == 0f ? 0.4f : 1f);
+                    // shank, then the barb curling back
+                    g.stroke(px2, py2, outX, outY, 2.2f, steel);
+                    g.stroke(outX, outY, hookX, hookY, 2.0f, steel);
+                    g.stroke(hookX, hookY, hookX - 2.6f, hookY + sgn * 2.2f, 1.7f, steel);
+                    // dark inner edge so the talon has a visible thickness
+                    g.stroke(outX, outY - sgn * 0.6f, hookX - 0.5f, hookY - sgn * 0.9f,
+                            0.8f, fadeColor(0xFF4B5563, opacity));
+                }
+                // pivot pin the flukes hinge on
+                g.circle(clawX - 0.4f, 0f, 1.5f, fadeColor(0xFF2A3441, opacity));
+
+                // chain spilling out of the drum while a hook is away
+                if (outOfAmmo()) {
+                    g.stroke(clawX + 7.4f, 0f, clawX + 15f, 1.8f, 1.3f,
+                            fadeColor(0xFFB8C2D1, opacity));
+                    g.circle(clawX + 16.2f, 2.0f, 1.6f, steel);
                 }
                 break;
             }
@@ -4351,34 +4470,72 @@ public final class Fighter {
                 break;
             }
             case Weapons.FLAIL: {
-                // Spiked chain mace: short haft, three chain links, and a morning
-                // star head. The spikes stick out well past the ball and are
-                // drawn after it, so the head reads as spiked from every angle
-                // instead of showing one flat silhouette.
-                float haftEnd = 20f;
-                float ballX = d.reach - 16f;
-                float sag = attacking ? 0f : 4.5f;
-                g.stroke(-8f, 0f, haftEnd, 0f, 3.8f, fadeColor(0xFF5C4738, opacity));
-                g.rrect(haftEnd - 4f, -3f, 5f, 6f, 1.6f, fadeColor(0xFF94A3B8, opacity));
-                for (int k = 1; k <= 3; k++) {
-                    float t = k / 4f;
+                // Spiked chain mace. The head hangs off the chain at the angle
+                // the spring simulation has settled on, so it trails behind the
+                // haft through a swing, overshoots when the swing stops, and
+                // drops under gravity when the fighter stands still. The links
+                // are strung along the same arc, which is what makes the chain
+                // look like it is carrying the weight.
+                float haftEnd = 19f;
+                // Short enough that the head stays in the fight: at half the
+                // weapon's reach it swung through the floor on every downward
+                // slash, which read as a bug rather than as weight.
+                float chainLen = d.reach * 0.34f;
+                float lag = flailLag;
+                // Chain leaves the haft along the head's direction, dropping as
+                // it goes: a straight line of links reads as a rod.
+                float dirX = (float) Math.cos(lag * 0.85f);
+                float dirY = (float) Math.sin(lag * 0.85f);
+                float ballX = haftEnd + dirX * chainLen;
+                float ballY = dirY * chainLen + 2.5f * (1f - Math.abs(lag));
+                // Haft: wrapped grip, steel collar, slight taper to the tip
+                g.stroke(-9f, 0f, haftEnd, 0f, 4.0f, fadeColor(0xFF4A382B, opacity));
+                g.stroke(-9f, -0.9f, haftEnd - 3f, -0.9f, 1.1f, fadeColor(0xFF6E5540, opacity));
+                g.rrect(-10f, -2.4f, 4.4f, 4.8f, 1.6f, fadeColor(0xFF2F2118, opacity));
+                for (int wk = 0; wk < 4; wk++) {
+                    g.stroke(6f + wk * 3f, -1.9f, 6f + wk * 3f, 1.9f, 1.0f,
+                            fadeColor(0xFF2F2118, opacity));
+                }
+                g.rrect(haftEnd - 4.4f, -3.2f, 5.2f, 6.4f, 1.8f, fadeColor(0xFF94A3B8, opacity));
+
+                // Chain: links along the arc, each one rotated across the
+                // tangent so the chain reads as links rather than a dashed line
+                final int LINKS = 5;
+                for (int k = 1; k <= LINKS; k++) {
+                    float t = k / (float) (LINKS + 0.4f);
                     float linkX = haftEnd + (ballX - haftEnd) * t;
-                    float linkY = sag * (float) Math.sin(t * Math.PI);
-                    g.circle(linkX, linkY, 2.6f, fadeColor(0xFFCBD5E1, opacity));
-                    g.circle(linkX, linkY, 1.2f, fadeColor(0xFF6B7688, opacity));
+                    float linkY = (ballY) * t;
+                    float sag2 = 1.6f * (float) Math.sin(t * Math.PI);
+                    g.c.save();
+                    g.c.translate(linkX, linkY + sag2);
+                    // alternate links lie across the chain so it reads as links
+                    g.c.rotate((float) Math.toDegrees(lag * 0.85f)
+                            + (k % 2 == 0 ? 90f : 0f));
+                    g.line.setColor(fadeColor(0xFFB8C2D1, opacity));
+                    g.line.setStrokeWidth(1.7f);
+                    g.c.drawOval(-2.4f, -1.4f, 2.4f, 1.4f, g.line);
+                    g.c.restore();
                 }
-                float by = sag * 0.4f;
-                g.circle(ballX, by, 10.5f, fadeColor(0xFF0B111C, opacity));
-                g.circle(ballX, by, 9.2f, c);
+
+                // Head: iron ball, then spikes drawn after it so they always
+                // read even when the head is over the fighter's silhouette
+                g.c.save();
+                g.c.translate(ballX, ballY);
+                g.c.rotate((float) Math.toDegrees(lag));
+                g.circle(0f, 0f, 9.6f, fadeColor(0xFF0B111C, opacity));
+                g.circle(0f, 0f, 8.4f, c);
+                g.circle(-2.6f, -2.6f, 2.6f, fadeColor(0x66FFFFFF, opacity));
                 int spike = fadeColor(0xFFE2E8F0, opacity);
+                int spikeDark = fadeColor(0xFF8792A4, opacity);
                 for (int k = 0; k < 8; k++) {
-                    float a = k * 0.785f + 0.39f;
-                    float c1 = (float) Math.cos(a);
-                    float s1 = (float) Math.sin(a);
-                    g.stroke(ballX + 8f * c1, by + 8f * s1, ballX + 14.5f * c1,
-                            by + 14.5f * s1, 3.4f, spike);
+                    float sp = k * 0.785f + 0.39f;
+                    float c1 = (float) Math.cos(sp);
+                    float s1 = (float) Math.sin(sp);
+                    g.stroke(7.4f * c1, 7.4f * s1, 13.4f * c1, 13.4f * s1, 3.0f, spike);
+                    // shadowed base so the spike is a cone, not a stick
+                    g.stroke(7.0f * c1, 7.0f * s1, 8.6f * c1, 8.6f * s1, 3.6f, spikeDark);
                 }
-                g.circle(ballX - 3f, by - 3f, 2.8f, fadeColor(0x88FFFFFF, opacity));
+                g.c.restore();
                 break;
             }
             case Weapons.CARDS: {
@@ -4561,16 +4718,80 @@ public final class Fighter {
                 break;
             }
             case Weapons.SNIPER: {
+                // Anti-materiel rifle. The mechanism is the bolt: it rides back
+                // with the shot, the spent case kicks clear, and it is worked
+                // forward again into battery. The long thin barrel and the big
+                // scope are what separate it from the pistol at a glance.
                 if (Math.cos(wAng) < 0.0) {
                     g.c.scale(1f, -1f);
                 }
                 if (!dead && !down && !shieldOn) {
-                    g.stroke(30f, -1.2f, 210f, -1.2f, 1.3f, fadeColor(0x55FF3864, opacity));
+                    // The laser designator only lights while the rifle is up.
+                    g.stroke(34f, -1.2f, 210f, -1.2f, 1.3f, fadeColor(0x55FF3864, opacity));
+                    g.stroke(34f, -1.2f, 44f, -1.2f, 2.2f, fadeColor(0x99FF3864, opacity));
                 }
-                g.rrect(-14f, -3.8f, 20f, 6.8f, 1.8f, fadeColor(0xFF334155, opacity));
-                g.rrect(-6f, 2.2f, 5.2f, 7.2f, 1.5f, fadeColor(0xFF1E293B, opacity));
-                g.stroke(5f, -1.2f, 31f, -1.2f, 2.8f, fadeColor(0xFF94A3B8, opacity));
-                g.rrect(-2f, -7.8f, 12f, 3.6f, 1.6f, c);
+                float kick = weaponKick();
+                float boltX = -2.6f * kick;
+                int steel = fadeColor(0xFF8B95A6, opacity);
+                int steelLit = fadeColor(0xFFC3CBD8, opacity);
+                int steelDark = fadeColor(0xFF4B5563, opacity);
+
+                // ---- stock + receiver, dark and chunky
+                g.rrect(-16f, -3.6f, 12f, 7.0f, 2.0f, fadeColor(0xFF2F3A46, opacity));
+                g.rrect(-17.5f, -4.4f, 3f, 8.6f, 1.2f, fadeColor(0xFF1B232C, opacity));
+                // cheek riser
+                g.rrect(-11f, -5.4f, 8f, 2.2f, 0.9f, fadeColor(0xFF1B232C, opacity));
+                // pistol grip + trigger guard
+                g.rrect(-6.4f, 2.4f, 5.0f, 7.6f, 1.6f, fadeColor(0xFF1E293B, opacity));
+                g.rrect(-3.4f, 1.8f, 4.6f, 1.4f, 0.6f, steelDark);
+                // magazine well
+                g.rrect(1.5f, 2.2f, 4.4f, 4.2f, 1.1f, fadeColor(0xFF25303C, opacity));
+
+                // ---- barrel: long, thin, free-floating, with a muzzle brake
+                g.stroke(6f, -1.1f, 34f, -1.1f, 2.2f, steelDark);
+                g.stroke(6f, -1.6f, 34f, -1.6f, 0.8f, steel);
+                g.rrect(33f, -3.0f, 5.2f, 3.8f, 1.2f, fadeColor(0xFF2A3441, opacity));
+                for (int mk = 0; mk < 2; mk++) {
+                    g.stroke(34.4f + mk * 1.9f, -2.6f, 34.4f + mk * 1.9f, 0.4f,
+                            0.8f, fadeColor(0xFF475569, opacity));
+                }
+                // fore-end and bipod stub
+                g.rrect(9f, 0.4f, 11f, 2.2f, 0.8f, fadeColor(0xFF232C37, opacity));
+                g.stroke(14f, 2.2f, 17f, 6.2f, 1.2f, fadeColor(0xFF3A4552, opacity));
+                g.stroke(14f, 2.2f, 11f, 6.2f, 1.2f, fadeColor(0xFF3A4552, opacity));
+
+                // ---- scope: mounts first so the tube sits on them, then the
+                // tube, its two bells and the objective lens
+                g.rrect(-3.4f, -5.8f, 3.0f, 2.6f, 0.8f, steelDark);
+                g.rrect(8.6f, -5.8f, 3.0f, 2.6f, 0.8f, steelDark);
+                g.rrect(-6f, -8.4f, 21f, 3.4f, 1.6f, fadeColor(0xFF1B232C, opacity));
+                g.stroke(-5.4f, -8.2f, 14.4f, -8.2f, 0.8f, fadeColor(0xFF3A4552, opacity));
+                g.rrect(-7.4f, -9.2f, 5.0f, 5.0f, 1.5f, fadeColor(0xFF111820, opacity));
+                g.rrect(13.4f, -9.2f, 5.2f, 5.0f, 1.5f, fadeColor(0xFF111820, opacity));
+                g.circle(17.2f, -6.7f, 1.7f, fadeColor(0x55FF3864, opacity));
+                g.circle(17.2f, -6.7f, 0.8f, fadeColor(0xFFE8EEF7, opacity));
+                // elevation turret
+                g.rrect(1.6f, -10.6f, 3.2f, 2.4f, 0.8f, fadeColor(0xFF2A3441, opacity));
+
+                // ---- bolt handle, riding back with the shot
+                g.stroke(1.5f + boltX, -2.4f, 4.4f + boltX, -5.0f, 1.6f, steelLit);
+                g.circle(4.7f + boltX, -5.2f, 1.3f, steelLit);
+                g.rrect(-1.2f + boltX, -2.8f, 5.6f, 3.0f, 1.0f, steel);
+                // ejection port: only open while the bolt is back
+                if (kick > 0.35f) {
+                    g.rrect(-0.8f + boltX, -2.2f, 3.6f, 1.6f, 0.5f,
+                            fadeColor(0xFF0B0F14, opacity));
+                }
+                // ---- spent case, thrown clear and tumbling
+                if (shotT < 0.30f) {
+                    float cu = Math.max(0f, shotT) / 0.30f;
+                    int brass = fadeColor(0xFFE0B040, opacity * (1f - cu * 0.65f));
+                    g.c.save();
+                    g.c.translate(2f + boltX + cu * 9f, -5f - cu * 7f + 22f * cu * cu);
+                    g.c.rotate(-cu * 380f);
+                    g.rrect(-2.2f, -1.1f, 4.4f, 2.2f, 0.6f, brass);
+                    g.c.restore();
+                }
                 break;
             }
             case Weapons.TITAN_GAUNTLET:

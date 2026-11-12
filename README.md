@@ -61,8 +61,11 @@ recovery window and sits visibly at full draw until the arrow is loosed, the
 drawing hand rides the string nock, the limbs bend with the pull and whip forward
 past rest on release, and the nocked arrow points where the shot will go. The
 pistol's slide blows back off the barrel and ejects a casing on every shot before
-returning to battery, and the crossbow's string springs forward and is winched
-back, with its recurve prod flexing as it is cocked. As with the rest of this
+returning to battery, the crossbow's string springs forward and is winched back
+with its recurve prod flexing as it is cocked, the sniper's bolt works after each
+shot, the chain hook's three-fluke claw clamps shut and its winch spins, and the
+flail head hangs off its chain on a simulated spring — trailing the haft through
+a swing and overshooting when the swing stops. As with the rest of this
 pass all of it is presentation only — `WeaponHandling` fires whole magazines
 twice, once with the draw and recoil pinned to their extremes on every frame, and
 the shots still leave on exactly the same frames.
@@ -72,7 +75,10 @@ The whole catalogue is rendered on every CI-free review pass by
 [the two sheets](docs/screenshots/weapon-art-sheet-1.png),
 [the bow draw cycle](docs/screenshots/bow-draw-cycle.png),
 [the pistol slide cycle](docs/screenshots/pistol-slide-cycle.png),
-[the crossbow string cycle](docs/screenshots/crossbow-string-cycle.png) and
+[the crossbow string cycle](docs/screenshots/crossbow-string-cycle.png),
+[the flail chain](docs/screenshots/flail-chain-lag.png),
+[the sniper bolt](docs/screenshots/sniper-bolt-cycle.png),
+[the chain hook claw](docs/screenshots/chain-hook-claw.png) and
 [implementation notes](docs/IMPLEMENTATION-0.4.7.md).
 
 ## Controls

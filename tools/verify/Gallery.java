@@ -259,6 +259,63 @@ public final class Gallery {
         // the crossbow also gets its reload, which is most of its life
         final float[] ts2 = {99f, 0f, 0.03f, 0.07f, 0.12f, 0.20f, 99f};
         final String[] labels2 = {"ready", "shot", "+3f", "+7f", "+12f", "+20f", "reloading"};
+        // the chain hook: claw open while loaded, clamped as the hook flies
+        final float[] ts3 = {99f, 0f, 0.05f, 0.30f, 0.70f, 99f};
+        final String[] labels3 = {"ready", "shot", "+3f", "+18f", "+42f", "reloading"};
+        begin(dir, "firearm-hook", (int) (CELL * ts3.length), (int) CELL);
+        g = new Painter(new Canvas());
+        for (int i = 0; i < ts3.length; i++) {
+            float cx0 = CELL * i;
+            g.rrect(cx0 + 4f, 4f, CELL - 8f, CELL - 8f, 10f, 0xFF101A2E);
+            Fighter f = new Fighter(0, "P1", 0f, 0f, false);
+            f.giveWeapon(Weapons.CHAIN_HOOK);
+            f.weaponAngle = 0f;
+            f.anim = 0.4f;
+            f.shotT = ts3[i];
+            if (i == ts3.length - 1) {
+                f.ammo = 0;
+                f.reloadT = Weapons.reloadTime(Weapons.CHAIN_HOOK) * 0.5f;
+            }
+            g.c.save();
+            g.c.translate(cx0 + CELL * 0.30f, CELL * 0.48f);
+            g.c.scale(4.4f, 4.4f);
+            f.drawWeaponAt(g, 0f, 0f);
+            g.c.restore();
+            g.reset();
+            g.size(11f);
+            g.textCenter(labels3[i], cx0 + CELL / 2f, CELL - 22f, 0xFFE6EDF7);
+        }
+        g.reset();
+        end();
+        System.out.println("wrote firearm-hook");
+
+        // the sniper's bolt get the same treatment
+        begin(dir, "firearm-sniper", (int) (CELL * ts.length), (int) CELL);
+        g = new Painter(new Canvas());
+        for (int i = 0; i < ts.length; i++) {
+            float cx0 = CELL * i;
+            g.rrect(cx0 + 4f, 4f, CELL - 8f, CELL - 8f, 10f, 0xFF101A2E);
+            Fighter f = new Fighter(0, "P1", 0f, 0f, false);
+            f.giveWeapon(Weapons.SNIPER);
+            f.weaponAngle = 0f;
+            f.anim = 0.4f;
+            f.shotT = ts[i];
+            g.c.save();
+            g.c.translate(cx0 + CELL * 0.34f, CELL * 0.54f);
+            g.c.scale(3.4f, 3.4f);
+            f.drawWeaponAt(g, 0f, 0f);
+            g.c.restore();
+            g.reset();
+            g.size(11f);
+            g.textCenter(labels[i], cx0 + CELL / 2f, CELL - 22f, 0xFFE6EDF7);
+            g.size(10f);
+            g.textCenter(String.format("kick %.2f", f.weaponKick()),
+                    cx0 + CELL / 2f, CELL - 9f, 0xFF7A8AA6);
+        }
+        g.reset();
+        end();
+        System.out.println("wrote firearm-sniper");
+
         begin(dir, "firearm-crossbow", (int) (CELL * ts2.length), (int) CELL);
         g = new Painter(new Canvas());
         for (int i = 0; i < ts2.length; i++) {
@@ -289,6 +346,61 @@ public final class Gallery {
         g.reset();
         end();
         System.out.println("wrote firearm-crossbow");
+    }
+
+    /**
+     * The flail through one real swing, driven by Fighter.update so the chain
+     * lag comes from the actual simulation rather than hand-picked angles.
+     */
+    public static void flail(String dir) {
+        final float CELL = 270f;
+        final int FRAMES = 8;
+        begin(dir, "flail-swing", (int) (CELL * FRAMES), (int) (CELL * 1.25f));
+        Painter g = new Painter(new Canvas());
+        Maps.Arena arena = Maps.ALL[0];
+        Fighter f = new Fighter(0, "P1", 0f, 0f, false);
+        f.giveWeapon(Weapons.FLAIL);
+        f.aimX = 1f;
+        f.aimY = 0f;
+        f.anim = 0.4f;
+        f.spawnT = 0f;
+        // settle at rest first, so the hang angle is the simulated one
+        for (int t = 0; t < 60; t++) {
+            f.update(1f / 60f, arena, true, true, true);
+        }
+        int[] samples = {0, 2, 4, 7, 11, 16, 22, 30};
+        int frame = 0;
+        int next = 0;
+        for (int t = 0; t <= 30 && next < samples.length; t++) {
+            if (next == 0) {
+                f.cooldown = 0f;
+                f.startAttack();      // the swing that the head has to trail
+            }
+            while (next < samples.length && samples[next] == t) {
+                float cx0 = CELL * next;
+                g.rrect(cx0 + 4f, 4f, CELL - 8f, CELL * 1.25f - 8f, 10f, 0xFF101A2E);
+                g.c.save();
+                g.c.translate(cx0 + CELL * 0.40f, CELL * 0.40f);
+                g.c.scale(1.9f, 1.9f);
+                f.drawWeaponAt(g, 0f, 0f);
+                g.c.restore();
+                g.reset();
+                g.size(11f);
+                g.textCenter("frame " + t, cx0 + CELL / 2f, CELL * 1.25f - 24f, 0xFFE6EDF7);
+                g.size(10f);
+                g.textCenter(String.format("head lag %+.2f rad", f.flailLag),
+                        cx0 + CELL / 2f, CELL * 1.25f - 10f, 0xFF7A8AA6);
+                next++;
+            }
+            if (next < samples.length) {
+                f.input(0f, 1f, 0f, false, false, false);
+                f.update(1f / 60f, arena, true, true, true);
+                frame++;
+            }
+        }
+        g.reset();
+        end();
+        System.out.println("wrote flail-swing (frames " + frame + ")");
     }
 
     /** The instants after the string is loosed, to check the release snap. */
@@ -323,6 +435,7 @@ public final class Gallery {
         end();
         System.out.println("wrote bow-release");
         firearms(dir);
+        flail(dir);
     }
 
     public static void main(String[] args) {

@@ -280,8 +280,10 @@ public final class Shots {
         // Firearm mechanisms in a live match: pistol slide back with the casing
         // out, and the crossbow with its string forward just after the shot.
         {
-            String[] ftags = {"pistol-slide-back", "crossbow-released"};
-            int[] fweapons = {Weapons.PISTOL, Weapons.CROSSBOW};
+            String[] ftags = {"pistol-slide-back", "crossbow-released",
+                    "sniper-bolt-back", "chain-hook-claw-shut", "flail-mid-swing"};
+            int[] fweapons = {Weapons.PISTOL, Weapons.CROSSBOW,
+                    Weapons.SNIPER, Weapons.CHAIN_HOOK, Weapons.FLAIL};
             for (int fi = 0; fi < ftags.length; fi++) {
                 Game fw = game(pw, ph);
                 call(fw, "debugStartMatch", new Class<?>[] { int.class, int.class }, 0, 1);
@@ -298,6 +300,17 @@ public final class Shots {
                 a.aimX = 1f; a.aimY = 0f;
                 for (int t = 0; t < 6; t++) fw.tick(1f / 60f);
                 a.shotT = 0.035f;          // 2 frames after the trigger
+                if (fweapons[fi] == Weapons.FLAIL) {
+                    // Catch it at the moment the haft has stopped dead and the
+                    // head is still travelling: that is the frame the chain lag
+                    // is actually visible.
+                    a.cooldown = 0f;
+                    a.startAttack();
+                    for (int t = 0; t < 14; t++) fw.tick(1f / 60f);
+                } else if (fweapons[fi] == Weapons.CHAIN_HOOK) {
+                    a.shotT = 0f;          // claw fully clamped
+                    fw.tick(1f / 60f);
+                }
                 shot(fw, dir, ftags[fi]);
             }
         }
