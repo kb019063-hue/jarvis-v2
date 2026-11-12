@@ -159,9 +159,108 @@ public final class Gallery {
         System.out.println("wrote zoom");
     }
 
+    /**
+     * Renders one bow at a series of draw depths, exactly as
+     * Fighter.drawWeapon computes them, to check the draw cycle frame by frame.
+     */
+    /**
+     * One bow across a whole draw cycle, using the same formulas Fighter uses
+     * for the pose hand and the artwork, so the sequence can be judged frame by
+     * frame instead of guessed at.
+     */
+    /**
+     * One bow across a whole draw cycle, driven through the real per-frame
+     * update so the pose hand and the artwork come from the same state.
+     *
+     * The draw target is a function of the remaining cooldown, so the probe
+     * holds the cooldown at the value that asks for the wanted draw and lets
+     * the easing settle, exactly as it would mid-match.
+     */
+    public static void bow(String dir) {
+        // smoothstep(0.06, 0.62, k) = 1 - want  ->  pick k in [0.06, 0.62]
+        final float[] ks = {0.62f, 0.34f, 0.16f, 0.06f};
+        final String[] labels = {"braced", "loading", "near full", "full draw"};
+        final float CELL = 320f;
+        int w = (int) (CELL * ks.length), h = (int) CELL;
+        begin(dir, "bow-draw", w, h);
+        Painter g = new Painter(new Canvas());
+        Maps.Arena arena = Maps.ALL[0];
+        for (int i = 0; i < ks.length; i++) {
+            float cx0 = CELL * i;
+            g.rrect(cx0 + 4f, 4f, CELL - 8f, CELL - 8f, 10f, 0xFF101A2E);
+
+            Fighter f = new Fighter(0, "P1", 0f, 0f, false);
+            f.giveWeapon(Weapons.BOW);
+            f.aimX = 1f;
+            f.aimY = 0f;
+            f.facing = 1;
+            f.spawnT = 0f;
+            float cdMax = Math.max(0.18f, Weapons.DEFS[Weapons.BOW].cooldown);
+            for (int t = 0; t < 90; t++) {
+                f.cooldown = cdMax * ks[i];    // hold the ask, let the draw settle
+                f.update(1f / 60f, arena, true, true, true);
+            }
+
+            g.c.save();
+            g.c.translate(cx0 + CELL * 0.36f, CELL * 0.50f);
+            g.c.scale(2.6f, 2.6f);
+            f.drawWeaponAt(g, 0f, 0f);
+            g.c.restore();
+            g.reset();
+            g.size(12f);
+            g.textCenter(labels[i], cx0 + CELL / 2f, CELL - 24f, 0xFFE6EDF7);
+            g.size(10f);
+            g.textCenter(String.format("draw %.2f", f.bowDraw),
+                    cx0 + CELL / 2f, CELL - 10f, 0xFF7A8AA6);
+            System.out.printf("%s: bowDraw=%.2f handGap=%.1f%n", labels[i],
+                    f.bowDraw, Math.abs(f.handX() - f.offHandX()));
+        }
+        g.reset();
+        end();
+        System.out.println("wrote bow-draw");
+        bowRelease(dir);
+    }
+
+    /** The instants after the string is loosed, to check the release snap. */
+    public static void bowRelease(String dir) {
+        final float[] ts = {0f, 0.04f, 0.09f, 0.16f, 0.26f};
+        final float CELL = 260f;
+        begin(dir, "bow-release", (int) (CELL * ts.length), (int) CELL);
+        Painter g = new Painter(new Canvas());
+        Maps.Arena arena = Maps.ALL[0];
+        for (int i = 0; i < ts.length; i++) {
+            float cx0 = CELL * i;
+            g.rrect(cx0 + 4f, 4f, CELL - 8f, CELL - 8f, 10f, 0xFF101A2E);
+            Fighter f = new Fighter(0, "P1", 0f, 0f, false);
+            f.giveWeapon(Weapons.BOW);
+            f.aimX = 1f; f.aimY = 0f; f.facing = 1; f.spawnT = 0f;
+            // mirror the real decay: the tick eases the draw out at ~40/s
+            f.bowDraw = (float) Math.exp(-ts[i] * 26f);
+            f.bowReleaseT = ts[i];
+            float flex = f.bowLimbFlex();
+            g.c.save();
+            g.c.translate(cx0 + CELL * 0.36f, CELL * 0.52f);
+            g.c.scale(2.4f, 2.4f);
+            f.drawWeaponAt(g, 0f, 0f);
+            g.c.restore();
+            g.reset();
+            g.size(11f);
+            g.textCenter(String.format("t=%.2fs", ts[i]), cx0 + CELL / 2f, CELL - 24f, 0xFFE6EDF7);
+            g.size(10f);
+            g.textCenter(String.format("flex %.2f", flex), cx0 + CELL / 2f, CELL - 10f, 0xFF7A8AA6);
+        }
+        g.reset();
+        end();
+        System.out.println("wrote bow-release");
+    }
+
     public static void main(String[] args) {
         String dir = args.length > 0 ? args[0] : "/tmp/gallery";
         new java.io.File(dir).mkdirs();
+        if (args.length > 1 && args[1].equals("bow")) {
+            bow(dir);
+            return;
+        }
         if (args.length > 2 && args[1].equals("zoom")) {
             zoom(dir, args[2]);
             return;

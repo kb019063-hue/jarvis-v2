@@ -243,6 +243,40 @@ public final class Shots {
         df.tick(1f / 60f);
         shot(df, dir, "sword-deflect");
 
+        // Bow draw cycle in a live match: braced, half drawn, at full draw.
+        // These are real renders of the real fighter, not posed artwork.
+        {
+            String[] tags = {"bow-brace", "bow-loading", "bow-full-draw"};
+            float[] draws = {0f, 0.55f, 1f};
+            for (int bi = 0; bi < tags.length; bi++) {
+                Game bw = game(pw, ph);
+                call(bw, "debugStartMatch", new Class<?>[] { int.class, int.class }, 0, 1);
+                call(bw, "debugStartFight", new Class<?>[] {});
+                Fighter a = (Fighter) invoke(bw, "debugFighter", new Class<?>[] { int.class }, 0);
+                Fighter b2 = (Fighter) invoke(bw, "debugFighter", new Class<?>[] { int.class }, 1);
+                float neonFloor2 = Maps.ALL[1].platforms.get(0).r.top - Fighter.FEET;
+                a.reset(960f, neonFloor2);
+                b2.reset(1240f, neonFloor2);
+                a.spawnT = b2.spawnT = 0f;
+                a.giveWeapon(Weapons.BOW);
+                b2.giveWeapon(Weapons.SWORD);
+                b2.cpu = false;
+                a.cooldown = 0f;
+                a.aimX = 1f; a.aimY = 0f;
+                for (int t = 0; t < 6; t++) bw.tick(1f / 60f);
+                // Held at the requested draw while the match keeps rendering.
+                for (int t = 0; t < 3; t++) {
+                    a.bowDraw = draws[bi];
+                    a.bowReleaseT = 99f;
+                    a.cooldown = 0f;
+                    bw.tick(1f / 60f);
+                }
+                a.bowDraw = draws[bi];
+                a.bowReleaseT = 99f;
+                shot(bw, dir, tags[bi]);
+            }
+        }
+
         // Realism showcase 3: Hand-planted ledge grab & vault over Lava Core's molten pit
         Game lc = game(pw, ph);
         call(lc, "debugStartMatch", new Class<?>[] { int.class, int.class }, 0, 2);

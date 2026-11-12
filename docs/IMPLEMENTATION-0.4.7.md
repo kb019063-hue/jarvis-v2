@@ -56,6 +56,52 @@ Every one of the 50 now has its own literal drawing.
   `Path` and one scratch `RectF`; `Draw` still reports 0 objects/frame for
   duel and lobby draws, and `AllocAudit` is green.
 
+## The bow now behaves like a bow
+
+A silhouette that reads correctly in a still frame still felt dead in play. The
+bow was the worst offender: nothing about it moved as the archer used it. It now
+has a visible draw cycle.
+
+- **The string is loaded, not slack.** The bow sits braced only while it has no
+  shot; during the recovery window the archer re-nocks and hauls the string back,
+  and it stays at full draw — visibly loaded — until the next arrow is loosed. The
+  pull is deliberate (eases in) and the release is a snap (~40/s), so the two
+  halves of the cycle read differently.
+- **The drawing hand rides the nock.** `poseNow()` places `HAND_L` by
+  `3 + BOW_STRING_TRAVEL * flex` behind the riser, and the artwork computes the
+  nock from the *same* value, so the hand and the string physically cannot drift
+  apart. The hand gap goes from 3 px braced to 18 px at full draw.
+- **The limbs bend and then whip forward.** `bowLimbFlex()` is the share of the
+  draw, plus a damped ring after the shot that swings *negative* — the limbs pass
+  in front of their braced shape before settling. That, not a colour change, is
+  what sells the release.
+- **The nocked arrow is present whenever a shot is available**, with its tail on
+  the nock and its broadhead rotated along the true aim vector
+  (`atan2(aimY, aimX) - wAng`), so it always points where the arrow will actually
+  go. It disappears the frame the shot is away.
+- **Strain at full draw:** the limbs tremble slightly and the head catches a
+  glint only when the bow is actually at full draw, so a loaded bow looks loaded
+  even in a still frame.
+
+### It could not change when the arrow fires
+
+`fireIfNeeded()` looses on the **first** frame of the swing, which is exactly why
+a draw that tracked the wind-up would have been invisible. The visuals therefore
+run off the cooldown/recovery window instead, and nothing gameplay-readable reads
+them. `WeaponHandling` now proves it rather than asserting it:
+
+- the same 4-second duel is run twice — once normally and once with `bowDraw`
+  forced to `1` on every single frame — and the frames the arrows spawn on are
+  identical (`[30]` vs `[30]`);
+- an arrow still leaves on the first frame of the swing;
+- the string does snap slack on release and then draw back to full;
+- the drawing hand travels with the string (5.1 px -> 18.0 px).
+
+Screenshots: `docs/screenshots/bow-draw-cycle.png` is one bow at brace, loading,
+near full and full draw driven through the real `update()`; and
+`docs/screenshots/bow-release-snap.png` is the 0.26 s after the shot, where the
+limbs spring forward past rest and ring back.
+
 ## Two tooling additions, because this could not be judged from code
 
 You cannot review art by reading a `switch`. Neither of these existed before:
@@ -63,8 +109,11 @@ You cannot review art by reading a `switch`. Neither of these existed before:
 1. **`tools/verify/Gallery.java`** — renders the whole catalogue, twice: once as
    arsenal cards at real card scale, and once as the silhouette a fighter
    carries, with a `zoom` mode for a single weapon at 4× so a barb or a chain
-   link can be checked. Output goes through the existing display-list sink and
-   `tools/verify/render_menu.py`.
+   link can be checked, and a `bow` mode that steps a single bow through its draw
+   cycle and release. Output goes through the existing display-list sink and
+   `tools/verify/render_menu.py`. `Shots` also grew `bow-brace`,
+   `bow-loading` and `bow-full-draw`: the real fighter, in a real match, at three
+   points of the draw.
 2. **A rasteriser fix.** `render_menu.py` mapped only the *bounding corners* of
    an oval through the current transform. On a rotated canvas — which is how
    every weapon is drawn — that inflated circles into wide axis-aligned ovals.
@@ -83,6 +132,8 @@ catalogue rendered from this build.
 - `LayoutAudit` (120), `JUnitSuite` (196), `PickerFlow` (88), `Harness` (41),
   `BugRegressions` (97), `ModeAudit` (59) — no failures. The arsenal grid still
   exposes all 50 cards in every mode's drawer.
+- `WeaponHandling` (17) — the four new bow assertions above, alongside the
+  existing reload and weapon-drop checks.
 - `Balance`, `CombatFeelAudit`, `SkillReliabilityAudit`, `RealismAudit` — unchanged,
   because no gameplay value was touched.
 

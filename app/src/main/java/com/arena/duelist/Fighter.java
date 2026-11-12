@@ -103,6 +103,18 @@ public final class Fighter {
     public boolean attacking;
     public boolean firedThisSwing;
     public boolean hitThisSwing;
+    /**
+     * 0..1 how far the bowstring is drawn back.
+     *
+     * Held deep while the arrow is loaded, snaps to 0 on release, and then
+     * spends a moment oscillating back to rest as the limbs unload. This is
+     * display state only: no damage, reach, hit window or fire frame reads it.
+     */
+    public float bowDraw;
+    /** Seconds since the string was released, for the limb-return spring. */
+    public float bowReleaseT = 99f;
+    /** How far the nock travels from brace to full draw, in hand-local px. */
+    public static final float BOW_STRING_TRAVEL = 15f;
     /** Monotonic attack identities let props distinguish overlapping fighters' swings. */
     public int swingSerial;
     public int whipSerial;
@@ -440,6 +452,63 @@ public final class Fighter {
      * rig is forced back to that exact angle, so the drawn blade always sweeps
      * the same world region that the hit test uses.
      */
+    /**
+     * Advances the cosmetic bow-draw state one frame.
+     *
+     * The draw tracks the existing wind-up, so the string is already deep at
+     * the frame the arrow leaves; the arrow's launch frame, speed and damage
+     * are untouched. Release is faster than the draw so it reads as a snap.
+     */
+    private void updateBowVisual(float dt) {
+        if (bowReleaseT < 90f) {
+            bowReleaseT += dt;
+        }
+        if (weapon != Weapons.BOW) {
+            bowDraw = 0f;
+            return;
+        }
+        // An arrow leaves on the very first frame of the attack, so a draw that
+        // tracked the swing would flash for one frame and never be seen. The
+        // bow therefore loads during the recovery window instead: the archer
+        // re-nocks and hauls the string back after each shot, and the bow sits
+        // at full draw -- visibly loaded -- until the next arrow is loosed.
+        if (attacking && firedThisSwing && bowReleaseT > 0.9f) {
+            bowReleaseT = 0f;
+        }
+        float target;
+        if (outOfAmmo()) {
+            target = 0f;                       // empty quiver: string at rest
+        } else {
+            float cdMax = Math.max(0.18f, Weapons.DEFS[weapon].cooldown);
+            float sinceShot = Math.max(0f, Math.min(1f, cooldown / cdMax));
+            target = 1f - smoothstep(0.06f, 0.62f, sinceShot);
+        }
+        // Pulling is deliberate, releasing is a snap.
+        float rate = target > bowDraw ? 8.5f : 40f;
+        bowDraw += (target - bowDraw) * Math.min(1f, dt * rate);
+        if (bowDraw < 0.004f) {
+            bowDraw = 0f;
+        }
+    }
+
+    /**
+     * Cosmetic limb flex: 0..1 is the bend of a loaded bow. Negative values are
+     * the limbs whipping forward past rest right after the string is loosed, so
+     * the shot has a visible release rather than the bow simply going slack.
+     */
+    public float bowLimbFlex() {
+        if (bowReleaseT > 0.4f) {
+            return bowDraw;
+        }
+        float t = Math.max(0f, bowReleaseT);
+        // The string is gone the instant the arrow is: the draw collapses, and
+        // what is left is the limbs whipping forward past brace and ringing
+        // back to rest. Negative means "unloaded past the braced shape".
+        float slack = bowDraw * (float) Math.exp(-t * 26f);
+        float ring = -(float) Math.exp(-t * 9f) * (float) Math.sin(t * 42f) * 0.62f;
+        return slack + ring;
+    }
+
     public float visualAngle() {
         if (feel == null || feelRig == null || !feel.realism || dead || down
                 || visualContactActive()) {
@@ -1238,6 +1307,7 @@ public final class Fighter {
         captureWeaponPose();
         jumpedThisFrame = false;
         anim += dt;
+        updateBowVisual(dt);
         if (spawnT > 0) {
             spawnT -= dt;
         }
@@ -2101,10 +2171,16 @@ public final class Fighter {
                     break;
                 }
                 case Weapons.BOW: {
-                    // HAND_R holds the bow riser out front; HAND_L pulls the bowstring back.
-                    float pull = attacking ? (12f * windupAmt + 3f * (1f - strikeAmt)) : 7.5f;
-                    handXl = handXr - wx * (9f + pull);
-                    handYl = handYr - wy * (9f + pull) + 1f;
+                    // HAND_R holds the riser out front; HAND_L is the drawing
+                    // hand, and it rides the string nock exactly. At brace the
+                    // hand sits on the grip; while the bow loads it hauls back;
+                    // when the arrow leaves the string snaps out from under it.
+                    // The artwork reads the same value, so hand and string
+                    // never drift apart.
+                    float flex = bowLimbFlex();
+                    float back = 3f + BOW_STRING_TRAVEL * flex;
+                    handXl = handXr - wx * back;
+                    handYl = handYr - wy * back + 1f;
                     break;
                 }
                 case Weapons.PISTOL:
@@ -2526,6 +2602,8 @@ public final class Fighter {
         shieldOn = false;
         hitThisSwing = false;
         firedThisSwing = false;
+        bowDraw = 0f;
+        bowReleaseT = 99f;
         moveX = 0f;
         aimX = facing >= 0 ? 1f : -1f;
         aimY = 0f;
@@ -3590,7 +3668,26 @@ public final class Fighter {
      * reimplement (and therefore mis-represent) the artwork.
      */
     public void drawWeaponProbe(Painter g) {
-        drawWeapon(g, 0f, 0f, -12f, 0f, 1f);
+        // The bow's off-hand rides the string, so the probe uses the same pull
+        // the pose rig would give for the current draw instead of a fixed gap.
+        float offX = weapon == Weapons.BOW
+                ? -(3f + BOW_STRING_TRAVEL * bowLimbFlex())
+                : -12f;
+        drawWeapon(g, 0f, 0f, offX, 0f, 1f);
+    }
+
+    /** Draws just the weapon at a world position, for posed inspection. */
+    public void drawWeaponAt(Painter g, float wx, float wy) {
+        float offX = weapon == Weapons.BOW
+                ? -(3f + BOW_STRING_TRAVEL * bowLimbFlex())
+                : -12f;
+        drawWeapon(g, wx, wy, wx + offX, wy + 1f, 1f);
+    }
+
+    /** Probe variant with an explicit off-hand position, for the bow draw. */
+    public void drawWeaponProbeWithPull(Painter g, float offX, float offY) {
+        // offX/offY are the drawing hand relative to the bow hand
+        drawWeapon(g, 0f, 0f, offX, offY, 1f);
     }
 
     private void drawWeapon(Painter g, float hx, float hy, float lx, float ly, float opacity) {
@@ -3657,28 +3754,134 @@ public final class Fighter {
                 g.rrect(d.reach - 13f, -8f, 12f, 16f, 2f, c);
                 break;
             case Weapons.BOW: {
-                // Transform HAND_L into weapon-local coordinates so the taut string
-                // connects both bow tips directly to the archer's drawing hand!
+                // A bow has one job visually: you must be able to see how much
+                // it is drawn. Riser in HAND_R, string in HAND_L, and the nock
+                // rides the drawing hand, so pulling the hand back visibly
+                // bends the limbs and drags the string with it. The arrow's
+                // tail stays on the nock and its head always points along the
+                // true aim vector, so it points where the shot will actually go.
+                //
+                // Cosmetic only: neither bowDraw nor bowLimbFlex feeds reach,
+                // damage, the hit window, or the frame the arrow leaves on.
                 float dx = lx - hx;
                 float dy = ly - hy;
                 float cos = (float) Math.cos(-wAng);
                 float sin = (float) Math.sin(-wAng);
-                float pullX = Math.max(-22f, Math.min(-4f, dx * cos - dy * sin));
-                float pullY = Math.max(-6f, Math.min(6f, dx * sin + dy * cos));
-                // Curved bow limbs (segmented chord arc for universal Canvas parity)
-                int limbCol = fadeColor(c, opacity);
-                g.stroke(-5f, -18f, 2f, -10f, 2.8f, limbCol);
-                g.stroke(2f, -10f, 4f, 0f, 3.2f, limbCol);
-                g.stroke(4f, 0f, 2f, 10f, 3.2f, limbCol);
-                g.stroke(2f, 10f, -5f, 18f, 2.8f, limbCol);
-                // Elastic bowstring pulled to HAND_L
-                int strCol = fadeColor(0xFFDDE6F0, opacity);
-                g.stroke(-5f, -18f, pullX, pullY, 1.4f, strCol);
-                g.stroke(-5f, 18f, pullX, pullY, 1.4f, strCol);
-                // Nocked arrow when loaded/drawing
-                if (!outOfAmmo() && (!attacking || !firedThisSwing)) {
-                    g.stroke(pullX, pullY, pullX + 26f, 0f, 2.2f, fadeColor(0xFFE8D8B8, opacity));
-                    drawBlade(g, pullX + 24f, 7f, 3.2f, c);
+                // Drawing hand in weapon-local space (-x is behind the grip).
+                float handPull = Math.max(-30f, Math.min(-2f, dx * cos - dy * sin));
+                float handPullY = Math.max(-10f, Math.min(10f, dx * sin + dy * cos));
+
+                float flex = bowLimbFlex();
+                // Nock sits exactly where the drawing hand is; that is the whole
+                // point of a drawn bow, and it is what makes the pull legible.
+                float nockX = handPull;
+                float nockY = handPullY * 0.6f;
+                // Limbs bend back and splay as the draw deepens; past rest they
+                // whip forward, which is the release.
+                float bend = 4.6f * flex;
+                float tipX = -5.5f - bend * 1.6f;
+                float tipY = 20.5f + 2.2f * flex;
+                float hookX = tipX + 3.2f + 1.8f * flex;
+
+                int limbCol = fadeColor(Painter.mix(c, 0xFF3A2A1C, 0.2f), opacity);
+                int limbLit = fadeColor(Painter.mix(c, 0xFFFFF0C8, 0.35f), opacity);
+                int limbDark = fadeColor(Painter.mix(c, 0xFF20160E, 0.45f), opacity);
+
+                // ---- limbs: straight from the riser, then a recurve hook at
+                // the tip. Two-tone so the wood has a lit belly and a shadowed
+                // back and does not read as a flat green blob.
+                for (int side = 0; side < 2; side++) {
+                    float sy2 = side == 0 ? 1f : -1f;
+                    g.stroke(2.2f, 1.6f * sy2, 0.9f, 8.5f * sy2, 3.4f, limbCol);
+                    g.stroke(0.9f, 8.5f * sy2, 0.1f, 15.5f * sy2, 3.0f, limbCol);
+                    g.stroke(0.1f, 15.5f * sy2, tipX, tipY * sy2 - 1.6f * sy2,
+                            2.5f, limbCol);
+                    // recurve hook past the string groove
+                    g.stroke(tipX, tipY * sy2 - 1.6f * sy2, hookX, tipY * sy2,
+                            2.2f, limbCol);
+                    // lit belly along the archer's side of the limb
+                    g.stroke(3.0f, 2.4f * sy2, 1.7f, 8.5f * sy2, 1.1f, limbLit);
+                    g.stroke(1.7f, 8.5f * sy2, 0.9f, 15.5f * sy2, 0.9f, limbLit);
+                    // shadowed back edge
+                    g.stroke(2.2f, 1.0f * sy2, 0.9f, 8.5f * sy2, 1.0f, limbDark);
+                    g.circle(hookX, tipY * sy2, 1.6f, limbLit);
+                }
+
+                // ---- riser: wrapped grip, arrow shelf, and a sight window so
+                // the arrow can sit on the shelf instead of through the wood.
+                g.rrect(-3.0f, -4.6f, 7.8f, 9.2f, 2.6f, fadeColor(0xFF6B4A28, opacity));
+                g.rrect(-3.0f, -4.6f, 2.2f, 9.2f, 1.2f, fadeColor(0xFF4A3218, opacity));
+                g.rrect(-3.0f, -1.2f, 7.8f, 2.4f, 1.0f, fadeColor(0xFF8B6F3A, opacity));
+                for (int w2 = 0; w2 < 3; w2++) {
+                    g.stroke(-0.6f + w2 * 1.5f, -3.4f, -0.6f + w2 * 1.5f, 3.4f,
+                            0.8f, fadeColor(0xFF3E2C18, opacity));
+                }
+                // upper/lower limb pockets
+                g.rrect(-1.4f, 3.4f, 4.2f, 2.0f, 0.8f, fadeColor(0xFF9EA8B8, opacity));
+                g.rrect(-1.4f, -5.4f, 4.2f, 2.0f, 0.8f, fadeColor(0xFF9EA8B8, opacity));
+                // arrow shelf
+                g.rrect(2.0f, 1.0f, 4.6f, 1.6f, 0.6f, fadeColor(0xFFC8B98A, opacity));
+
+                // ---- string: two chords from the tip grooves to the nock. The
+                // angle of these chords is the draw: flat-ish when braced, a
+                // deep V when loaded.
+                int strCol = fadeColor(0xFFE8EEF7, opacity);
+                g.stroke(hookX, tipY, nockX, nockY, 1.6f, strCol);
+                g.stroke(hookX, -tipY, nockX, nockY, 1.6f, strCol);
+                // serving at the nock, brighter where the arrow is pinched
+                g.circle(nockX, nockY, 1.7f, fadeColor(0xFFB9C6D8, opacity));
+
+                // ---- loaded arrow: present whenever a shot is available, i.e.
+                // always except during the reload and for the one frame the
+                // last arrow is in flight.
+                // Gone the frame the arrow is in the air, and back again once
+                // the archer starts drawing the next one.
+                if (!outOfAmmo() && !(attacking && firedThisSwing)) {
+                    float aimA = (float) Math.atan2(aimY, aimX) - wAng;
+                    float adx = (float) Math.cos(aimA);
+                    float ady = (float) Math.sin(aimA);
+                    float tailX = nockX + 1f;
+                    float tailY = nockY;
+                    float headX = tailX + 32f;
+                    float headY = tailY + ady * 32f;
+                    g.stroke(tailX, tailY, headX, headY, 2.2f,
+                            fadeColor(0xFFE8D8B8, opacity));
+                    // fletching swept back from the nock
+                    float bx = tailX + 2.5f;
+                    g.stroke(bx, tailY, bx - 6.5f, tailY - 3.6f, 1.8f,
+                            fadeColor(0xFFD84B6B, opacity));
+                    g.stroke(bx, tailY, bx - 6.5f, tailY + 3.6f, 1.8f,
+                            fadeColor(0xFFD84B6B, opacity));
+                    g.stroke(bx - 4f, tailY, bx - 8.5f, tailY - 2.2f, 1.4f,
+                            fadeColor(0xFF9C3140, opacity));
+                    // broadhead, rotated with the shaft
+                    float nx = -ady;
+                    float ny = adx;
+                    Path tipPath = scratchPath;
+                    tipPath.reset();
+                    tipPath.moveTo(headX + adx * 7f, headY + ady * 7f);
+                    tipPath.lineTo(headX - nx * 3.6f, headY - ny * 3.6f);
+                    tipPath.lineTo(headX + adx * 1.5f, headY + ady * 1.5f);
+                    tipPath.lineTo(headX + nx * 3.6f, headY + ny * 3.6f);
+                    tipPath.close();
+                    g.path(tipPath, fadeColor(Painter.mix(c, 0xFFFFFFFF, 0.45f), opacity));
+                    // At full draw the head catches a highlight: a loaded bow
+                    // should look loaded even in a still frame.
+                    if (bowDraw > 0.85f) {
+                        float gl = Math.min(1f, (bowDraw - 0.85f) / 0.15f);
+                        g.circle(headX + adx * 3f, headY + ady * 3f,
+                                1.2f + 1.6f * gl, fadeColor(0xCCFFFFFF, opacity));
+                    }
+                }
+
+                // ---- strain: the whole bow trembles when held at full draw
+                if (bowDraw > 0.9f) {
+                    float k2 = Math.min(1f, (bowDraw - 0.9f) / 0.1f);
+                    float shake = (float) Math.sin(anim * 52f) * 0.8f * k2;
+                    g.stroke(hookX, tipY + shake, nockX, nockY + shake, 1.1f,
+                            fadeColor(0x88FFFFFF, opacity));
+                    g.stroke(hookX, -tipY + shake, nockX, nockY + shake, 1.1f,
+                            fadeColor(0x88FFFFFF, opacity));
                 }
                 break;
             }

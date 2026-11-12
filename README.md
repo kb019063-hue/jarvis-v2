@@ -56,9 +56,18 @@ them (the flail head was drawn beyond its own reach; the parasol shaft poked out
 through its canopy). Damage, reach, cooldowns, ammo, skills and balance are
 untouched — `Balance` still measures a `1.9x` fair-TTK spread.
 
+The weapons moved, too. The bow now has a real draw cycle: it loads during the
+recovery window and sits visibly at full draw until the arrow is loosed, the
+drawing hand rides the string nock, the limbs bend with the pull and whip forward
+past rest on release, and the nocked arrow points where the shot will go. As with
+the rest of this pass the draw is presentation only — `WeaponHandling` runs the
+same duel twice, once with the draw forced to full on every frame, and the arrows
+still leave on exactly the same frames.
+
 The whole catalogue is rendered on every CI-free review pass by
 `tools/headless/probe Gallery`; see
-[the two sheets](docs/screenshots/weapon-art-sheet-1.png) and
+[the two sheets](docs/screenshots/weapon-art-sheet-1.png),
+[the bow draw cycle](docs/screenshots/bow-draw-cycle.png) and
 [implementation notes](docs/IMPLEMENTATION-0.4.7.md).
 
 ## Controls

@@ -133,6 +133,83 @@ public final class WeaponHandling {
             check("CPU still grabs by walking", c.weapon==Weapons.HAMMER,
                 "cpu weapon="+Weapons.name(c.weapon)+" drops="+pickups(g));
         }
+        // ---------- 5. the bow's draw cycle is cosmetic only ----------
+        {
+            // Same match, same seed, run twice: once normally, and once with
+            // the cosmetic draw forced to full on every single frame. If the
+            // artwork could influence the shot in any way, the two runs would
+            // disagree about which frames an arrow leaves on.
+            int[][] spawns = new int[2][];
+            for(int pass=0; pass<2; pass++){
+                Game g=boot(0,0,9L);
+                call(g,"debugStartFight",new Class<?>[]{});
+                Fighter p=f(g,0), c=f(g,1);
+                float floorY=Maps.ALL[0].platforms.get(0).r.top-Fighter.FEET;
+                p.reset(500,floorY); p.spawnT=0f; p.giveWeapon(Weapons.BOW);
+                c.reset(980,floorY); c.spawnT=0f; c.giveWeapon(Weapons.SWORD);
+                c.cpu=false;
+                java.util.ArrayList<Integer> frames=new java.util.ArrayList<Integer>();
+                int seen=0;
+                for(int i=0;i<240;i++){
+                    if(pass==1){                 // worst case: always at full draw
+                        p.bowDraw=1f; p.bowReleaseT=0f;
+                    }
+                    p.input(0f,1f,0f,false,i%30==0,false);
+                    g.tick(1f/60f);
+                    int now=(Integer)invoke(g,"debugShotCount",new Class<?>[]{});
+                    if(now>seen){ for(int k=seen;k<now;k++) frames.add(i); seen=now; }
+                }
+                spawns[pass]=new int[frames.size()];
+                for(int i=0;i<frames.size();i++) spawns[pass][i]=frames.get(i);
+            }
+            boolean same=java.util.Arrays.equals(spawns[0],spawns[1])
+                    && spawns[0].length>0;
+            check("bow art never changes when the arrow is loosed",
+                same, "normal="+java.util.Arrays.toString(spawns[0])
+                        +" forced="+java.util.Arrays.toString(spawns[1]));
+
+            // The arrow still leaves on the first frame of the attack.
+            Game g=boot(0,0,10L);
+            call(g,"debugStartFight",new Class<?>[]{});
+            Fighter p=f(g,0), c=f(g,1);
+            float floorY=Maps.ALL[0].platforms.get(0).r.top-Fighter.FEET;
+            p.reset(500,floorY); p.spawnT=0f; p.giveWeapon(Weapons.BOW);
+            c.reset(980,floorY); c.spawnT=0f; c.cpu=false;
+            p.cooldown=0f;
+            int before=(Integer)invoke(g,"debugShotCount",new Class<?>[]{});
+            p.input(0f,1f,0f,false,true,false);
+            g.tick(1f/60f);
+            boolean firedFirst=p.attacking && p.firedThisSwing
+                    && (Integer)invoke(g,"debugShotCount",new Class<?>[]{})==before+1;
+            check("an arrow still leaves on the first frame of the swing",
+                firedFirst, "attacking="+p.attacking+" fired="+p.firedThisSwing);
+
+            // And the draw actually cycles: slack right after the shot, fully
+            // loaded again by the time the next one is ready.
+            float afterShot=p.bowDraw, peak=0f;
+            for(int i=0;i<70;i++){
+                p.input(0f,1f,0f,false,false,false);
+                g.tick(1f/60f);
+                peak=Math.max(peak,p.bowDraw);
+            }
+            check("the string snaps slack on release, then draws back to full",
+                afterShot<0.5f && peak>0.9f,
+                "right after the shot="+String.format("%.2f",afterShot)
+                        +" peak while recovering="+String.format("%.2f",peak));
+
+            // The drawing hand rides the nock, so the hand gap has to widen by
+            // the same amount the string travels.
+            float gapSlack, gapLoaded;
+            p.bowDraw=0f; p.bowReleaseT=99f; p.attacking=false;
+            g.tick(1f/60f);
+            gapSlack=Math.abs(p.offHandX()-p.handX());
+            p.bowDraw=1f; p.bowReleaseT=99f;
+            g.tick(1f/60f);
+            gapLoaded=Math.abs(p.offHandX()-p.handX());
+            check("the drawing hand travels with the string",
+                gapLoaded-gapSlack>10f,
+                String.format("gap at brace=%.1f at full draw=%.1f", gapSlack, gapLoaded));
+        }
         System.out.println("checks="+checks+" failures="+fails);
     }
 }
