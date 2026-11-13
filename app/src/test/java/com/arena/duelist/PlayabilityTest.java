@@ -112,7 +112,17 @@ public class PlayabilityTest {
         }
     }
 
-    @Test public void everySpawnPairHasContinuousFloorAndNoCentralHazard() {
+    /**
+     * The floor between the two spawns must be continuous, and the hazard must
+     * not sit on top of a spawn.
+     *
+     * This used to forbid hazards anywhere in the spawn-to-spawn lane, which is
+     * what left every pit parked outside the arena where it could never matter.
+     * Hazards are now expected to cut into the play space -- that is the point
+     * of them -- but they must never cover the ground a fighter is placed on,
+     * and there must always be a clear route past them.
+     */
+    @Test public void everySpawnPairHasContinuousFloorAndAClearRoutePastHazards() {
         for (Maps.Arena arena : Maps.ALL) {
             float floor = arena.spawnAy + Fighter.FEET;
             for (float x = arena.spawnAx - 40; x <= arena.spawnBx + 40; x += 8f) {
@@ -122,11 +132,29 @@ public class PlayabilityTest {
                             && Math.abs(platform.r.top - floor) < 1f;
                 }
                 assertTrue(arena.name + " has a hole in its fighting floor at " + x, supported);
-                for (Maps.Hazard hazard : arena.hazards) {
-                    assertFalse(arena.name + " puts a hazard across the central fighting route",
-                            x > hazard.r.left && x < hazard.r.right);
-                }
             }
+            // A spawn must never be inside a hazard.
+            for (Maps.Hazard hazard : arena.hazards) {
+                assertFalse(arena.name + " spawns a fighter inside a hazard",
+                        arena.spawnAx > hazard.r.left && arena.spawnAx < hazard.r.right);
+                assertFalse(arena.name + " spawns a fighter inside a hazard",
+                        arena.spawnBx > hazard.r.left && arena.spawnBx < hazard.r.right);
+            }
+            // There must remain a walkable band with no hazard in it, so the
+            // fight is not forced to happen on top of lava.
+            float lo = Math.min(arena.spawnAx, arena.spawnBx);
+            float hi = Math.max(arena.spawnAx, arena.spawnBx);
+            float clear = 0f, best = 0f;
+            for (float x = lo; x <= hi; x += 8f) {
+                boolean inHazard = false;
+                for (Maps.Hazard hazard : arena.hazards) {
+                    if (x > hazard.r.left && x < hazard.r.right) { inHazard = true; break; }
+                }
+                clear = inHazard ? 0f : clear + 8f;
+                best = Math.max(best, clear);
+            }
+            assertTrue(arena.name + " has no hazard-free lane between the spawns (best="
+                    + best + "px)", best >= 240f);
         }
     }
 

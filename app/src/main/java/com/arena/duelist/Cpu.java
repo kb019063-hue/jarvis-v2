@@ -168,6 +168,16 @@ public final class Cpu {
             shield = false;
             shieldHoldT = 0f;
             jump = false;
+            // Standing in a clearable pit with the foe on the far side must not
+            // mean "back out the way I came". Retreating here is what made the
+            // CPU oscillate against a pit edge forever: it stepped in, bailed
+            // out, walked back, stepped in again, and the match never resolved.
+            // Hop across instead when the far bank is safe ground.
+            if (me.onGround && jumpableHazard(me, arena, dir)) {
+                move = dir;
+                jump = true;
+                return;
+            }
             move = hazardEscape(me, arena);
             return;
         }
@@ -301,6 +311,21 @@ public final class Cpu {
         float probe = Math.min(85f, Math.max(0f, dist - 30f));
         boolean hazardAhead = probe > 8f && hazardDanger(me, arena, me.x + dir * probe, 48f);
         if (hazardAhead) {
+            // A pit that can be cleared should be cleared, not treated as a
+            // wall. The old code always backed off, so a hazard sitting between
+            // the CPU and a hurt player became an unbreakable stalemate and the
+            // match never resolved. Hop it when the far side is safe ground and
+            // the gap is inside one jump's reach.
+            if (me.onGround && clearablePitAhead(me, arena, dir)) {
+                // Walk up to the pit, then hop it. Reversing the moment the
+                // probe grazed the pit meant the CPU never got within jump
+                // range, so it paced between two pits for the whole match and
+                // the round never ended.
+                move = dir;
+                jump = jumpableHazard(me, arena, dir);
+                attack = false;
+                return;
+            }
             jump = false;
             move = -dir;
             // A ranged fighter can still fire while retreating from an edge.
@@ -772,6 +797,75 @@ public final class Cpu {
                     return true;
                 }
             }
+        }
+        return false;
+    }
+
+    /**
+     * True when the hazard directly ahead is narrow enough to hop and there is
+     * solid, hazard-free ground on the far side. Keeps the CPU from wading into
+     * a lethal pit while still letting it reach a player across one.
+     */
+    /**
+     * True when the next pit in {@code dir} is one the CPU can hop, regardless
+     * of how far away it still is. This is what tells the approach branch to
+     * keep walking toward the pit instead of treating it as a wall.
+     */
+    private boolean clearablePitAhead(Fighter me, Maps.Arena arena, float dir) {
+        float feet = me.y + Fighter.FEET;
+        for (int i = 0; i < arena.hazards.size(); i++) {
+            Maps.Hazard h = arena.hazards.get(i);
+            if (feet <= h.r.top - 175f || me.y - Fighter.HEAD >= h.r.bottom + 20f) continue;
+            float nearEdge = dir > 0f ? h.r.left : h.r.right;
+            float farEdge = dir > 0f ? h.r.right : h.r.left;
+            float toNear = (nearEdge - me.x) * dir;
+            // Behind us, or far enough away that a normal route should win.
+            if (toNear < -40f || toNear > 340f) continue;
+            if (h.r.width() > 150f) return false;
+            float landing = farEdge + dir * 40f;
+            if (!hasFooting(arena, landing, feet)) return false;
+            for (int j = 0; j < arena.hazards.size(); j++) {
+                Maps.Hazard o = arena.hazards.get(j);
+                if (landing > o.r.left - 24f && landing < o.r.right + 24f
+                        && feet > o.r.top - 175f) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        return false;
+    }
+
+    private boolean jumpableHazard(Fighter me, Maps.Arena arena, float dir) {
+        float feet = me.y + Fighter.FEET;
+        for (int i = 0; i < arena.hazards.size(); i++) {
+            Maps.Hazard h = arena.hazards.get(i);
+            if (feet <= h.r.top - 175f || me.y - Fighter.HEAD >= h.r.bottom + 20f) continue;
+            float nearEdge = dir > 0f ? h.r.left : h.r.right;
+            float farEdge = dir > 0f ? h.r.right : h.r.left;
+            // Must actually be the next hazard in the direction of travel.
+            // Generous approach window. The retreat branch triggers at probe
+            // range (~85 px past the fighter), so a pit counted as "ahead" from
+            // further out than this window would make the CPU back off forever
+            // without ever being close enough to commit to the hop. That exact
+            // mismatch deadlocked Omega Reactor: the CPU sat 155 px from the
+            // edge, retreating and never jumping, while the hurt player waited
+            // on the far side.
+            float toNear = (nearEdge - me.x) * dir;
+            if (toNear < -20f || toNear > 90f) continue;
+            // One held jump clears ~170 px; leave margin for the landing.
+            if (h.r.width() > 150f) return false;
+            // The landing side must be standable and clear of this hazard.
+            float landing = farEdge + dir * 40f;
+            if (!hasFooting(arena, landing, feet)) return false;
+            for (int j = 0; j < arena.hazards.size(); j++) {
+                Maps.Hazard o = arena.hazards.get(j);
+                if (landing > o.r.left - 24f && landing < o.r.right + 24f
+                        && feet > o.r.top - 175f) {
+                    return false;
+                }
+            }
+            return true;
         }
         return false;
     }

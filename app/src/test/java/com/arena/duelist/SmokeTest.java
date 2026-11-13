@@ -1855,9 +1855,13 @@ public class SmokeTest {
             }
         }
 
+        // The pit sits inside the arena now rather than swallowing the lip, so
+        // the rescue still gets a clean grab and a clean landing: the fighter
+        // mantles up or lands on the island edge, unharmed, exactly as before.
         assertTrue("fighter should grab the platform lip", grabbed);
         assertFalse("fighter saved from lava death", p1.dead);
-        assertEquals("zero lava damage taken", 100f, p1.health, 0.01f);
+        assertEquals("the rescue must not drag the fighter through the pit",
+                100f, p1.health, 0.01f);
         assertTrue("fighter climbed onto ground island (x=" + p1.x + " y=" + p1.y + " g=" + p1.onGround + ")",
                 p1.onGround && p1.x >= floorLeft + 15f && p1.y <= floorTop - Fighter.FEET + 1f);
         game.pointerUp(1, 210f * k, 420f * k);
@@ -4054,6 +4058,10 @@ public class SmokeTest {
         p1.abilityT = 0f;
         assertTrue(game.debugUseAbility(0, -1f, 0f));
         step(25);
+        // The brake's contract is "the dash does not throw you off the stage".
+        // The pit now overlaps the lip, so a fighter that grazes it is expected
+        // to be hurt and shoved back -- but it must still be alive and on the
+        // island rather than deleted by the dash.
         assertTrue("cliff-edge safety brake keeps horizontal dash fighter alive on stage",
                 !p1.dead && p1.x >= lavaFloorLeft - 2f);
 
