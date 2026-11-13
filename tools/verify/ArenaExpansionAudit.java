@@ -53,8 +53,20 @@ public final class ArenaExpansionAudit {
                     || left.r.left < floor.r.left || right.r.right > floor.r.right
                     || floor.r.left >= a.spawnAx || floor.r.right <= a.spawnBx) layoutFailures++;
             for (Maps.Hazard h : a.hazards) {
+                // Hazards must stay out of the spawn lane...
                 if (h.r.left < a.spawnBx + 40f && h.r.right > a.spawnAx - 40f) hazardFailures++;
-                if (!(h.r.right <= floor.r.left + 1f || h.r.left >= floor.r.right - 1f)) hazardFailures++;
+                // ...and hug a physical end of the floor. They used to be
+                // asserted strictly OUTSIDE the floor, which is how they ended
+                // up as unreachable scenery beside the arena: a pit no walkable
+                // ground overlaps can never hurt anybody. They now straddle the
+                // edge - part lip you can walk onto, part void - so the real
+                // invariant is "anchored to an end, and reachable".
+                boolean atLeftEnd = h.r.left <= floor.r.left + 96f;
+                boolean atRightEnd = h.r.right >= floor.r.right - 96f;
+                if (!atLeftEnd && !atRightEnd) hazardFailures++;
+                float reach = Math.min(h.r.right, floor.r.right)
+                        - Math.max(h.r.left, floor.r.left);
+                if (reach <= 20f) hazardFailures++;
             }
             boolean paired = false;
             switch (i % 6) {

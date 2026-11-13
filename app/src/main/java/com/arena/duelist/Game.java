@@ -2025,7 +2025,7 @@ public final class Game {
                 break;
             case A_REMATCH:
                 restoreDailyBountyLobby();
-                resetMatch(mode, arenaIndex, true);
+                resetMatch(mode, arenaRandom ? rnd.nextInt(Maps.ALL.length) : arenaIndex, true);
                 break;
             case A_MENU:
                 restoreDailyBountyLobby();
@@ -7863,7 +7863,17 @@ public final class Game {
             if (hz.type == Maps.HAZ_WATER) {
                 f.burnT = 0f;
             }
-            if (profile.instantKO || mode == M_KOOUT || mode == M_BOMBTAG) {
+            // Instant KO is meant for "fell in the lava", not "clipped the lip
+            // for one frame". Requiring a brief settle keeps the mantle and
+            // cliff-brake rescues working while still making the pit fatal to
+            // anyone who actually ends up in it. Ring-out and bomb tag stay
+            // strictly binary: those modes are about crossing a boundary.
+            // 0.30 s is comfortably longer than a mantle takes to engage, so a
+            // fighter hauling itself out survives; anything that actually stays
+            // in the pit still dies almost immediately.
+            boolean settledInPit = f.hazardContactT >= 0.30f && f.mantleT <= 0f;
+            if (mode == M_KOOUT || mode == M_BOMBTAG
+                    || (profile.instantKO && settledInPit)) {
                 f.kill(0);
                 fx.ring(f.x, f.y, mode == M_KOOUT ? 0xFFFFD166 : 0xFFFF9F43, 38, 0.5f);
                 fx.blood(f.x, f.y, f.accent, 10, 0);
@@ -7873,12 +7883,53 @@ public final class Game {
                 shake = 10f;
                 return;
             }
-            float dps = hz.type == Maps.HAZ_LAVA ? 45f : (hz.type == Maps.HAZ_SPIKES ? 35f : 26f);
+            // Per-arena hazard identity: a stage whose whole point is the pit
+            // hurts far more than a cosmetic edge strip. See Maps.Hazard.
+            f.hazardContactT += dt;
+            float dps = hz.dps(f.hazardContactT);
             // Route through f.damage() so shields, perfect guard, skill armor
             // and poise apply consistently with every other damage source.
             // ignoreShield=false means a held shield blocks hazard damage.
             f.damage(dps * dt, 0f, 0f, false);
             f.flashT = 0.08f;
+            // Entry bite. A flat damage tick you can stand in while trading
+            // hits is not a hazard; the first frame of contact costs tempo.
+            if (f.hazardContacted != hz) {
+                f.hazardContacted = hz;
+                f.hazardContactT = 0f;
+                // Only stun on a real soak, never a graze. hurtT also gates
+                // tryGrabLedge() (hurtT > 0.08 blocks the mantle), so stunning
+                // on the first frame of contact disabled the ledge rescue and
+                // turned the lip into a death trap instead of a hazard.
+                float stun = hz.entryStun();
+                if (stun > 0f && f.hazardContactT >= 0.12f) {
+                    f.hurtT = Math.max(f.hurtT, stun);
+                    f.attackT = 0f;
+                    f.attacking = false;
+                    f.whipSlashT = 0f;
+                }
+                // The shove must not outrun the burn: ejecting the fighter on
+                // the first frame turns a severe hazard into a pure launch pad
+                // that never gets to hurt anyone. Keep it horizontal and small
+                // enough that the drain lands, and only nudge upward slightly.
+                // No shove while airborne near a lip: the horizontal push held
+                // the fighter just outside the 10 px grab window, so it hovered
+                // beside the ledge it was trying to climb and burned to death
+                // instead of mantling. The shove is for standing in a pit, not
+                // for someone falling past its edge.
+                float kb = hz.entryKnockback();
+                if (kb > 0f && f.mantleT <= 0f && f.onGround) {
+                    float dir = f.x < r.centerX() ? -1f : 1f;
+                    f.vx += dir * kb * 0.45f;
+                    f.impulseT = Math.max(f.impulseT, 0.10f);
+                }
+                if (hz.isSevere()) {
+                    shake = Math.max(shake, hz.type == Maps.HAZ_LAVA ? 7f : 4f);
+                    fx.floatText(f.x, f.y - 46f,
+                            hz.type == Maps.HAZ_WATER ? "SWEPT!" : "BURN!", 0xFFFF7A3C);
+                    if (!f.cpu) vibrate(22);
+                }
+            }
             f.shieldDelay = Fighter.SHIELD_REGEN_DELAY;
             if (rnd.nextFloat() < dt * 11f) {
                 int hCol = hz.type == Maps.HAZ_LAVA ? 0xFFFF7A3C
@@ -8163,6 +8214,28 @@ public final class Game {
         }
     }
 
+    /**
+     * Rolls the next arena for a RANDOM ARENA match.
+     *
+     * Random was previously rolled once in the lobby and then pinned: every
+     * round and every REMATCH replayed that one map, so "random" meant one
+     * random pick repeated. Rotation belongs here, at the boundaries where a
+     * new arena is actually installed, and it must never fire for a chosen
+     * arena or a custom stage.
+     */
+    private void rollRandomArena() {
+        if (!arenaRandom || isFootball()) {
+            return;
+        }
+        int next = rnd.nextInt(Maps.ALL.length);
+        // Never repeat the map that is already up: a rotation that can serve
+        // the same arena twice running reads as "it did not change".
+        if (Maps.ALL.length > 1 && next == arenaIndex) {
+            next = (next + 1 + rnd.nextInt(Maps.ALL.length - 1)) % Maps.ALL.length;
+        }
+        arenaIndex = next;
+    }
+
     private void nextRound() {
         if (isFootball()) {
             if (roundWinsA >= 3 || roundWinsB >= 3) {
@@ -8206,6 +8279,8 @@ public final class Game {
         roundTimedOut = false;
         roundClock = ROUND_SECONDS;
         releaseControls();
+        rollRandomArena();
+        arena = Maps.ALL[arenaIndex];
         stageMotionTime = 0f;
         arena.resetMotion();
         fighters[0].reset(Maps.safeSpawnX(arena, arena.spawnAx, arena.spawnAy + Fighter.FEET),
@@ -13504,6 +13579,42 @@ public final class Game {
 
     int debugArenaIndex() {
         return arenaIndex;
+    }
+
+    /** Starts a match with RANDOM ARENA armed, exactly as the lobby START does. */
+    void debugStartRandomMatch(int modeIdx) {
+        arenaRandom = true;
+        useCustomArena = false;
+        int chosen = rnd.nextInt(Maps.ALL.length);
+        resetMatch(modeIdx, chosen, true);
+    }
+
+    boolean debugArenaRandom() {
+        return arenaRandom;
+    }
+
+    int debugRoundNumber() {
+        return roundNumber;
+    }
+
+    /** Ends the current round without simulating it, so rotation can be inspected. */
+    void debugForceRoundWin(int winner) {
+        if (phase == PH_FIGHT || phase == PH_INTRO) {
+            roundWinsA = winner == 0 ? roundWinsA + 1 : roundWinsA;
+            roundWinsB = winner == 1 ? roundWinsB + 1 : roundWinsB;
+            nextRound();
+        }
+    }
+
+    /** Replays the lobby REMATCH action without touching the profile/menus. */
+    void debugRematch() {
+        restoreDailyBountyLobby();
+        if (arenaRandom) {
+            int chosen = rnd.nextInt(Maps.ALL.length);
+            resetMatch(mode, chosen, true);
+        } else {
+            resetMatch(mode, arenaIndex, true);
+        }
     }
 
     int debugCrownCarrier() {

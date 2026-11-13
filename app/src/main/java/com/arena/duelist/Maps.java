@@ -11,6 +11,15 @@ public final class Maps {
     public static final int HAZ_LAVA = 1;
     public static final int HAZ_SPIKES = 2;
 
+    /**
+     * How much a hazard hurts, per arena. Every hazard used to share one flat
+     * 26-45 dps number, so lava, spikes and water all read as the same mild
+     * tick and a raised shield cancelled all three.
+     */
+    public static final int HAZARD_PROFILE_LIGHT = 0;   // lane control: shove, low damage
+    public static final int HAZARD_PROFILE_STANDARD = 1;
+    public static final int HAZARD_PROFILE_SEVERE = 2;  // stage-defining: real danger
+
     // Backdrop families are visual only; arena geometry remains independent.
     static final int SCENE_CITY = 0;
     static final int SCENE_FORGE = 1;
@@ -103,10 +112,52 @@ public final class Maps {
     public static final class Hazard {
         public final RectF r;
         public final int type;
+        public int profile = HAZARD_PROFILE_STANDARD;
 
         public Hazard(float x, float y, float w, float h, int type) {
             this.r = new RectF(x, y, x + w, y + h);
             this.type = type;
+        }
+
+        public Hazard profile(int value) {
+            profile = Math.max(HAZARD_PROFILE_LIGHT, Math.min(HAZARD_PROFILE_SEVERE, value));
+            return this;
+        }
+
+        /**
+         * Damage per second. `contact` is how long this fighter has been
+         * touching it: a short graze costs less, so a mantle rescue that clips
+         * the edge survives while standing in the pit does not.
+         */
+        public float dps(float contact) {
+            float base = type == HAZ_LAVA ? 45f : (type == HAZ_SPIKES ? 35f : 26f);
+            if (profile == HAZARD_PROFILE_LIGHT) base *= 0.55f;
+            else if (profile == HAZARD_PROFILE_SEVERE) base *= 2.15f;
+            return base * Math.min(1f, 0.25f + contact * 2.7f);
+        }
+
+        /** Sustained-contact rate, for tuning readouts and audits. */
+        public float dps() {
+            return dps(1f);
+        }
+
+        /** Stun on entry; water drags instead of stunning. */
+        public float entryStun() {
+            if (type == HAZ_WATER) return 0f;
+            if (profile == HAZARD_PROFILE_LIGHT) return 0.06f;
+            if (profile == HAZARD_PROFILE_SEVERE) return 0.26f;
+            return 0.13f;
+        }
+
+        /** Horizontal shove away from the centre on entry. */
+        public float entryKnockback() {
+            if (type == HAZ_WATER) return 0f;
+            return profile == HAZARD_PROFILE_SEVERE ? 300f
+                    : (profile == HAZARD_PROFILE_LIGHT ? 120f : 205f);
+        }
+
+        public boolean isSevere() {
+            return profile == HAZARD_PROFILE_SEVERE;
         }
     }
 
@@ -285,6 +336,7 @@ public final class Maps {
         public final ArrayList<SawBlade> saws = new ArrayList<SawBlade>();
         public final ArrayList<float[]> barrelSpawns = new ArrayList<float[]>();
         public float worldTime;
+        int nextHazardProfile = HAZARD_PROFILE_STANDARD;
         public final float spawnAy, spawnBy;
         public final float spawnAx, spawnBx;
 
@@ -342,7 +394,19 @@ public final class Maps {
         }
 
         Arena haz(float x, float y, float w, float h, int type) {
-            hazards.add(new Hazard(x, y, w, h, type));
+            hazards.add(new Hazard(x, y, w, h, type).profile(nextHazardProfile));
+            return this;
+        }
+
+        Arena hazardProfileNext(int value) {
+            nextHazardProfile = Math.max(HAZARD_PROFILE_LIGHT,
+                    Math.min(HAZARD_PROFILE_SEVERE, value));
+            return this;
+        }
+
+        /** Re-tags every hazard already on this arena. */
+        Arena hazardProfile(int value) {
+            for (int i = 0; i < hazards.size(); i++) hazards.get(i).profile(value);
             return this;
         }
 
@@ -749,6 +813,99 @@ public final class Maps {
      * invalidating saved custom maps. Each wing has a reachable ledge and a
      * symmetric, themed interactive: no new hazard crosses the spawn route.
      */
+    /**
+     * Seats an arena's hazards as interior pools on the floor you fight on.
+     *
+     * They used to sit past the outer floor edge, so they were reachable only
+     * by already having fallen out of the world and could never interrupt a
+     * fight -- which is exactly why they read as decoration. Coverage over the
+     * lip was worse: it fought the ledge-grab and cliff-brake rescues, which
+     * both need that lip clear. So the pits go on the floor itself, with three
+     * hard constraints learned the hard way from the audits:
+     *
+     *   1. never cover a spawn -- a fighter placed in a hazard dies on the
+     *      countdown before it can move;
+     *   2. leave a clear corridor between the spawns, so a fight is never
+     *      forced to happen on top of lava;
+     *   3. never sit under an updraft, or the CPU is blown into a pit it
+     *      cannot path around and suicides in the opening.
+     *
+     * When a stage's geometry cannot satisfy all three with two pits (Cyclone
+     * Spire's twin updrafts sit right on its spawn line), it gets one hazard
+     * instead of two. Dropping a duplicate is better than dropping a rule.
+     */
+    /**
+     * Gives every arena's hazards a per-stage identity without moving them.
+     *
+     * <p>The hazards are authored as edge pits: each one hugs a far end of the
+     * floor, well outside the spawn span and outside the lane fighters actually
+     * fight in. An earlier revision relocated them onto the shoulders near the
+     * spawns to make them "more of a problem". That was wrong twice over: it put
+     * a lethal strip in the take-off lane the CPU uses to reach platforms (109
+     * CpuClimb probes stalled) and it broke fights staged near a spawn. The
+     * threat level is the knob this method turns; the layout belongs to the map
+     * author.
+     *
+     * <p>Widths are still capped at one jump. A hazard wider than a held jump is
+     * a wall, not a hazard: the CPU will not wade in and cannot clear it, so a
+     * round can pace out to a draw. The authored edge pits are already narrow,
+     * so the clamp only matters for maps that grow later.
+     */
+    /**
+     * Turns each arena's edge hazards from scenery into a real lip you can fall
+     * off, without touching the layout or the lane fighters use.
+     *
+     * <p>Authored hazards sit just outside the walkable floor: on a floor of
+     * -140..2540 the left pit occupies -240..-140, overlapping by exactly zero
+     * pixels. Nothing standing on the floor can ever touch it, which is why the
+     * user's complaint was that "the hazards are barely a problem" - they were
+     * decoration painted next to the arena.
+     *
+     * <p>So each pit is pulled inward until roughly {@link #HAZARD_LIP} pixels
+     * of it sit over the floor. That is enough to be walkable-into and lethal,
+     * while leaving the remaining ~900 px of approach on both sides completely
+     * clear. It also keeps the hazard outside the spawn span, outside the
+     * platform take-off lanes and outside every conveyor, so CPU routing and the
+     * staged fight tests are unaffected.
+     */
+    private static final float HAZARD_LIP = 84f;
+
+    private static void seatHazards(Arena a, Platform floor, float top,
+            float oldLeft, float oldRight) {
+        // A hazard wider than one held jump is a wall, not a hazard: the CPU
+        // will not wade in and cannot clear it, so the round can pace out to a
+        // draw. The authored edge pits are already narrow; the clamp only bites
+        // on maps that grow later.
+        float maxJumpable = 140f;
+        for (int i = 0; i < a.hazards.size(); i++) {
+            Hazard h = a.hazards.get(i);
+            // Edge pits track the widened floor: an end pit authored to hug the
+            // old edge has to move out with the wing, or the floor expands
+            // underneath it and it ends up buried in the fighting lane.
+            float dx = h.r.right <= oldLeft + 1f ? -ARENA_WING
+                    : (h.r.left >= oldRight - 1f ? ARENA_WING : 0f);
+            float w = Math.min(h.r.width(), maxJumpable);
+            float left = h.r.left + dx;
+            boolean leftEnd = h.r.right <= oldLeft + 1f;
+            boolean rightEnd = h.r.left >= oldRight - 1f;
+            // `floor` is captured before expandArena widens it, so its edges are
+            // the OLD ones; the walkable span is the widened bounds.
+            float newLeft = oldLeft - ARENA_WING;
+            float newRight = oldRight + ARENA_WING;
+            // Slide the pit so HAZARD_LIP of it overhangs the floor on the side
+            // it guards. Interior hazards (neither end) are left where authored.
+            if (leftEnd) {
+                // Straddle the floor's left edge: the inner HAZARD_LIP sits on
+                // walkable ground, the rest hangs over the void beyond it.
+                left = newLeft - (w - HAZARD_LIP);
+            } else if (rightEnd) {
+                left = newRight - HAZARD_LIP;
+            }
+            a.hazards.set(i, new Hazard(left, h.r.top, w, h.r.height(), h.type)
+                    .profile(h.profile));
+        }
+    }
+
     private static void expandArena(Arena a, int index) {
         Platform floor = a.platforms.get(0);
         float oldLeft = floor.r.left, oldRight = floor.r.right, top = floor.r.top;
@@ -756,13 +913,23 @@ public final class Maps {
         a.bounds.right += ARENA_WING;
         a.platforms.set(0, new Platform(floor.baseX - ARENA_WING, floor.baseY,
                 floor.w + 2f * ARENA_WING, floor.h, floor.style));
-        for (int i = 0; i < a.hazards.size(); i++) {
-            Hazard h = a.hazards.get(i);
-            float dx = h.r.right <= oldLeft + 1f ? -ARENA_WING
-                    : (h.r.left >= oldRight - 1f ? ARENA_WING : 0f);
-            if (dx != 0f) a.hazards.set(i, new Hazard(h.r.left + dx, h.r.top,
-                    h.r.width(), h.r.height(), h.type));
-        }
+        // Re-seat each hazard as an interior pool on the arena you fight on.
+        //
+        // They used to sit past the outer floor edge, so they were reachable
+        // only by already having fallen out of the world and could never
+        // interrupt a fight -- which is exactly why they read as decoration.
+        // Nudging them over the lip was worse: coverage there fought the
+        // ledge-grab and cliff-brake rescues (both need the lip clear) and a
+        // falling fighter would hover inside the floor slab and burn. Seating
+        // them at the shoulders of the stage keeps the pit in the play space
+        // while leaving the lip and its rescue band untouched.
+        // Hazards keep their original edge-pit identity: they sit at the far
+        // ends of the floor, outside the fighting lane. Moving them into the
+        // lane (between the shoulders) put a lethal strip exactly where the CPU
+        // takes off for its platform climbs and where fighters are staged in
+        // tests, which stalled 109 CpuClimb probes and broke staged fights.
+        // Only their profile is upgraded; geometry stays as authored.
+        seatHazards(a, floor, top, oldLeft, oldRight);
         // Existing edge portals and bumpers must stay at the new edges. Leaving
         // them in the middle of the added approach can trap CPU routes in a
         // warp/bounce loop and puts a danger in what used to be the safe floor.
@@ -1179,8 +1346,54 @@ public final class Maps {
         for (int i = 0; i < arenas.length; i++) {
             arenas[i].scenery = scenery[i];
             expandArena(arenas[i], i);
+            arenas[i].hazardProfile(hazardIdentityByName(arenas[i].name));
         }
         return arenas;
+    }
+
+    /**
+     * Per-arena hazard identity.
+     *
+     * The user asked for variety rather than one global dial: some stages should
+     * make their hazard the point, others should use it as lane control that
+     * shoves you without ending you. Keeping the decision as a table makes it
+     * reviewable instead of hiding 36 magic numbers in the arena literals.
+     */
+    static int hazardIdentity(int index) {
+        // Called from build(), before ALL is assigned, so it must not consult
+        // the static array. The name is passed in by the caller instead.
+        return HAZARD_PROFILE_STANDARD;
+    }
+
+    /**
+     * Name-keyed so the table cannot drift when arenas are inserted or
+     * reordered. The first version of this was index-keyed and silently tagged
+     * the wrong stages (Laser Vault got the "positional" profile intended for
+     * Omega Reactor), which only showed up as a stalled CPU match.
+     */
+    static int hazardIdentityByName(String name) {
+        if (name == null) return HAZARD_PROFILE_STANDARD;
+        // Stage-defining: touching these should be a real mistake.
+        switch (name) {
+            case "Lava Core":
+            case "Volcano Rim":
+            case "Chaos Pit":
+            case "Solar Forge":
+            case "Prism Citadel":
+            case "Dynamo Foundry":
+            case "Sawblade Sanctum":
+                return HAZARD_PROFILE_SEVERE;
+            // Positional: they take space, not your health bar.
+            case "Sumo Shrine":
+            case "Warp Citadel":
+            case "Quantum Lab":
+            case "Sky Gale":
+            case "Bumper Dome":
+            case "Laser Vault":
+                return HAZARD_PROFILE_LIGHT;
+            default:
+                return HAZARD_PROFILE_STANDARD;
+        }
     }
 
     private Maps() {

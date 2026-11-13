@@ -262,6 +262,10 @@ public final class Fighter {
     public boolean evadeRewarded;
     public float counterSurgeT;
     public float recentShieldT;
+    /** Last hazard touched, so entry effects fire once per contact not per frame. */
+    public Object hazardContacted;
+    /** Seconds this fighter has been continuously touching its current hazard. */
+    public float hazardContactT;
     /** Defensive Mastery: Perfect Guard -- raising shield within 0.14s of hit negates damage & refunds */
     public static final float JUST_GUARD_WINDOW = 0.14f;
     public float justGuardT;
@@ -2625,8 +2629,16 @@ public final class Fighter {
         // Only catch an outer platform lip while descending (vy >= 0), never
         // while rising upward toward an overhead platform or passing up through
         // the middle of a one-way ledge (which used to feel like a teleport).
+        // Hazard burn must not lock out the rescue. Every hazard tick routes
+        // through damage(), which applies ordinary 0.22 s hit-stun, and this
+        // gate used to read that as "too hurt to grab" -- so touching a pit
+        // while falling past a lip meant no mantle at all, which is precisely
+        // when the player needs it. A fighter burning in a hazard is allowed
+        // to pull itself out; real combat hit-stun still blocks it.
+        boolean onlyHazardBurn = hazardContactT > 0f && hurtT <= 0.22f;
         if (dead || down || mantleT > 0f || mantleCooldown > 0f
-                || hurtT > 0.08f || shieldHeld || vy < 0f || vy >= 980f) {
+                || (hurtT > 0.08f && !onlyHazardBurn) || shieldHeld
+                || vy < 0f || vy >= 980f) {
             return false;
         }
         for (int i = 0; i < arena.platforms.size(); i++) {
@@ -2788,6 +2800,8 @@ public final class Fighter {
         flailAngleValid = false;
         yoyoOut = 0f;
         yoyoSpin = 0f;
+        hazardContacted = null;
+        hazardContactT = 0f;
         yoyoLoopT = 99f;
         moveX = 0f;
         aimX = facing >= 0 ? 1f : -1f;
