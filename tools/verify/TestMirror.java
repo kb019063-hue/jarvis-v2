@@ -41,13 +41,35 @@ public final class TestMirror {
         check("crouch holds the feet on the platform", c.body.y[Ragdoll.FOOT_L] >= c.y + Fighter.FEET - 2f
                 && c.crouch, "footL=" + c.body.y[Ragdoll.FOOT_L] + " feet=" + (c.y + Fighter.FEET));
 
-        Fighter j = new Fighter(1, "CPU", 1100f, 630f, true);
+        // Mirror SmokeTest.fighterCanJumpThroughAndLandOnThinPlatform: find the
+        // thin one-way ledge and the deck beneath it from the map, then jump
+        // straight up onto it. The old fixed 1100/630/490 triplet pinned the
+        // pre-shape-pass Rooftop Dusk.
+        Maps.Platform top = null, below = null;
+        for (Maps.Platform p : Maps.ALL[0].platforms) {
+            if (p.r.width() < 40f || p.r.height() > 32f) continue;
+            for (Maps.Platform q : Maps.ALL[0].platforms) {
+                if (q == p || q.r.height() > 32f) continue;
+                float overlap = Math.min(p.r.right, q.r.right) - Math.max(p.r.left, q.r.left);
+                float rise = q.r.top - p.r.top;
+                if (overlap > 40f && rise > 60f && rise < 170f) {
+                    top = p;
+                    below = q;
+                }
+            }
+            if (top != null) break;
+        }
+        check("thin top ledge exists above a reachable deck", top != null, "none found");
+        if (top == null) return;
+        float startX = Math.max(top.r.left + 30f, Math.min(top.r.right - 30f, top.r.centerX()));
+        Fighter j = new Fighter(1, "CPU", startX, below.r.top - Fighter.FEET, true);
         j.spawnT = 0f;
         j.onGround = true;
         j.jump();
         for (int i = 0; i < 120; i++) j.update(1f / 60f, Maps.ALL[0], true, true);
-        check("jump lands on the thin top ledge", j.onGround && Math.abs(j.y - 490f) < 2f,
-                "onGround=" + j.onGround + " y=" + j.y);
+        check("jump lands on the thin top ledge",
+                j.onGround && Math.abs(j.y - (top.r.top - Fighter.FEET)) < 2f,
+                "onGround=" + j.onGround + " y=" + j.y + " want=" + (top.r.top - Fighter.FEET));
     }
 
     static public void main(String[] a) {

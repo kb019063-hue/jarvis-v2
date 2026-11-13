@@ -90,12 +90,44 @@ public final class JumpFeel {
         Fighter player = (Fighter) invoke(game, "debugFighter", new Class<?>[] { int.class }, 0);
         Fighter foe = (Fighter) invoke(game, "debugFighter", new Class<?>[] { int.class }, 1);
         float floorY = Maps.ALL[0].platforms.get(0).r.top - Fighter.FEET;
-        player.reset(600f, floorY);
+        // Jump straight up from a lane with real headroom. Standing under a deck
+        // (the shape pass put one 140 px over x=600) makes a full-height jump
+        // clip the ledge and land early, which reads as a hang-time regression
+        // when nothing about the jump changed.
+        float laneX = clearLaneX();
+        player.reset(laneX, floorY);
         player.spawnT = 0f;
         foe.cpu = false;
         foe.reset(1700f, floorY);
         foe.spawnT = 0f;
         return new Session(game, player, host);
+    }
+
+    /**
+     * Nearest x to the arena centre with at least 220 px of clear air above the
+     * floor, so a full-height jump cannot clip an overhead deck.
+     */
+    private static float clearLaneX() {
+        Maps.Arena arena = Maps.ALL[0];
+        float floorTop = arena.platforms.get(0).r.top;
+        float best = arena.platforms.get(0).r.centerX();
+        float bestDist = Float.MAX_VALUE;
+        for (float x = arena.platforms.get(0).r.left + 60f;
+                x <= arena.platforms.get(0).r.right - 60f; x += 10f) {
+            float headroom = Float.MAX_VALUE;
+            for (Maps.Platform p : arena.platforms) {
+                if (p.r.top >= floorTop) continue;
+                if (x < p.r.left - 40f || x > p.r.right + 40f) continue;
+                headroom = Math.min(headroom, floorTop - p.r.top);
+            }
+            if (headroom < 220f) continue;
+            float d = Math.abs(x - 800f);
+            if (d < bestDist) {
+                bestDist = d;
+                best = x;
+            }
+        }
+        return best;
     }
 
     private static void pressStick(Game game, int id, float dx, float dy) {

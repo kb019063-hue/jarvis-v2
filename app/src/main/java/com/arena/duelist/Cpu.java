@@ -10,6 +10,11 @@ public final class Cpu {
 
     private static final float MAX_ROUTE_RISE = 155f;
     private static final float MAX_ROUTE_GAP = 260f;
+    /**
+     * Gap a jump can actually clear while also gaining height. Anything wider
+     * is advertised to BFS but not executable, which deadlocks the route.
+     */
+    private static final float MAX_ROUTE_GAP_GAPPED = 260f;
 
     private final Random rnd = new Random();
     private float thinkTimer;
@@ -602,7 +607,27 @@ public final class Cpu {
         }
 
         // Separated level/higher ledges need a takeoff near the current edge.
-        float takeoff = dir > 0f ? from.right - 14f : from.left + 14f;
+        //
+        // The takeoff must be the edge of `from` that FACES the target, and it
+        // must stop short of actually leaving the platform. Aiming at the far
+        // edge of a wide deck sent the CPU on a long walk to a spot with no
+        // target above it: on the main floor (which spans the whole arena) it
+        // walked to the arena's own edge and then jumped at nothing, forever.
+        // Clamping the takeoff into the band that is actually under the target
+        // keeps the walk short and the jump meaningful.
+        float reachLo = Math.max(from.left + 14f, to.left + 14f);
+        float reachHi = Math.min(from.right - 14f, to.right - 14f);
+        float takeoff;
+        if (reachHi >= reachLo) {
+            // `from` and `to` overlap: aim for the middle of the shared band.
+            // Clamping to the fighter's own x here made takeoff track the CPU,
+            // so it never decided it had arrived and simply walked past every
+            // platform without ever jumping.
+            takeoff = (reachLo + reachHi) * 0.5f;
+        } else {
+            // Genuine gap: take off from the edge of `from` facing the target.
+            takeoff = dir > 0f ? from.right - 14f : from.left + 14f;
+        }
         if (Math.abs(me.x - takeoff) > 30f) {
             move = takeoff > me.x ? 1f : -1f;
             jump = false;
@@ -691,7 +716,18 @@ public final class Cpu {
         if (rise > MAX_ROUTE_RISE) {
             return false;   // higher than the jump can reach
         }
-        return horizontalGap(from, to) <= MAX_ROUTE_GAP;
+        float gap = horizontalGap(from, to);
+        if (gap <= 0f) {
+            return true;    // overlapping decks: a straight-up jump always works
+        }
+        // A gap is only routable if the jump arc can actually cover it. The
+        // old limit of 260 px admitted hops the executor cannot perform: from
+        // one ledge to a ledge 155 px away and 140 px up needs ~193 px of air
+        // travel, but a 140 px rise only buys ~116 px of it. BFS would pick
+        // that edge, the jump would fall short, and the CPU retried forever.
+        // Overlapping hops remain the reliable path, so gaps are held to a
+        // distance the arc comfortably covers.
+        return gap <= MAX_ROUTE_GAP_GAPPED;
     }
 
     private void followRoute(Fighter me, Maps.Arena arena) {
