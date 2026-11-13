@@ -1139,20 +1139,41 @@ public class SmokeTest {
 
     @Test
     public void fighterCanJumpThroughAndLandOnThinPlatform() {
-        // Rooftop Dusk in 0.3.9: the 660 ledge under the fighter runs
-        // 940..1260, and the thin top ledge sits at 520 spanning 1020..1180.
-        // Start on the lower ledge and jump straight up through the top one.
-        Fighter f = new Fighter(1, "CPU", 1100f, 630f, true);
+        // Pick the thin top ledge and the ledge beneath it straight off the
+        // map instead of hard-coding coordinates. The layout is allowed to
+        // change (that is the whole point of the shape pass), so a test that
+        // pinned absolute numbers turned every layout tweak into a red build.
+        Maps.Arena arena = Maps.ALL[0];
+        Maps.Platform top = null, below = null;
+        for (Maps.Platform p : arena.platforms) {
+            if (p.r.width() < 40f || p.r.height() > 32f) continue;   // thin, one-way
+            for (Maps.Platform q : arena.platforms) {
+                if (q == p || q.r.height() > 32f) continue;
+                float overlap = Math.min(p.r.right, q.r.right) - Math.max(p.r.left, q.r.left);
+                float rise = q.r.top - p.r.top;
+                if (overlap > 40f && rise > 60f && rise < 170f) {
+                    top = p;
+                    below = q;
+                }
+            }
+            if (top != null) break;
+        }
+        assertNotNull("Rooftop Dusk must have a thin ledge above a reachable one", top);
+
+        // Start on the lower ledge, under the thin one, and jump straight up.
+        float startX = Math.max(top.r.left + 30f,
+                Math.min(top.r.right - 30f, top.r.centerX()));
+        Fighter f = new Fighter(1, "CPU", startX, below.r.top - Fighter.FEET, true);
         f.spawnT = 0f;
         f.onGround = true;
         f.jump();
         for (int i = 0; i < 120; i++) {
-            f.update(1f / 60f, Maps.ALL[0], true, true);
+            f.update(1f / 60f, arena, true, true);
         }
         assertTrue("fighter should land on the thin ledge above the lower one", f.onGround);
-        // f.y is the foot position: standing on a 520-top ledge means y = 490.
+        // f.y is the foot position, so standing on the ledge means y = top - FEET.
         assertEquals("Rooftop Dusk top ledge must be physically reachable",
-                490f, f.y, 2f);
+                top.r.top - Fighter.FEET, f.y, 2f);
     }
 
     @Test
@@ -1870,13 +1891,28 @@ public class SmokeTest {
     @Test
     public void ledgeClimbPullsUpOntoElevatedPlatformWhenTouchingEdge() {
         boot();
-        // Rooftop Dusk (index 0): elevated left platform at x=250..550, y=660.
         game.debugStartMatch(0, 0);
         game.debugStartFight();
         Fighter p1 = game.debugFighter(0);
         Fighter cpu = game.debugFighter(1);
         cpu.cpu = false;
-        p1.reset(242f, 654f);
+
+        // Derive the ledge to grab from the map: the leftmost thin one-way deck
+        // that sits above the floor. Hard-coding x=250..550/y=660 tied this
+        // mantle test to one exact layout and broke on any shape change.
+        Maps.Arena arena = Maps.ALL[0];
+        float floorTop = arena.platforms.get(0).r.top;
+        Maps.Platform ledge = null;
+        for (Maps.Platform p : arena.platforms) {
+            if (p.r.height() > 32f || p.r.top >= floorTop - 60f) continue;
+            if (ledge == null || p.r.left < ledge.r.left) ledge = p;
+        }
+        assertNotNull("Rooftop Dusk must have a reachable raised ledge", ledge);
+        float ledgeLeft = ledge.r.left;
+
+        // Drop the fighter just outside the ledge's left lip, descending, so the
+        // mantle catch is what has to save it.
+        p1.reset(ledgeLeft - 8f, ledge.r.top - Fighter.FEET + 24f);
         p1.spawnT = 0f;
         p1.onGround = false;
         p1.vx = 35f;
@@ -1890,7 +1926,8 @@ public class SmokeTest {
         }
 
         assertTrue("climbed onto elevated platform (x=" + p1.x + " y=" + p1.y + " g=" + p1.onGround + ")",
-                p1.onGround && Math.abs(p1.y - 630f) < 2f && p1.x >= 265f);
+                p1.onGround && Math.abs(p1.y - (ledge.r.top - Fighter.FEET)) < 2f
+                        && p1.x >= ledgeLeft);
         game.pointerUp(1, 205f * k, 420f * k);
     }
 
@@ -2760,8 +2797,21 @@ public class SmokeTest {
 
     @Test
     public void jumpThroughOverheadPlatformIsSmoothWithZeroTeleport() {
-        Maps.Arena dusk = Maps.ALL[0]; // center one-way ledge: x=940..1260, top=660
-        Fighter f = new Fighter(0, "P1", 1100f, 770f, false);
+        Maps.Arena dusk = Maps.ALL[0];
+        // Find a thin one-way ledge to jump up through, and stand on the floor
+        // directly beneath it. Deriving the spot keeps this a test of the jump
+        // mechanics rather than of one particular layout.
+        Maps.Platform ledge = null;
+        for (Maps.Platform p : dusk.platforms) {
+            if (p.r.height() <= 32f && p.r.width() > 80f
+                    && p.r.top < dusk.platforms.get(0).r.top - 60f) {
+                ledge = p;
+                break;
+            }
+        }
+        assertNotNull("Rooftop Dusk must have a thin overhead ledge", ledge);
+        float ledgeX = ledge.r.centerX();
+        Fighter f = new Fighter(0, "P1", ledgeX, dusk.platforms.get(0).r.top - Fighter.FEET, false);
         f.spawnT = 0f;
         f.update(1f / 60f, dusk, true, true);
         assertTrue("fighter starts grounded on floor below ledge", f.onGround);
@@ -2789,12 +2839,12 @@ public class SmokeTest {
                         footOffset > -8f && footOffset < 48f);
             }
             prevY = f.y;
-            if (f.onGround && Math.abs(f.y - (660f - Fighter.FEET)) < 2f) {
+            if (f.onGround && Math.abs(f.y - (ledge.r.top - Fighter.FEET)) < 2f) {
                 landedOnOverhead = true;
                 break;
             }
         }
-        assertTrue("fighter must smoothly land atop the 660 overhead platform", landedOnOverhead);
+        assertTrue("fighter must smoothly land atop the overhead platform", landedOnOverhead);
     }
 
     @Test
@@ -4916,8 +4966,24 @@ public class SmokeTest {
 
         // 2. 360-degree Drag-Aim on Target Button + Plasma Gun HUD Screenshot:
         while (game.debugShotCount() > 0) step(1);
-        p1.reset(640f, floorY);
-        p2.reset(990f, 660f - Fighter.FEET);
+        // Stage the target on the arena's own upper ledge and stand the shooter
+        // on the floor below-left of it. The drag vector is a fixed ~24 degrees
+        // up-right, so the shooter has to sit about 315 px left of the ledge to
+        // line up with a target standing on its near end. Both coordinates are
+        // read from the map instead of the old fixed 640 / 990 pair.
+        float floorTop = Maps.ALL[0].platforms.get(0).r.top;
+        Maps.Platform highLedge = null;
+        for (Maps.Platform p : Maps.ALL[0].platforms) {
+            if (!p.isMoving() && p.r.top < floorTop - 60f && p.r.centerX() > 900f
+                    && p.r.width() >= 120f && p.r.height() <= 32f) {
+                if (highLedge == null || p.r.top < highLedge.r.top) highLedge = p;
+            }
+        }
+        assertNotNull("arena must expose an upper right ledge for the drag-shot test", highLedge);
+        float targetX = highLedge.r.left + 60f;
+        float shooterX = targetX - 315f;
+        p1.reset(shooterX, floorY);
+        p2.reset(targetX, highLedge.r.top - Fighter.FEET);
         p1.spawnT = p2.spawnT = 0f;
         p2.health = 100f;
         p1.giveWeapon(Weapons.LASER_GUN);
@@ -4929,7 +4995,7 @@ public class SmokeTest {
         game.pointerMove(2, atkSx + 36f * k, atkSy - 16f * k);
         step(3);
         shot("sniper-target-skill-hud");
-        assertEquals("360 drag-aim on Target button keeps feet completely planted", 640f, p1.x, 0.01f);
+        assertEquals("360 drag-aim on Target button keeps feet completely planted", shooterX, p1.x, 0.01f);
         assertTrue("360 drag-aim angles weapon diagonally up-right",
                 p1.aimX > 0.65f && p1.aimY < -0.25f);
         assertTrue("Plasma Gun fires bolt along dragged sightline without moving",

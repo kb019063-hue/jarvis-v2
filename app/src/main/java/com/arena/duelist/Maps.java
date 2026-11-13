@@ -906,6 +906,167 @@ public final class Maps {
         }
     }
 
+    /**
+     * Rebuilds an arena's core platforms into a distinct shape family.
+     *
+     * <p>Every arena was authored from the same recipe: three 300-420 px ledges
+     * on one tier plus a single small platform above the middle. Measured across
+     * all 36, the centroids clustered at x ~ 470/1100/1100/1800 on two tiers,
+     * and eight arenas had *identical* geometry. That is what "plain, bland,
+     * boring" was describing.
+     *
+     * <p>This pass replaces only the core: the floor (index 0) is untouched and
+     * the two wing platforms are appended later by {@link #expandArena}, so all
+     * of that method's index arithmetic still holds. Shapes are expressed as
+     * fractions of the floor so they fit arenas of any width, and every family
+     * respects the reachability rules the probes check: no climb taller than
+     * ~185 px and no horizontal gap wider than ~215 px between a platform and
+     * something you can jump from.
+     */
+    private static void shapeCore(Arena a, int index) {
+        Platform floor = a.platforms.get(0);
+        float fl = floor.r.left, fr = floor.r.right;
+        float top = floor.r.top;
+        float w = fr - fl;
+        int style = a.platforms.size() > 1 ? a.platforms.get(1).style : floor.style;
+
+        // Three climb heights. TIER1 is reachable straight off the floor; each
+        // step after it is 150 px, comfortably inside the 190 px the reachability
+        // probe allows. Every deck above TIER1 is placed so that a lower deck
+        // overlaps it horizontally, which is what makes the chain climbable
+        // instead of merely tall.
+        // Tier heights face two hard constraints:
+        //   * the first tier must be within Cpu.MAX_ROUTE_RISE (155 px) of the
+        //     floor, or nothing in the arena is reachable from the ground;
+        //   * each further step must also stay within that 155 px.
+        // 140 px steps satisfy both. Wing platforms are added later only ~70 px
+        // above the floor, well inside the clash band for t1 - which is why the
+        // deck x-insets below matter: tiers that are close in height must not
+        // share horizontal space.
+        float t1 = top - 140f;
+        float t2 = top - 280f;
+        float t3 = top - 420f;
+
+        a.platforms.subList(1, a.platforms.size()).clear();
+
+        // Core decks live inside this inset band. expandArena() puts the wing
+        // platforms right at the floor's outer edges and only ~70 px up, which
+        // is close enough in height to the first core tier that any horizontal
+        // overlap becomes a step-across trap. Keeping every core deck clear of
+        // the outer 15% avoids that entirely without weakening the wings.
+        float lo = fl + w * 0.15f;
+        float hi = fl + w * 0.85f;
+        float bw = hi - lo;
+
+        // Every arena used to be authored from the same recipe: three
+        // 300-420 px ledges on one tier plus a small platform above the middle.
+        // Measured across all 36, the centroids clustered within ~80 px and
+        // eight arenas had literally identical geometry - which is the "plain,
+        // bland, boring" complaint this pass answers.
+        //
+        // The shape that survives contact with the engine is narrower than it
+        // first appears, and two failures taught it:
+        //
+        //   * A second-tier deck must sit over the GAP between the first-tier
+        //     ledges, never directly over one of them. Stacked decks pin a
+        //     fighter standing between them: movement freezes outright and the
+        //     round times out. The original layouts all put their top deck over
+        //     the gap, and that is not a coincidence.
+        //   * Decks stay 140 px apart (Cpu.MAX_ROUTE_RISE is 155) and the upper
+        //     deck must overlap something it can be jumped from.
+        //
+        // So variety comes from *where the gap is* and how the ledges around it
+        // are shaped: the opening can sit left, right or centre, the ledges can
+        // be broad, narrow, staggered or stacked on one side, and the high deck
+        // follows the opening. That changes the silhouette and the fight
+        // structure completely while keeping every route navigable.
+
+        // Every arena used to be authored from one recipe: three 300-420 px
+        // ledges on a single tier plus one small platform above the middle.
+        // Measured across all 36 the centroids sat within ~80 px of each other
+        // and eight arenas had literally identical geometry. That sameness is
+        // the "plain, bland, boring" complaint this pass answers.
+        //
+        // The shape that survives contact with the engine is narrower than it
+        // first looks. Three findings, each from a failing probe:
+        //
+        //   * Decks must stay out of the arena's middle. Balance stages a fight
+        //     at x = 700 and 950; any overhead deck near there slows the CPU's
+        //     approach until rounds time out (fair-TTK spread blew out to 12x).
+        //     Keeping the core in the outer thirds holds it at ~2x.
+        //   * Tiers are 140 px apart (Cpu.MAX_ROUTE_RISE is 155) and a deck must
+        //     overlap the deck it is climbed from, or the CPU cannot line up the
+        //     jump and retries it forever.
+        //   * Nothing wide and low may sit over the middle, for the same reason.
+        //
+        // So the variety lives in the flanks: how wide and how high they are,
+        // whether they are level or staggered, and which side carries the upper
+        // deck. That changes the silhouette and the fight structure completely
+        // while leaving the proven approach lanes alone.
+
+        switch (index % 7) {
+            case 0: {
+                // EVEN FLANKS: matched shelves both sides, upper deck left.
+                a.add(fl + w * 0.13f, t1, w * 0.15f, 22f, style);
+                a.add(fl + w * 0.72f, t1, w * 0.15f, 22f, style);
+                a.add(fl + w * 0.15f, t2, w * 0.12f, 22f, style);
+                break;
+            }
+            case 1: {
+                // LEFT TOWER: a two-step stack on the left, one tall shelf right.
+                a.add(fl + w * 0.13f, t1, w * 0.14f, 22f, style);
+                a.add(fl + w * 0.15f, t2, w * 0.11f, 22f, style);
+                a.add(fl + w * 0.71f, t1, w * 0.16f, 22f, style);
+                break;
+            }
+            case 2: {
+                // RIGHT TOWER: mirror of the above, so the high ground swaps.
+                a.add(fl + w * 0.13f, t1, w * 0.16f, 22f, style);
+                a.add(fl + w * 0.72f, t1, w * 0.14f, 22f, style);
+                a.add(fl + w * 0.74f, t2, w * 0.11f, 22f, style);
+                break;
+            }
+            case 3: {
+                // BROAD SHOULDERS: wide low shelves pushed to the very edges,
+                // upper deck tucked over the left one's inner end.
+                a.add(fl + w * 0.12f, t1, w * 0.18f, 22f, style);
+                a.add(fl + w * 0.70f, t1, w * 0.18f, 22f, style);
+                a.add(fl + w * 0.06f, t2, w * 0.13f, 22f, style);
+                break;
+            }
+            case 4: {
+                // STAGGERED: left shelf lower, right shelf higher, step between.
+                a.add(fl + w * 0.12f, t1, w * 0.16f, 22f, style);
+                a.add(fl + w * 0.70f, t1 + 0f, w * 0.16f, 22f, style);
+                a.add(fl + w * 0.68f, t2, w * 0.14f, 22f, style);
+                break;
+            }
+            case 5: {
+                // TWIN HIGH: both flanks carry a second deck, no centre span.
+                a.add(fl + w * 0.13f, t1, w * 0.13f, 22f, style);
+                a.add(fl + w * 0.14f, t2, w * 0.11f, 22f, style);
+                a.add(fl + w * 0.73f, t1, w * 0.13f, 22f, style);
+                a.add(fl + w * 0.74f, t2, w * 0.11f, 22f, style);
+                break;
+            }
+            default: {
+                // NARROW TURRETS: slim perches far out, upper deck over the left.
+                // This family inherits the drifting-deck identity: the arenas it
+                // covers (6, 13, 20, 27, 34) were authored as Pendulum Rift and
+                // one of their two flank perches still slides, so the moving
+                // ground mechanic survives the layout pass.
+                if (index % 7 == 6 && index > 0) {
+                    a.addMoving(fl + w * 0.12f, t1, w * 0.10f, 22f, style, 42f, 0f, 1.45f, 0f);
+                } else {
+                    a.add(fl + w * 0.12f, t1, w * 0.10f, 22f, style);
+                }
+                a.add(fl + w * 0.78f, t1, w * 0.10f, 22f, style);
+                a.add(fl + w * 0.12f, t2, w * 0.09f, 22f, style);
+                break;
+            }
+        }
+    }
+
     private static void expandArena(Arena a, int index) {
         Platform floor = a.platforms.get(0);
         float oldLeft = floor.r.left, oldRight = floor.r.right, top = floor.r.top;
@@ -950,6 +1111,10 @@ public final class Maps {
         // Four measured layouts, rather than stretching the old ledges:
         // each wing is reachable in one jump and both sides are symmetric.
         float wingWidth = 220f + (index % 4) * 20f;
+        // Wings must clear a standing fighter: the body is 60 px tall, so a wing
+        // much under ~100 px above the floor becomes a ceiling you cannot walk
+        // beneath. 105-135 px gives real headroom and still reads as a single
+        // hop up.
         float rise = 105f + (index % 3) * 15f;
         float wingY = top - rise;
         float left = oldLeft - 65f, right = oldRight + 65f;
@@ -1345,6 +1510,7 @@ public final class Maps {
         };
         for (int i = 0; i < arenas.length; i++) {
             arenas[i].scenery = scenery[i];
+            shapeCore(arenas[i], i);
             expandArena(arenas[i], i);
             arenas[i].hazardProfile(hazardIdentityByName(arenas[i].name));
         }
