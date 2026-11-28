@@ -627,21 +627,6 @@ public class SmokeTest {
     }
 
     @Test
-    public void synthesizedAudioUsesSignedPcmAmplitude() {
-        for (int id : new int[]{SoundFx.HIT, SoundFx.KO, SoundFx.THROW}) {
-            short[] samples = SoundFx.build(id);
-            short min = Short.MAX_VALUE;
-            short max = Short.MIN_VALUE;
-            for (short sample : samples) {
-                min = (short) Math.min(min, sample);
-                max = (short) Math.max(max, sample);
-            }
-            assertTrue("sound " + id + " should retain negative PCM amplitude", min < -1000);
-            assertTrue("sound " + id + " should retain positive PCM amplitude", max > 1000);
-        }
-    }
-
-    @Test
     public void projectileSweepDetectsThinPlatforms() {
         android.graphics.RectF ledge = new android.graphics.RectF(100f, 100f, 104f, 120f);
         Projectile fast = new Projectile(6, 0, 50f, 110f, 6000f, 0f);

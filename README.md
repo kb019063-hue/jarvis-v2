@@ -196,7 +196,7 @@ Rooftop Dusk, Neon Alley, Lava Core, Sky Temple, Frozen Lake, Bamboo Grove, Orbi
 
 - Coins, a shop-style weapon picker on the way into every match (buy with the BUY button, never by tapping a card), persistent starter selection, body colours and hair styles.
 - Gravity, instant-KO hazard and energy-shield house rules. With the shield rule on, holding DOWN projects a high-visibility directional energy dome that absorbs 94 % of incoming damage without hit-stun lockout; the shield recharges after a short pause and a broken one comes back within a few seconds.
-- Sound effects and a voice announcer with independent switches; disabling Voice suppresses match and UI speech.
+- Sound effects and a voice announcer with independent switches; disabling Voice suppresses match and UI speech. The original effects are generated offline with `python3 tools/audio/generate_sfx.py`; run `python3 -m unittest discover -s tools/audio` to verify the packaged WAVs.
 - Persistent records and settings through `SharedPreferences`.
 
 ## Characters and movement
@@ -592,7 +592,7 @@ app/src/main/java/com/arena/duelist/
   Cpu.java            5-tier tactical AI (EASY..IMPOSSIBLE, tactical Phantom Roll / Air-Dash evasion, 50-weapon skill spacing, Plasma Laser & Sawblade timing, Bomb Tag chase/kite, parries, micro-guards)
   Particles.java      combat and movement effects with an adaptive live particle budget
   Painter.java        Canvas drawing helpers
-  SoundFx.java        on-device synthesized sound effects
+  SoundFx.java        packaged SoundPool sound effects
   Profile.java        coins, XP/levels, 50-weapon Mastery XP, 12 achievements, Daily Bounty & daily streak, back gear, 3-slot custom maps & records
 app/src/test/java/com/arena/duelist/    Robolectric suites (run in CI)
 tools/verify/                          57 top-level headless probe sources (49 in the battery)

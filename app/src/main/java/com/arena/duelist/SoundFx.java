@@ -5,13 +5,10 @@ import android.media.AudioAttributes;
 import android.media.SoundPool;
 import android.util.Log;
 
-import java.util.Random;
-
 /**
  * Small SoundPool wrapper. The seven compact WAVs are packaged in res/raw so
  * first launch performs no synthesis, cache writes, or fsync on the UI thread.
- * The deterministic synthesis functions remain package-private test fixtures
- * and are also the source from which the checked-in assets were generated.
+ * The checked-in assets are generated offline by tools/audio/generate_sfx.py.
  */
 public final class SoundFx {
 
@@ -133,102 +130,6 @@ public final class SoundFx {
                 Log.w("StickDuelist", "Could not release SoundPool", e);
             }
         }
-    }
-
-    // ---------------------------------------------------------------- synthesis
-
-    private static final int RATE = 22050;
-
-    /** Convert a normalized floating-point sample to signed 16-bit PCM. */
-    private static short pcm16(double sample) {
-        double clamped = Math.max(-1.0, Math.min(1.0, sample));
-        return (short) Math.round(clamped * 32767.0);
-    }
-
-    // Package-private so the audio format can be covered by a unit test.
-    static short[] build(int id) {
-        switch (id) {
-            case HIT:
-                return noiseBurst(0.16f, 900f, 0.9f, true);
-            case KO:
-                return boom();
-            case JUMP:
-                return sweep(0.13f, 240f, 620f, 0.35f);
-            case THROW:
-                return noiseBurst(0.14f, 2400f, 0.45f, false);
-            case PICKUP:
-                return chime();
-            case SHIELD:
-                return sweep(0.2f, 900f, 420f, 0.3f);
-            default:
-                return sweep(0.05f, 1200f, 1200f, 0.25f);
-        }
-    }
-
-    private static short[] sweep(float seconds, float f0, float f1, float amp) {
-        int n = (int) (RATE * seconds);
-        short[] out = new short[n];
-        double phase = 0;
-        for (int i = 0; i < n; i++) {
-            float t = i / (float) n;
-            double f = f0 + (f1 - f0) * t;
-            phase += 2 * Math.PI * f / RATE;
-            double env = Math.pow(1 - t, 1.7);
-            double s = Math.signum(Math.sin(phase)) * 0.55 + Math.sin(phase) * 0.45;
-            out[i] = pcm16(s * env * amp);
-        }
-        return out;
-    }
-
-    private static short[] noiseBurst(float seconds, float toneMix, float amp, boolean thump) {
-        int n = (int) (RATE * seconds);
-        short[] out = new short[n];
-        Random r = new Random(7);
-        float lp = 0;
-        float alpha = Math.max(0.15f, Math.min(0.85f, toneMix / 3200f));
-        double phase = 0;
-        for (int i = 0; i < n; i++) {
-            float t = i / (float) n;
-            float noise = r.nextFloat() * 2 - 1;
-            lp += (noise - lp) * alpha;
-            double env = Math.exp(-t * 5.2);
-            phase += 2 * Math.PI * (150 - 60 * t) / RATE;
-            double body = thump ? Math.sin(phase) * 0.8 : 0;
-            double s = lp * 0.85 + body;
-            s = s * env * amp;
-            out[i] = pcm16(s);
-        }
-        return out;
-    }
-
-    private static short[] boom() {
-        int n = (int) (RATE * 0.6f);
-        short[] out = new short[n];
-        Random r = new Random(11);
-        double phase = 0;
-        float lp = 0;
-        for (int i = 0; i < n; i++) {
-            float t = i / (float) n;
-            double env = Math.exp(-t * 3.2);
-            phase += 2 * Math.PI * (110 - 70 * t) / RATE;
-            lp += ((r.nextFloat() * 2 - 1) - lp) * 0.12f;
-            double s = Math.sin(phase) * 0.8 + lp * 0.5;
-            out[i] = pcm16(s * env);
-        }
-        return out;
-    }
-
-    private static short[] chime() {
-        int n = (int) (RATE * 0.22f);
-        short[] out = new short[n];
-        for (int i = 0; i < n; i++) {
-            float t = i / (float) n;
-            double f = t < 0.5 ? 880 : 1320;
-            double env = Math.exp(-t * 4.5);
-            double s = Math.sin(2 * Math.PI * f * i / RATE) * env * 0.35;
-            out[i] = pcm16(s);
-        }
-        return out;
     }
 
     private SoundFx() {

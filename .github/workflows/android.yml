@@ -47,6 +47,9 @@ jobs:
           tools/headless/build.sh
           tools/headless/battery
 
+      - name: Verify packaged sound effects
+        run: python3 -m unittest discover -s tools/audio
+
       - name: Check the signing verification guard
         run: tools/test-signing/self-test.sh
 
