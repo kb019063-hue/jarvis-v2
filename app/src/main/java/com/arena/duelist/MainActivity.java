@@ -27,6 +27,8 @@ public final class MainActivity extends Activity {
     private static volatile TextToSpeech tts;
     private static volatile boolean ttsReady;
     private static volatile int ttsGeneration;
+    private static volatile Vibrator cachedVibrator;
+    private static volatile boolean vibratorChecked;
     private static final int REQ_EXPORT_DIAGNOSTICS = 1001;
 
     @Override
@@ -292,9 +294,15 @@ public final class MainActivity extends Activity {
             return;
         }
         try {
-            Vibrator vibrator = (Vibrator) v.getContext()
-                    .getSystemService(Context.VIBRATOR_SERVICE);
-            if (vibrator == null || !vibrator.hasVibrator()) {
+            Vibrator vibrator = cachedVibrator;
+            if (!vibratorChecked) {
+                Vibrator resolved = (Vibrator) v.getContext().getApplicationContext()
+                        .getSystemService(Context.VIBRATOR_SERVICE);
+                cachedVibrator = (resolved != null && resolved.hasVibrator()) ? resolved : null;
+                vibratorChecked = true;
+                vibrator = cachedVibrator;
+            }
+            if (vibrator == null) {
                 return;
             }
             if (Build.VERSION.SDK_INT >= 26) {

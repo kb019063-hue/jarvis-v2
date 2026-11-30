@@ -49,6 +49,8 @@ public final class GameView extends SurfaceView implements SurfaceHolder.Callbac
     private final float[] gestureInset = new float[2];
     /** Last exclusion widths actually applied, so surface churn allocates nothing. */
     private int appliedExclusionLeft = -1, appliedExclusionRight = -1;
+    private final java.util.concurrent.atomic.AtomicInteger pendingVibrateMs =
+            new java.util.concurrent.atomic.AtomicInteger();
 
     /**
      * UI input has its own tiny critical section and is consumed by the game
@@ -73,24 +75,30 @@ public final class GameView extends SurfaceView implements SurfaceHolder.Callbac
             // UP and CANCEL always take their own slot, so a release can never
             // be lost to coalescing.
             if (eventKind == INPUT_MOVE && size > 0) {
-                int idx = head;
-                for (int i = 0; i < size; i++) {
-                    if (kind[idx] == INPUT_MOVE && pointer[idx] == pointerId) {
-                        x[idx] = px;
-                        y[idx] = py;
-                        return true;
+                for (int i = size - 1; i >= 0; i--) {
+                    int idx = (head + i) % INPUT_CAPACITY;
+                    if (pointer[idx] == pointerId) {
+                        if (kind[idx] == INPUT_MOVE) {
+                            x[idx] = px;
+                            y[idx] = py;
+                            return true;
+                        }
+                        // Never coalesce across a DOWN/UP/CANCEL boundary for this pointer.
+                        break;
                     }
-                    idx = (idx + 1) % INPUT_CAPACITY;
                 }
             }
             if (size == INPUT_CAPACITY) {
+                if (eventKind == INPUT_MOVE) {
+                    return true;
+                }
                 head = 0;
                 size = 1;
                 kind[0] = INPUT_CANCEL;
                 pointer[0] = -1;
                 x[0] = y[0] = 0f;
                 notifyAll();
-                return false;
+                return eventKind == INPUT_CANCEL;
             }
             int tail = (head + size) % INPUT_CAPACITY;
             kind[tail] = eventKind;
@@ -168,7 +176,16 @@ public final class GameView extends SurfaceView implements SurfaceHolder.Callbac
 
             @Override
             public void vibrate(int ms) {
-                MainActivity.buzz(GameView.this, ms);
+                if (ms <= 0) return;
+                if (running && thread != null) {
+                    int prev;
+                    do {
+                        prev = pendingVibrateMs.get();
+                        if (ms <= prev) return;
+                    } while (!pendingVibrateMs.compareAndSet(prev, ms));
+                } else {
+                    MainActivity.buzz(GameView.this, ms);
+                }
             }
 
             @Override
@@ -553,6 +570,10 @@ public final class GameView extends SurfaceView implements SurfaceHolder.Callbac
                 boolean activeMatch = game.wantsHighFrameRate();
                 for (int i = 0; i < steps && alive && running && thread == this; i++) {
                     game.tick(FIXED_DT);
+                }
+                int vibMs = pendingVibrateMs.getAndSet(0);
+                if (vibMs > 0) {
+                    MainActivity.buzz(GameView.this, vibMs);
                 }
                 long simulationNs = System.nanoTime() - simulationStartNs;
 

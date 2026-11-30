@@ -91,6 +91,14 @@ public final class Painter {
         p.setShader(s);
     }
 
+    public int currentAlpha() {
+        return alphaScale;
+    }
+
+    public int applyAlpha(int color) {
+        return tint(color);
+    }
+
     public void alpha(int alpha) {
         alphaScale = Math.max(0, Math.min(255, alpha));
         p.setAlpha(alphaScale);
@@ -251,22 +259,21 @@ public final class Painter {
     public void gradient(float x, float y, float w, float h, int top, int bottom) {
         int tc = tint(top);
         int bc = tint(bottom);
-        int kx = Math.round(x * 4f);
         int ky = Math.round(y * 4f);
         int kh = Math.round(h * 4f);
         LinearGradient shader = null;
         for (int i = 0; i < gradCount; i++) {
-            if (gradKeyX[i] == kx && gradKeyY[i] == ky && gradKeyH[i] == kh
+            if (gradKeyY[i] == ky && gradKeyH[i] == kh
                     && gradKeyTop[i] == tc && gradKeyBot[i] == bc) {
                 shader = gradShaders[i];
                 break;
             }
         }
         if (shader == null) {
-            shader = new LinearGradient(x, y, x, y + h, tc, bc, Shader.TileMode.CLAMP);
+            shader = new LinearGradient(0f, y, 0f, y + h, tc, bc, Shader.TileMode.CLAMP);
             int slot = gradCount < GRAD_CACHE_SIZE ? gradCount++ : gradNext;
             gradNext = (slot + 1) % GRAD_CACHE_SIZE;
-            gradKeyX[slot] = kx;
+            gradKeyX[slot] = 0;
             gradKeyY[slot] = ky;
             gradKeyH[slot] = kh;
             gradKeyTop[slot] = tc;

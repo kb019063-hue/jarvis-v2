@@ -438,7 +438,8 @@ public final class Cpu {
     }
 
     private boolean clearShot(Fighter me, Fighter foe, Maps.Arena arena) {
-        for (Maps.Platform platform : arena.platforms) {
+        for (int i = 0, n = arena.platforms.size(); i < n; i++) {
+            Maps.Platform platform = arena.platforms.get(i);
             if (Projectile.segmentRectEntry(platform.r, me.handX(), me.handY(),
                     foe.x, foe.y - 8f, 3f) >= 0f) return false;
         }
@@ -465,9 +466,32 @@ public final class Cpu {
         if (me.kooutMode && (x <= arena.bounds.left + 44f || x >= arena.bounds.right - 44f)) {
             return false;
         }
-        for (Maps.Platform p : arena.platforms) {
+        for (int i = 0, n = arena.platforms.size(); i < n; i++) {
+            Maps.Platform p = arena.platforms.get(i);
             if (x >= p.r.left + 20f && x <= p.r.right - 20f
                     && Math.abs(p.r.top - (me.y + Fighter.FEET)) < 40f) return true;
+        }
+        return false;
+    }
+
+    /** Safe horizontal objective pursuit: avoids walking into pits, void edges, or active hazards. */
+    boolean safeObjectiveStep(Fighter me, Maps.Arena arena, float direction) {
+        if (Math.abs(direction) < 0.01f) return true;
+        float stepX = me.x + Math.signum(direction) * 68f;
+        if (stepX <= arena.bounds.left + 36f || stepX >= arena.bounds.right - 36f) {
+            return false;
+        }
+        if (hazardDanger(me, arena, stepX, 38f)) {
+            return false;
+        }
+        float feetY = me.y + Fighter.FEET;
+        for (int i = 0, n = arena.platforms.size(); i < n; i++) {
+            RectF r = arena.platforms.get(i).r;
+            if (stepX >= r.left + 12f && stepX <= r.right - 12f
+                    && r.top >= feetY - 24f && r.top <= feetY + 180f
+                    && !dropHitsHazard(arena, stepX, r.top)) {
+                return true;
+            }
         }
         return false;
     }
@@ -587,12 +611,24 @@ public final class Cpu {
             routePlatform = next;
             // Land as close to the opponent as the lower platform allows.
             routeLandingX = clamp(foe.x, to.left + 24f, to.right - 24f);
-            // Walk to the ledge edge that gets us down fastest. Steering at the
-            // foe's x while still on the ledge made the CPU pace back and forth
-            // above them forever: whenever it crossed their column, the
-            // direction flipped and it never reached an edge.
+            // Walk to the ledge edge that actually drops onto safe `to` ground.
+            // Wing platforms hug the arena wall / edge pit on their outer side,
+            // so dropping off that outer lip either hits the wall or lands in
+            // lava (triggering hazardEscape back onto the wing forever).
+            float leftDropX = from.left - 24f;
+            float rightDropX = from.right + 24f;
+            boolean canDropLeft = leftDropX >= to.left + 16f
+                    && leftDropX > arena.bounds.left + 30f
+                    && !dropHitsHazard(arena, leftDropX, to.top);
+            boolean canDropRight = rightDropX <= to.right - 16f
+                    && rightDropX < arena.bounds.right - 30f
+                    && !dropHitsHazard(arena, rightDropX, to.top);
             float exitX;
-            if (foe.x < from.left) {
+            if (canDropLeft && !canDropRight) {
+                exitX = from.left - 40f;
+            } else if (canDropRight && !canDropLeft) {
+                exitX = from.right + 40f;
+            } else if (foe.x < from.left) {
                 exitX = from.left - 40f;
             } else if (foe.x > from.right) {
                 exitX = from.right + 40f;
@@ -902,6 +938,17 @@ public final class Cpu {
                 }
             }
             return true;
+        }
+        return false;
+    }
+
+    private boolean dropHitsHazard(Maps.Arena arena, float x, float feetY) {
+        for (int i = 0, n = arena.hazards.size(); i < n; i++) {
+            RectF r = arena.hazards.get(i).r;
+            if (x > r.left - 24f && x < r.right + 24f
+                    && feetY > r.top - 90f && feetY - Fighter.FEET - Fighter.HEAD < r.bottom + 20f) {
+                return true;
+            }
         }
         return false;
     }

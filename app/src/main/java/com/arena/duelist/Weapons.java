@@ -224,7 +224,7 @@ public final class Weapons {
             new Def("Thunder Bell", MELEE, 18.5f, 56f, 0.66f, 450f, 0xFFFBBF24, 800, 0f, -1, 0,
                     "Resonance temple bell. Release: sonic gong."),
             new Def("Rocket Launcher", RANGED, 26f, 0f, 0.68f, 560f, 0xFFFB7185, 1220, 1060f, 4, 19,
-                    "HE warhead tube. Release: salvo rocket-jump. 3 ammo."),
+                    "HE warhead tube. Release: salvo rocket-jump. 4 ammo."),
             new Def("Plasma Whip", MELEE, 17f, 90f, 0.60f, 350f, 0xFFF472B6, 1380, 0f, -1, 0,
                     "Long-reach energy lash. Release: snare crack."),
             new Def("Astral Staff", RANGED, 19.5f, 0f, 0.56f, 360f, 0xFFFB923C, 1470, 980f, 5, 20,
@@ -467,10 +467,16 @@ public final class Weapons {
      * @param s    scale, 1 = about 40 units wide
      * @param tint the weapon's signature colour (already dimmed by the caller)
      */
+    private static final int[] TITAN_GEMS = {
+        0xFFEF4444, 0xFFF97316, 0xFFFACC15, 0xFF22C55E, 0xFF3B82F6, 0xFFA855F7
+    };
+    private static final float[] SPREAD_GLYPH_ANGLES = { -0.46f, 0f, 0.46f };
+
     public static void icon(Painter g, int w, float x, float y, float s, int tint) {
         if (w < 0 || w >= COUNT) {
             return;
         }
+        int savedAlpha = g.currentAlpha();
         int c = tint;
         int hi = mixKeep(c, 0xFFFFFFFF, 0.42f);
         int lo = mixKeep(c, 0xFF060A12, 0.38f);
@@ -1185,13 +1191,12 @@ public final class Weapons {
                 g.stroke(-9f, -3.4f, -9f, 3.4f, 1.4f, GOLD);
                 g.rrect(-8.5f, -8f, 16f, 16f, 4.2f, GOLD_D);
                 g.rrect(-7.6f, -7.1f, 14.2f, 14.2f, 3.8f, GOLD);
-                int[] gems = {0xFFEF4444, 0xFFF97316, 0xFFFACC15, 0xFF22C55E,
-                        0xFF3B82F6, 0xFFA855F7};
                 for (int k = 0; k < 4; k++) {
                     float ky = -4.9f + k * 3.3f;
-                    g.circle(6.6f, ky, 1.7f, gems[k]);
+                    g.circle(6.6f, ky, 1.7f, TITAN_GEMS[k]);
                 }
-                g.circle(6.6f, 5f, 1.7f, gems[4]);
+                g.circle(1.8f, 5.8f, 1.7f, TITAN_GEMS[4]);
+                g.circle(1.8f, -5.8f, 1.7f, TITAN_GEMS[5]);
                 // power stone on the back of the hand
                 g.circle(-2f, 0.6f, 5.4f, 0xFFFFE59A);
                 g.circle(-2f, 0.6f, 3.6f, 0xFFFFB703);
@@ -1494,17 +1499,22 @@ public final class Weapons {
         }
         g.c.restore();
         g.reset();
+        if (savedAlpha < 255) {
+            g.alpha(savedAlpha);
+        }
     }
 
-    /** Lazily created scratch path for the icon art; never allocated per frame. */
-    private static Path iconPath;
+    /** Per-thread scratch path for the icon art; thread-safe and never allocated per frame. */
+    private static final ThreadLocal<Path> ICON_PATH = new ThreadLocal<Path>() {
+        @Override protected Path initialValue() {
+            return new Path();
+        }
+    };
 
     private static Path scratch() {
-        if (iconPath == null) {
-            iconPath = new Path();
-        }
-        iconPath.reset();
-        return iconPath;
+        Path p = ICON_PATH.get();
+        p.reset();
+        return p;
     }
 
     /** Filled polygon through flat (x, y) pairs, sharing the scratch path. */
@@ -1555,19 +1565,21 @@ public final class Weapons {
     }
 
     private static void ringLine(Painter g, float x, float y, float r, float width, int color) {
-        g.line.setColor(color);
+        g.line.setColor(g.applyAlpha(color));
         g.line.setStrokeWidth(width);
         g.c.drawCircle(x, y, r, g.line);
     }
 
-    private static RectF ovalRect;
+    private static final ThreadLocal<RectF> OVAL_RECT = new ThreadLocal<RectF>() {
+        @Override protected RectF initialValue() {
+            return new RectF();
+        }
+    };
 
     private static RectF oval(float l, float t, float r, float b) {
-        if (ovalRect == null) {
-            ovalRect = new RectF();
-        }
-        ovalRect.set(l, t, r, b);
-        return ovalRect;
+        RectF rect = OVAL_RECT.get();
+        rect.set(l, t, r, b);
+        return rect;
     }
 
     /** mix() but keeping `a`'s alpha, so a dimmed card stays dim. */
@@ -1583,6 +1595,7 @@ public final class Weapons {
      */
     public static void drawAttackGlyph(Painter g, int weapon, float x, float y,
                                        float scale, boolean active) {
+        int savedAlpha = g.currentAlpha();
         int idx = (weapon >= 0 && weapon < COUNT) ? weapon : FIST;
         boolean melee = DEFS[idx].type == MELEE;
         int wCol = DEFS[idx].color;
@@ -1609,15 +1622,15 @@ public final class Weapons {
             g.stroke(0f, -15.5f, 6.5f, -13.8f, 2.0f, crestCol);
         } else {
             // Precision Target Reticle: outer circle + inner ring + horizontal & vertical crosshairs
-            g.line.setColor(0x55000000);
+            g.line.setColor(g.applyAlpha(0x55000000));
             g.line.setStrokeWidth(4.0f);
             g.c.drawCircle(0f, 0f, 11.2f, g.line);
 
-            g.line.setColor(fg);
+            g.line.setColor(g.applyAlpha(fg));
             g.line.setStrokeWidth(2.5f);
             g.c.drawCircle(0f, 0f, 11.2f, g.line);
 
-            g.line.setColor(Painter.withAlpha(wCol, 225));
+            g.line.setColor(g.applyAlpha(Painter.withAlpha(wCol, 225)));
             g.line.setStrokeWidth(1.6f);
             g.c.drawCircle(0f, 0f, 5.2f, g.line);
 
@@ -1632,6 +1645,9 @@ public final class Weapons {
         }
         g.c.restore();
         g.reset();
+        if (savedAlpha < 255) {
+            g.alpha(savedAlpha);
+        }
     }
 
     /**
@@ -1641,6 +1657,7 @@ public final class Weapons {
      */
     public static void drawSkillGlyph(Painter g, int weapon, float x, float y,
                                       float scale, boolean ready) {
+        int savedAlpha = g.currentAlpha();
         int idx = (weapon >= 0 && weapon < COUNT) ? weapon : FIST;
         int baseCol = DEFS[idx].color;
         int c = ready ? baseCol : Painter.withAlpha(baseCol, 150);
@@ -1778,9 +1795,8 @@ public final class Weapons {
             case KUNAI:
             case CARDS: {
                 // Multi-Projectile Spread Fan Volley
-                float[] angs = { -0.46f, 0f, 0.46f };
                 for (int i = 0; i < 3; i++) {
-                    float a = angs[i];
+                    float a = SPREAD_GLYPH_ANGLES[i];
                     float ca = (float) Math.cos(a);
                     float sa = (float) Math.sin(a);
                     float x0 = -10f + Math.abs(i - 1) * 1.5f;
@@ -1835,7 +1851,7 @@ public final class Weapons {
             }
             case SCYTHE: {
                 // Crescent Soul-Reap Arc
-                g.line.setColor(c);
+                g.line.setColor(g.applyAlpha(c));
                 g.line.setStrokeWidth(3.4f);
                 g.c.drawCircle(1.5f, 0f, 10.5f, g.line);
                 g.circle(5.5f, 1.5f, 8.2f, 0xCC0D1322);
@@ -1859,6 +1875,9 @@ public final class Weapons {
 
         g.c.restore();
         g.reset();
+        if (savedAlpha < 255) {
+            g.alpha(savedAlpha);
+        }
     }
 
     private Weapons() {

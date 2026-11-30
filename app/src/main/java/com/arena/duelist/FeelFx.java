@@ -170,7 +170,7 @@ public final class FeelFx {
 
     /** D2: at high heat the player's fighter picks up a subtle aura. */
     private void drawHeatAura(Painter g, CombatFeel f, Fighter[] fighters, int count, float time) {
-        if (f.heat < 35f || count <= 0 || fighters[0] == null) return;
+        if (f.heat < 35f || count <= 0 || fighters[0] == null || fighters[0].dead) return;
         float u = (f.heat - 35f) / 65f;
         Fighter p = fighters[0];
         float pulse = 0.82f + 0.18f * (float) Math.sin(time * 8f);
