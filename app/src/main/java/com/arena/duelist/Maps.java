@@ -786,7 +786,7 @@ public final class Maps {
         return bestX;
     }
 
-    /** True when a standing fighter with feet at spawnY would overlap a hazard. */
+    /** True when a standing fighter with feet at spawnY would overlap a hazard, laser, or saw. */
     private static boolean spawnInsideHazard(Arena arena, float x, float spawnY) {
         float halfW = Fighter.HALF_W;
         float top = spawnY - Fighter.FEET - Fighter.HEAD;
@@ -794,6 +794,22 @@ public final class Maps {
             RectF r = arena.hazards.get(i).r;
             if (x + halfW > r.left && x - halfW < r.right
                     && spawnY > r.top && top < r.bottom) {
+                return true;
+            }
+        }
+        for (int i = 0; i < arena.lasers.size(); i++) {
+            LaserGate lg = arena.lasers.get(i);
+            if (Math.abs(x - lg.x) < halfW + 14f && spawnY > lg.y1 && top < lg.y2) {
+                return true;
+            }
+        }
+        for (int i = 0; i < arena.saws.size(); i++) {
+            SawBlade sb = arena.saws.get(i);
+            float minX = sb.baseX - Math.abs(sb.ampX) - sb.r - halfW;
+            float maxX = sb.baseX + Math.abs(sb.ampX) + sb.r + halfW;
+            float minY = sb.baseY - Math.abs(sb.ampY) - sb.r;
+            float maxY = sb.baseY + Math.abs(sb.ampY) + sb.r;
+            if (x > minX && x < maxX && spawnY > minY && top < maxY) {
                 return true;
             }
         }
@@ -1036,8 +1052,8 @@ public final class Maps {
             }
             case 4: {
                 // STAGGERED: left shelf lower, right shelf higher, step between.
-                a.add(fl + w * 0.12f, t1, w * 0.16f, 22f, style);
-                a.add(fl + w * 0.70f, t1 + 0f, w * 0.16f, 22f, style);
+                a.add(fl + w * 0.12f, t1 + 14f, w * 0.16f, 22f, style);
+                a.add(fl + w * 0.70f, t1 - 10f, w * 0.16f, 22f, style);
                 a.add(fl + w * 0.68f, t2, w * 0.14f, 22f, style);
                 break;
             }
@@ -1065,6 +1081,121 @@ public final class Maps {
                 break;
             }
         }
+        reconcileCoreProps(a);
+    }
+
+    /**
+     * Re-anchors authored stage props (conveyors, jump pads, skill pylons,
+     * laser gates, and barrel spawns) to the post-{@link #shapeCore} platforms
+     * before {@link #expandArena} appends paired wing features.
+     */
+    private static void reconcileCoreProps(Arena a) {
+        if (a.platforms.isEmpty()) return;
+        Platform floor = a.platforms.get(0);
+        float floorTop = floor.r.top;
+
+        // 1. Conveyors must sit flush on a real platform (Fighter.collide tests |y - cv.y| <= 5)
+        //    and must not overhang into empty air past the shelf's edges.
+        for (int i = 0; i < a.conveyors.size(); i++) {
+            Conveyor cv = a.conveyors.get(i);
+            Platform host = bestShelfForX(a, cv.x + cv.w * 0.5f, Math.abs(cv.y - floorTop) <= 6f);
+            float margin = 12f;
+            float maxW = Math.max(48f, host.r.width() - margin * 2f);
+            float nw = Math.min(cv.w, maxW);
+            float nx = Math.max(host.r.left + margin, Math.min(host.r.right - margin - nw, cv.x));
+            a.conveyors.set(i, new Conveyor(nx, host.r.top, nw, cv.speed));
+        }
+
+        // 2. Elevated jump pads must sit flush on a real shelf rather than floating.
+        for (int i = 0; i < a.pads.size(); i++) {
+            JumpPad jp = a.pads.get(i);
+            if (Math.abs(jp.y - floorTop) > 6f) {
+                Platform host = bestShelfForX(a, jp.x, false);
+                float nw = Math.min(jp.w, Math.max(40f, host.r.width() - 24f));
+                float nx = Math.max(host.r.left + nw * 0.5f + 8f,
+                        Math.min(host.r.right - nw * 0.5f - 8f, jp.x));
+                a.pads.set(i, new JumpPad(nx, host.r.top, nw));
+            }
+        }
+
+        // 3. Skill pylons must be reachable from at least one platform via a normal jump
+        //    (apex ~131 px + 68 px pickup radius). Floating center pylons from deleted
+        //    top decks are lowered into jump-apex band above the floor (top - 145).
+        for (int i = 0; i < a.pylons.size(); i++) {
+            SkillPylon py = a.pylons.get(i);
+            boolean reachable = false;
+            for (int k = 0; k < a.platforms.size(); k++) {
+                RectF r = a.platforms.get(k).r;
+                float dx = py.x < r.left ? r.left - py.x : (py.x > r.right ? py.x - r.right : 0f);
+                float rise = r.top - py.y;
+                if (dx <= 72f && rise >= -20f && rise <= 185f) {
+                    reachable = true;
+                    break;
+                }
+            }
+            if (!reachable) {
+                a.pylons.set(i, new SkillPylon(py.x, floorTop - 145f, py.color));
+            }
+        }
+
+        // 4. Barrel spawns left hanging over deleted interior ledges snap onto the
+        //    supporting shelf below them (or the floor, clear of hazards).
+        for (int i = 0; i < a.barrelSpawns.size(); i++) {
+            float[] bs = a.barrelSpawns.get(i);
+            float bx = bs[0];
+            Platform support = null;
+            for (int k = 1; k < a.platforms.size(); k++) {
+                Platform pl = a.platforms.get(k);
+                if (bx >= pl.r.left + 18f && bx <= pl.r.right - 18f) {
+                    if (support == null || Math.abs((pl.r.top - 18f) - bs[1]) < Math.abs((support.r.top - 18f) - bs[1])) {
+                        support = pl;
+                    }
+                }
+            }
+            if (support != null) {
+                bs[1] = support.r.top - 18f;
+            } else {
+                bs[1] = floorTop - 18f;
+            }
+        }
+
+        // 5. Vertical laser gates whose lower emitter floated on a deleted middle
+        //    platform extend cleanly to the closest supporting surface below them.
+        for (int i = 0; i < a.lasers.size(); i++) {
+            LaserGate lg = a.lasers.get(i);
+            float bottomSupport = floorTop;
+            for (int k = 1; k < a.platforms.size(); k++) {
+                RectF r = a.platforms.get(k).r;
+                if (lg.x >= r.left + 8f && lg.x <= r.right - 8f && r.top >= lg.y1 + 60f && r.top < bottomSupport) {
+                    bottomSupport = r.top;
+                }
+            }
+            if (Math.abs(lg.y2 - bottomSupport) > 6f) {
+                float span = Math.max(150f, Math.min(260f, lg.y2 - lg.y1));
+                float ny2 = bottomSupport;
+                float ny1 = Math.max(a.bounds.top + 40f, ny2 - span);
+                a.lasers.set(i, new LaserGate(lg.x, ny1, ny2,
+                        lg.period, lg.warnDur, lg.activeDur, lg.phase, lg.color));
+            }
+        }
+    }
+
+    private static Platform bestShelfForX(Arena a, float cx, boolean preferFloor) {
+        Platform floor = a.platforms.get(0);
+        if (preferFloor || a.platforms.size() <= 1) return floor;
+        Platform best = null;
+        float bestScore = Float.MAX_VALUE;
+        for (int i = 1; i < a.platforms.size(); i++) {
+            Platform pl = a.platforms.get(i);
+            // Prefer first-tier shelves over tiny top perches when snapping belts/pads.
+            float tierPenalty = (floor.r.top - pl.r.top) > 200f ? 600f : 0f;
+            float dist = Math.abs(pl.r.centerX() - cx) + tierPenalty;
+            if (dist < bestScore) {
+                bestScore = dist;
+                best = pl;
+            }
+        }
+        return best != null ? best : floor;
     }
 
     private static void expandArena(Arena a, int index) {

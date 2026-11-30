@@ -81,6 +81,7 @@ public final class Fighter {
     private float mantleStartX, mantleStartY;
     private float mantleEdgeX, mantleEdgeY;
     private float mantleTargetX, mantleTargetY;
+    private Maps.Platform mantlePlatform;
     public boolean ledgeClimbed;
     public int groundStyle;
     /** Incoming damage multiplier (1.0 normal; < 1.0 for IMPOSSIBLE apex armor). */
@@ -266,6 +267,8 @@ public final class Fighter {
     public Object hazardContacted;
     /** Seconds this fighter has been continuously touching its current hazard. */
     public float hazardContactT;
+    /** True once the 0.12 s soak entry-stun has fired for the current hazard contact. */
+    public boolean hazardEntryStunned;
     /** Defensive Mastery: Perfect Guard -- raising shield within 0.14s of hit negates damage & refunds */
     public static final float JUST_GUARD_WINDOW = 0.14f;
     public float justGuardT;
@@ -448,7 +451,8 @@ public final class Fighter {
         // using its catalogue reach as an extra blade length made invisible hits.
         float base = weapon == Weapons.FIST ? 6f
                 : (weapon == Weapons.GAUNTLETS ? 12f
-                : (weapon == Weapons.HOVER_BOOTS ? 22f : Weapons.DEFS[weapon].reach));
+                : (weapon == Weapons.TITAN_GAUNTLET ? 16f
+                : (weapon == Weapons.HOVER_BOOTS ? 22f : Weapons.DEFS[weapon].reach)));
         return base * reachScale;
     }
 
@@ -1025,7 +1029,7 @@ public final class Fighter {
             }
         }
         mantleT = 0f;
-        // Breaker System: diminishing returns on rapid consecutive hits (anti-snowball)
+        mantlePlatform = null;
         // Start after 2 hits so 4x jab still breaks poise (probe) and bomb cluster isn't over-nerfed.
         float dmgForPoise = dmg;
         if (!down && comboResetT > 0.001f && comboHitsTaken >= 2) {
@@ -1211,17 +1215,26 @@ public final class Fighter {
         comboHitsTaken = 0;
         comboResetT = 0f;
         perfectGuardFlashT = 0.26f;
-        float dir = x < attacker.x ? -1f : 1f;
-        if (Math.abs(x - attacker.x) < 4f) dir = facing >= 0 ? -1f : 1f;
+        float dir = (attacker != null && !attacker.dead && Math.abs(x - attacker.x) >= 4f)
+                ? (x < attacker.x ? -1f : 1f)
+                : (facing >= 0 ? -1f : 1f);
         vx = dir * 310f;
         vy = -95f;
         impulseT = 0.36f;
-        attacker.vx += -dir * 200f;
-        attacker.vy -= 45f;
-        attacker.hurtT = Math.max(attacker.hurtT, 0.20f);
-        attacker.stun(0.20f);
-        attacker.impulseT = Math.max(attacker.impulseT, 0.18f);
-        attacker.flashT = 0.12f;
+        if (attacker != null && !attacker.dead && !attacker.down
+                && attacker.iframes <= 0f && attacker.spawnT <= 0f) {
+            float dx = attacker.x - x;
+            float dy = attacker.y - y;
+            if (dx * dx + dy * dy <= 190f * 190f) {
+                float pushDir = dx >= 0f ? 1f : -1f;
+                attacker.vx += pushDir * 200f;
+                attacker.vy -= 45f;
+                attacker.hurtT = Math.max(attacker.hurtT, 0.20f);
+                attacker.stun(0.20f);
+                attacker.impulseT = Math.max(attacker.impulseT, 0.18f);
+                attacker.flashT = 0.12f;
+            }
+        }
         return true;
     }
 
@@ -1801,6 +1814,14 @@ public final class Fighter {
         // while descending, smoothly haul up onto the platform instead of
         // falling into void/hazards.
         if (mantleT > 0f) {
+            if (mantlePlatform != null && (mantlePlatform.dx != 0f || mantlePlatform.dy != 0f)) {
+                mantleStartX += mantlePlatform.dx;
+                mantleStartY += mantlePlatform.dy;
+                mantleEdgeX += mantlePlatform.dx;
+                mantleEdgeY += mantlePlatform.dy;
+                mantleTargetX += mantlePlatform.dx;
+                mantleTargetY += mantlePlatform.dy;
+            }
             mantleT = Math.max(0f, mantleT - dt);
             float u = 1f - (mantleT / MANTLE_DUR);
             float s = u * u * (3f - 2f * u);
@@ -1813,6 +1834,7 @@ public final class Fighter {
             if (mantleT <= 0f) {
                 x = mantleTargetX;
                 y = mantleTargetY;
+                mantlePlatform = null;
                 onGround = true;
                 airEvadeUsed = false;
                 coyote = COYOTE_TIME;
@@ -2635,7 +2657,7 @@ public final class Fighter {
         // while falling past a lip meant no mantle at all, which is precisely
         // when the player needs it. A fighter burning in a hazard is allowed
         // to pull itself out; real combat hit-stun still blocks it.
-        boolean onlyHazardBurn = hazardContactT > 0f && hurtT <= 0.22f;
+        boolean onlyHazardBurn = hazardContactT > 0f && hurtT <= 0.28f;
         if (dead || down || mantleT > 0f || mantleCooldown > 0f
                 || (hurtT > 0.08f && !onlyHazardBurn) || shieldHeld
                 || vy < 0f || vy >= 980f) {
@@ -2659,7 +2681,7 @@ public final class Fighter {
                     float tx = Math.min(r.right - HALF_W, r.left + HALF_W + 6f);
                     float ty = r.top - FEET;
                     if (hasHeadroom(arena, tx, ty, pl)) {
-                        startMantle(r.left, r.top, tx, ty, 1);
+                        startMantle(pl, r.left, r.top, tx, ty, 1);
                         groundStyle = pl.style;
                         return true;
                     }
@@ -2671,7 +2693,7 @@ public final class Fighter {
                     float tx = Math.max(r.left + HALF_W, r.right - HALF_W - 6f);
                     float ty = r.top - FEET;
                     if (hasHeadroom(arena, tx, ty, pl)) {
-                        startMantle(r.right, r.top, tx, ty, -1);
+                        startMantle(pl, r.right, r.top, tx, ty, -1);
                         groundStyle = pl.style;
                         return true;
                     }
@@ -2699,8 +2721,9 @@ public final class Fighter {
         return true;
     }
 
-    private void startMantle(float edgeX, float edgeY, float targetX, float targetY, int dir) {
+    private void startMantle(Maps.Platform pl, float edgeX, float edgeY, float targetX, float targetY, int dir) {
         mantleT = MANTLE_DUR;
+        mantlePlatform = pl;
         mantleStartX = x;
         mantleStartY = y;
         mantleEdgeX = edgeX;
@@ -2725,6 +2748,7 @@ public final class Fighter {
         passiveBlockCd = 0f;
         shieldBroken = false;
         mantleT = 0f;
+        mantlePlatform = null;
         mantleCooldown = 0f;
         ledgeClimbed = false;
         groundStyle = 0;
@@ -2802,6 +2826,7 @@ public final class Fighter {
         yoyoSpin = 0f;
         hazardContacted = null;
         hazardContactT = 0f;
+        hazardEntryStunned = false;
         yoyoLoopT = 99f;
         moveX = 0f;
         aimX = facing >= 0 ? 1f : -1f;
@@ -4437,31 +4462,6 @@ public final class Fighter {
                 g.stroke(bx + 5f, -12f, bx + 12f, -17.5f, 1.4f, fadeColor(0xAAFFFFFF, opacity));
                 break;
             }
-            case Weapons.HOVER_BOOTS: {
-                // A boot-shaped thruster pack worn on the fist/foot: boot sole
-                // contour + exhaust port so it reads "jet boots" (previously
-                // it was a single rounded rectangle).
-                Path boot = scratchPath;
-                boot.reset();
-                boot.moveTo(-6f, -5f);
-                boot.lineTo(8f, -5f);
-                boot.lineTo(11f, -1f);
-                boot.lineTo(11f, 4f);
-                boot.lineTo(-6f, 4f);
-                boot.close();
-                g.path(boot, c);
-                // ankle cuff
-                g.rrect(-8f, -4f, 4f, 8f, 2f, fadeColor(0xFF2C3E50, opacity));
-                // exhaust ring
-                g.circle(12f, 0f, 3.4f, fadeColor(0xFFFFFFFF, opacity));
-                g.circle(12f, 0f, 1.8f, fadeColor(0xFF4AD8FF, opacity));
-                if (attacking) {
-                    float fl = 3.8f + (float) Math.sin(anim * 30f) * 1.4f;
-                    g.stroke(12f, 0f, 28f + fl * 1.5f, 0f, 5f, fadeColor(0x884AD8FF, opacity));
-                    g.stroke(14f, 0f, 24f, 0f, 2.5f, fadeColor(0xFFFFFFFF, opacity));
-                }
-                break;
-            }
             case Weapons.SHURIKEN: {
                 // Held 4-blade giant ninja star ready to hurl
                 g.stroke(-12f, 0f, 12f, 0f, 3.8f, c);
@@ -5024,27 +5024,6 @@ public final class Fighter {
                 }
                 break;
             }
-            case Weapons.TITAN_GAUNTLET:
-                // Six-gem cosmic infinity gauntlet: a chunky gold bracer over
-                // the fist with coloured gems in a row, so players can tell
-                // at a glance this is a legendary powerhouse.
-                g.rrect(-8f, -6f, 20f, 12f, 4f, fadeColor(0xFFB8860B, opacity));
-                g.rrect(-7f, -5f, 18f, 10f, 3f, fadeColor(0xFFFFD700, opacity));
-                // six gems in ROYGBIV-ish order
-                int[] gems = { 0xFFEF4444, 0xFFF97316, 0xFFFACC15, 0xFF22C55E,
-                               0xFF3B82F6, 0xFFA855F7 };
-                for (int gi = 0; gi < 6; gi++) {
-                    float gx = -4f + gi * 3.2f;
-                    g.circle(gx, 0f, 1.5f, fadeColor(gems[gi], opacity));
-                }
-                // big central power gem + glow
-                float pg = 1.4f + 0.6f * (float) Math.sin(anim * 8f);
-                if (abilityT <= 0f && !dead && !down) {
-                    g.circle(8f, 0f, 8.5f, fadeColor(0x33FFD166, opacity));
-                }
-                g.circle(8f, 0f, pg + 2.6f, fadeColor(0xFFFFD166, opacity));
-                g.circle(8f, 0f, pg + 0.6f, fadeColor(0xFFFFFFFF, opacity));
-                break;
             case Weapons.WRENCH: {
                 // Engineer's adjustable wrench: red rubber grip, ribbed steel
                 // shaft, and a C-shaped jaw head with a real opening. It has to
@@ -5347,10 +5326,12 @@ public final class Fighter {
 
     private void drawBlade(Painter g, float start, float length, float halfWidth, int color) {
         float end = start + length;
-        float shoulder = Math.max(start, end - Math.min(8f, length * 0.22f));
+        float shoulder = length >= 0f
+                ? Math.max(start, end - Math.min(8f, length * 0.22f))
+                : Math.min(start, end + Math.min(8f, -length * 0.22f));
         Path blade = scratchPath;
         blade.reset();
-        float bend = bladeBend();
+        float bend = length >= 0f ? bladeBend() : -bladeBend();
         blade.moveTo(start, -halfWidth * 0.55f);
         blade.lineTo(shoulder, -halfWidth + bend * 0.70f);
         blade.lineTo(end, bend);

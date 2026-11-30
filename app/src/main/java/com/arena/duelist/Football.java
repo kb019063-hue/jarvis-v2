@@ -8,14 +8,14 @@ public final class Football {
     static final float GOAL_TOP = 470f;
     static final float RADIUS = 22f;
     float x, y, vx, vy, angle;
-    private final float[] kickTimers = new float[2];
+    private final float[] kickTimers = new float[4];
     private boolean scored;
 
     void reset() {
         x = WIDTH / 2f;
         y = FLOOR - RADIUS - 85f;
         vx = vy = angle = 0f;
-        kickTimers[0] = kickTimers[1] = 0f;
+        for (int i = 0; i < kickTimers.length; i++) kickTimers[i] = 0f;
         scored = false;
     }
 
@@ -25,7 +25,7 @@ public final class Football {
         int steps = Math.max(1, (int) Math.ceil(dt / (1f / 240f)));
         float h = dt / steps;
         for (int step = 0; step < steps; step++) {
-            for (int i = 0; i < 2; i++) kickTimers[i] = Math.max(0f, kickTimers[i] - h);
+            for (int i = 0; i < kickTimers.length; i++) kickTimers[i] = Math.max(0f, kickTimers[i] - h);
             float prevY = y;
             vy += 1150f * h;
             vx *= (float) Math.exp(-0.20f * h);
@@ -49,6 +49,24 @@ public final class Football {
                     && (x < RADIUS || x > WIDTH - RADIUS)) {
                 y = GOAL_TOP + RADIUS;
                 vy = Math.abs(vy) * 0.75f;
+            } else if (y - RADIUS < GOAL_TOP && y + RADIUS > GOAL_TOP) {
+                // Circular goalpost-corner deflection at (0, GOAL_TOP) and (WIDTH, GOAL_TOP).
+                float postX = x < WIDTH * 0.5f ? 0f : WIDTH;
+                float cdx = x - postX;
+                float cdy = y - GOAL_TOP;
+                float cdistSq = cdx * cdx + cdy * cdy;
+                if (cdistSq < RADIUS * RADIUS && cdistSq > 0.0001f) {
+                    float cdist = (float) Math.sqrt(cdistSq);
+                    float cnx = cdx / cdist;
+                    float cny = cdy / cdist;
+                    x = postX + cnx * RADIUS;
+                    y = GOAL_TOP + cny * RADIUS;
+                    float vn = vx * cnx + vy * cny;
+                    if (vn < 0f) {
+                        vx -= 1.75f * vn * cnx;
+                        vy -= 1.75f * vn * cny;
+                    }
+                }
             }
             // Entire ball must enter below the crossbar. Side walls above it bounce.
             if (y - RADIUS >= GOAL_TOP) {
@@ -80,8 +98,9 @@ public final class Football {
             float singleVx = 0f, singleVy = 0f;
             boolean singleKicks = false;
             int touchers = 0, touchMask = 0;
-            for (int i = 0; i < Math.min(2, players.length); i++) {
+            for (int i = 0; i < Math.min(kickTimers.length, players.length); i++) {
                 Fighter f = players[i];
+                if (f == null || f.dead) continue;
                 float cx = f.x;
                 float cy = Math.max(f.y - 40f, Math.min(f.y + Fighter.FEET - 12f, y));
                 float dx = x - cx, dy = y - cy;
@@ -128,7 +147,7 @@ public final class Football {
                 // fighting over. The vertical hop of a clean kick is not
                 // re-applied here, or a scrum would keep the ball airborne.
                 vx = wantVx / wantWeight;
-                for (int i = 0; i < players.length; i++) {
+                for (int i = 0; i < Math.min(kickTimers.length, players.length); i++) {
                     if ((touchMask & (1 << i)) != 0) kickTimers[i] = 0.24f;
                 }
             }
@@ -145,7 +164,9 @@ public final class Football {
         if (scored || len < 0.35f || bx * bx + by * by > 150f * 150f) return false;
         vx = dx / len * 1200f;
         vy = dy / len * 850f - 160f;
-        kickTimers[f.id] = 0.3f;
+        if (f.id >= 0 && f.id < kickTimers.length) {
+            kickTimers[f.id] = 0.3f;
+        }
         return true;
     }
 

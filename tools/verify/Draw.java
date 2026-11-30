@@ -149,12 +149,14 @@ public final class Draw {
                 "screens " + afterTap + " / " + afterNext + " / " + afterArena);
 
         // Also benchmark the Supreme Duelist lobby with both drawers expanded: 0 allocations/frame.
-        tapButton(g, canvas, 12, draw);
-        g.backPressed();
-        g.backPressed();
-        tapButton(g, canvas, 1, draw);
-        tapButton(g, canvas, 251, draw);
-        tapButton(g, canvas, 252, draw);
+        g.backPressed();                                 // pause match
+        tapButton(g, canvas, 10, draw);                  // A_QUIT -> S_TITLE
+        tapButton(g, canvas, 1, draw);                   // A_QUICK -> S_LOADOUT
+        tapButton(g, canvas, 251, draw);                 // A_TOGGLE_P1_WEAPONS
+        tapButton(g, canvas, 252, draw);                 // A_TOGGLE_P2_WEAPONS
+        int lobbyScreen = (Integer) invoke(g, "debugScreen", new Class<?>[] {});
+        check("lobby benchmark actually reaches S_LOADOUT", lobbyScreen == 8,
+                "screen=" + lobbyScreen);
         measure("lobby, both drawers open", 1000, false);
         double lobbyAlloc = lastPerFrame;
 

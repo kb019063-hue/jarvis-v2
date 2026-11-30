@@ -96,6 +96,14 @@ public final class BugRegressions {
         testSoundPoolWaitsForAsyncLoad();
         testTouchDoesNotWaitForGameMonitor();
         testTtsLanguageInitialization();
+        testCustomArenaPersistsAcrossRounds();
+        testPainterControlOpacityPreservation();
+        testDualDrawerIndependentSelectionAndBuy();
+        testDailyBountyRematchAndQuitRestoration();
+        testFootballFourPlayerKickSafety();
+        testMovingPlatformMantleTracking();
+        testInputQueueBoundaryCoalescing();
+        testSpawnSafeClearOfLaserAndSaw();
         System.out.println("checks=" + checks + " failures=" + fails);
     }
 
@@ -850,5 +858,184 @@ public final class BugRegressions {
                 fallbackReady && unsupportedStaysNotReady && initFailureStaysNotReady,
                 "fallback=" + fallbackReady + " unsupported=" + unsupportedStaysNotReady
                         + " initFailure=" + initFailureStaysNotReady);
+    }
+
+    /** 21. Custom Arena must remain active across round 2+ transitions. */
+    static void testCustomArenaPersistsAcrossRounds() {
+        Game g = boot(1600, 720);
+        Maps.Arena custom = (Maps.Arena) field(g, "customArena");
+        setField(g, "useCustomArena", true);
+        setField(g, "arenaRandom", false);
+        invoke(g, "resetMatch", new Class<?>[]{int.class, int.class, boolean.class}, 0, 2, true);
+        boolean round1Custom = field(g, "arena") == custom;
+        setField(g, "roundWinsA", 1);
+        invoke(g, "nextRound", new Class<?>[]{});
+        boolean round2Custom = field(g, "arena") == custom;
+        check("custom arena persists across round transitions instead of reverting to stock map",
+                round1Custom && round2Custom,
+                "round1=" + round1Custom + " round2=" + round2Custom);
+    }
+
+    /** 22. Painter alpha must survive weapon/skill glyph rendering for HUD opacity. */
+    static void testPainterControlOpacityPreservation() {
+        Painter p = new Painter(new Canvas());
+        p.alpha(120);
+        Weapons.drawSkillGlyph(p, Weapons.TITAN_GAUNTLET, 100f, 100f, 1f, true);
+        int afterSkill = p.currentAlpha();
+        Weapons.drawAttackGlyph(p, Weapons.PISTOL, 100f, 100f, 1f, true);
+        int afterAtk = p.currentAlpha();
+        Weapons.icon(p, Weapons.DUAL_SABERS, 100f, 100f, 1f, 0xFF38BDF8);
+        int afterIcon = p.currentAlpha();
+        int scaled = (p.applyAlpha(0xFFFFD166) >>> 24) & 0xFF;
+        check("weapon/skill glyph helpers preserve caller Painter alpha and scale stroke alpha",
+                afterSkill == 120 && afterAtk == 120 && afterIcon == 120 && scaled == 120,
+                "skill=" + afterSkill + " atk=" + afterAtk + " icon=" + afterIcon + " scaled=" + scaled);
+    }
+
+    /** 23. Dual lobby drawers keep P1/P2 cursors and purchases independent. */
+    static void testDualDrawerIndependentSelectionAndBuy() {
+        Game g = boot(1600, 720);
+        Profile prof = (Profile) field(g, "profile");
+        prof.coins = 5000;
+        prof.starter = Weapons.FIST;
+        setField(g, "screen", 8); // S_LOADOUT
+        setField(g, "p1WeaponsOpen", true);
+        setField(g, "p2WeaponsOpen", true);
+        setField(g, "weaponCursor", Weapons.FIST);
+        invoke(g, "act", new Class<?>[]{int.class}, 500 + Weapons.SWORD); // A_P2_WEAPON_BASE + SWORD
+        int p1CursorAfterP2Select = (Integer) field(g, "weaponCursor");
+        int p2CursorAfterP2Select = (Integer) field(g, "p2WeaponCursor");
+        invoke(g, "act", new Class<?>[]{int.class}, 705); // A_P2_WEAPON_BUY
+        int p1StarterAfterP2Buy = prof.starter;
+        int p2ChoiceAfterP2Buy = (Integer) field(g, "p2WeaponChoice");
+        check("P2 drawer selection and purchase never clobber P1 cursor or starter weapon",
+                p1CursorAfterP2Select == Weapons.FIST
+                        && p2CursorAfterP2Select == Weapons.SWORD
+                        && prof.unlocked(Weapons.SWORD)
+                        && p1StarterAfterP2Buy == Weapons.FIST
+                        && p2ChoiceAfterP2Buy == Weapons.SWORD,
+                "p1Cur=" + p1CursorAfterP2Select + " p2Cur=" + p2CursorAfterP2Select
+                        + " p1Starter=" + p1StarterAfterP2Buy + " p2Choice=" + p2ChoiceAfterP2Buy);
+    }
+
+    /** 24. Daily Bounty rematch re-enters the bounty while preserving original lobby for Quit. */
+    static void testDailyBountyRematchAndQuitRestoration() {
+        Game g = boot(1600, 720);
+        setField(g, "arenaIndex", 4);
+        setField(g, "useCustomArena", true);
+        invoke(g, "startDailyBountyMatch", new Class<?>[]{});
+        setField(g, "playerWon", false);
+        invoke(g, "finishMatch", new Class<?>[]{});
+        boolean lobbyRestoredAtResult = !(Boolean) field(g, "dailyBountyActive")
+                && (Integer) field(g, "arenaIndex") == 4;
+        invoke(g, "act", new Class<?>[]{int.class}, 11); // A_REMATCH
+        boolean bountyRestarted = (Boolean) field(g, "dailyBountyActive");
+        invoke(g, "act", new Class<?>[]{int.class}, 10); // A_QUIT
+        boolean lobbyRestoredAfterQuit = !(Boolean) field(g, "dailyBountyActive")
+                && (Integer) field(g, "arenaIndex") == 4
+                && (Boolean) field(g, "useCustomArena");
+        check("Daily Bounty rematch re-runs bounty and subsequent quit still restores original lobby",
+                lobbyRestoredAtResult && bountyRestarted && lobbyRestoredAfterQuit,
+                "atResult=" + lobbyRestoredAtResult + " rematch=" + bountyRestarted
+                        + " afterQuit=" + lobbyRestoredAfterQuit);
+    }
+
+    /** 25. Football kick timers safely handle fighter indices 2 and 3. */
+    static void testFootballFourPlayerKickSafety() {
+        Football fb = new Football();
+        invoke(fb, "reset", new Class<?>[]{});
+        float bx = (Float) field(fb, "x");
+        float by = (Float) field(fb, "y");
+        Fighter[] four = new Fighter[4];
+        for (int i = 0; i < 4; i++) {
+            four[i] = new Fighter(i, "P" + (i + 1), bx, by - 10f, false);
+            four[i].reset(bx, by - 10f);
+            four[i].spawnT = 0f;
+            four[i].vx = 260f;
+        }
+        boolean safe = true;
+        try {
+            invoke(fb, "update", new Class<?>[]{float.class, Fighter[].class}, 1f / 60f, four);
+        } catch (RuntimeException ex) {
+            safe = false;
+        }
+        check("Football ball collision handles 4 fighters without bounds failure", safe, "");
+    }
+
+    /** 26. Mantling onto a moving platform tracks the platform's horizontal delta. */
+    static void testMovingPlatformMantleTracking() {
+        Maps.Arena stage = Maps.createCustomArena();
+        Maps.Platform mover = new Maps.Platform(600f, 500f, 220f, 22f, 0,
+                120f, 0f, 2.0f, 0f);
+        stage.platforms.add(mover);
+        Fighter f = new Fighter(0, "P1", 590f, 505f, false);
+        f.reset(590f, 505f);
+        f.spawnT = 0f;
+        f.onGround = false;
+        f.vy = 120f;
+        f.facing = 1;
+        f.input(1f, 1f, 0f, false, false, false);
+        f.update(1f / 60f, stage, true, true);
+        boolean grabbed = f.mantleT > 0f;
+        float startX = f.x;
+        stage.stepMotion(0.5f); // shifts mover right
+        f.input(1f, 1f, 0f, false, false, false);
+        f.update(1f / 60f, stage, true, true);
+        float movedDelta = mover.r.left - 600f;
+        check("mantling fighter rides horizontal motion of moving platform",
+                grabbed && movedDelta > 10f && (f.x - startX) > movedDelta * 0.8f,
+                "grabbed=" + grabbed + " platDx=" + movedDelta + " fighterDx=" + (f.x - startX));
+    }
+
+    /** 27. InputQueue coalescing never overwrites a MOVE sample across an UP/DOWN boundary. */
+    static void testInputQueueBoundaryCoalescing() throws Exception {
+        GameView view = new GameView(new Context());
+        Object q = field(view, "inputQueue");
+        Class<?> sampleCls = Class.forName("com.arena.duelist.GameView$InputSample");
+        Constructor<?> ctor = sampleCls.getDeclaredConstructor();
+        ctor.setAccessible(true);
+        Object sample = ctor.newInstance();
+        Method offer = q.getClass().getDeclaredMethod("offer",
+                int.class, int.class, float.class, float.class);
+        Method poll = q.getClass().getDeclaredMethod("poll", sampleCls);
+        offer.setAccessible(true);
+        poll.setAccessible(true);
+
+        offer.invoke(q, 1 /* MOVE */, 0, 10f, 20f);
+        offer.invoke(q, 2 /* UP */,   0, 10f, 20f);
+        offer.invoke(q, 0 /* DOWN */, 0, 50f, 20f);
+        offer.invoke(q, 1 /* MOVE */, 0, 60f, 20f);
+        offer.invoke(q, 1 /* MOVE */, 0, 75f, 20f); // coalesces with 60f, NOT 10f!
+
+        poll.invoke(q, sample);
+        float firstMoveX = (Float) field(sample, "x");
+        poll.invoke(q, sample);
+        int upKind = (Integer) field(sample, "kind");
+        poll.invoke(q, sample);
+        int downKind = (Integer) field(sample, "kind");
+        poll.invoke(q, sample);
+        float secondMoveX = (Float) field(sample, "x");
+        int remaining = (Integer) field(q, "size");
+        check("InputQueue coalesces within a gesture without corrupting pre-release MOVE across DOWN",
+                firstMoveX == 10f && upKind == 2 && downKind == 0
+                        && secondMoveX == 75f && remaining == 0,
+                "first=" + firstMoveX + " up=" + upKind + " down=" + downKind
+                        + " second=" + secondMoveX + " rem=" + remaining);
+    }
+
+    /** 28. safeSpawnX steps clear of active LaserGate and SawBlade hazards placed over spawn. */
+    static void testSpawnSafeClearOfLaserAndSaw() {
+        Maps.Arena stage = Maps.createCustomArena();
+        stage.lasers.add(new Maps.LaserGate(stage.spawnAx, stage.spawnAy - 80f,
+                stage.spawnAy + 80f, 0f, 0xFFFF2E63));
+        stage.saws.add(new Maps.SawBlade(stage.spawnBx, stage.spawnBy,
+                0f, 0f, 1f, 0f, 26f, 0xFFFF9F1C));
+        float movedA = Maps.safeSpawnX(stage, stage.spawnAx, stage.spawnAy + Fighter.FEET);
+        float movedB = Maps.safeSpawnX(stage, stage.spawnBx, stage.spawnBy + Fighter.FEET);
+        check("safeSpawnX steps clear of lasers and sawblades placed on spawn points",
+                Math.abs(movedA - stage.spawnAx) > Fighter.HALF_W
+                        && Math.abs(movedB - stage.spawnBx) > Fighter.HALF_W,
+                "spawnAx=" + stage.spawnAx + "->" + movedA
+                        + " spawnBx=" + stage.spawnBx + "->" + movedB);
     }
 }

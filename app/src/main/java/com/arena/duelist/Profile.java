@@ -276,6 +276,16 @@ public final class Profile {
         return weapon >= 0 && weapon < Weapons.COUNT && weaponUnlocked[weapon];
     }
 
+    public void resetControlLayout() {
+        stickOffsetX = stickOffsetY = 0f;
+        attackOffsetX = attackOffsetY = 0f;
+        skillOffsetX = skillOffsetY = 0f;
+        pauseOffsetX = pauseOffsetY = 0f;
+        stickScale = attackScale = skillScale = pauseScale = 1f;
+        controlOpacity = 1f;
+        controlMirrored = false;
+    }
+
     public boolean buy(int weapon) {
         return buyInternal(weapon, true);
     }
@@ -636,10 +646,13 @@ public final class Profile {
         if (durable) {
             long startedNs = System.nanoTime();
             accepted = e.commit();
-            long elapsedMs = Math.min(9999L,
-                    Math.max(0L, (System.nanoTime() - startedNs) / 1_000_000L));
-            Diagnostics.get().mark("profile_commit_ms_" + elapsedMs);
-            if (!accepted) Diagnostics.get().mark("profile_commit_failed");
+            Diagnostics diag = Diagnostics.get();
+            if (diag.isRecording()) {
+                long elapsedMs = Math.min(9999L,
+                        Math.max(0L, (System.nanoTime() - startedNs) / 1_000_000L));
+                diag.mark("profile_commit_ms_" + elapsedMs);
+            }
+            if (!accepted) diag.mark("profile_commit_failed");
         } else {
             e.apply();
             accepted = true;
