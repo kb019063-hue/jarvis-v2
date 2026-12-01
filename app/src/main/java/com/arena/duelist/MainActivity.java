@@ -151,18 +151,31 @@ public final class MainActivity extends Activity {
     }
 
     static void speak(String text) {
-        speak(text, 1f);
+        speak(text, 1f, 1f);
     }
 
     static void speak(String text, float pitch) {
+        speak(text, pitch, 1f);
+    }
+
+    static void speak(String text, float pitch, float volume) {
         TextToSpeech engine = tts;
         if (!ttsReady || engine == null) {
             return;
         }
         try {
             float safePitch = Float.isNaN(pitch) ? 1f : Math.max(0.75f, Math.min(1.3f, pitch));
+            float safeVol = Float.isNaN(volume) ? 1f : Math.max(0f, Math.min(1f, volume));
+            if (safeVol <= 0.001f) {
+                return;
+            }
             engine.setPitch(safePitch);
-            int result = engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, "duelist");
+            Bundle params = null;
+            if (safeVol < 0.999f) {
+                params = new Bundle();
+                params.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, safeVol);
+            }
+            int result = engine.speak(text, TextToSpeech.QUEUE_FLUSH, params, "duelist");
             if (result != TextToSpeech.SUCCESS) {
                 Diagnostics.get().mark("tts_speak_rejected");
                 Log.w("StickDuelist", "TTS rejected an announcement (status " + result + ")");
@@ -360,6 +373,10 @@ public final class MainActivity extends Activity {
 
     static void playSfx(int id, float volume, float rate) {
         SoundFx.play(id, volume, rate);
+    }
+
+    static void playSfx(int id, float volume, float rate, float pan) {
+        SoundFx.play(id, volume, rate, pan);
     }
 
     @Override

@@ -17,6 +17,10 @@ public class TextToSpeech {
     public static final int QUEUE_FLUSH = 0;
     public static final int QUEUE_ADD = 1;
 
+    public static class Engine {
+        public static final String KEY_PARAM_VOLUME = "volume";
+    }
+
     public interface OnInitListener {
         void onInit(int status);
     }
@@ -41,7 +45,8 @@ public class TextToSpeech {
     }
     public int setSpeechRate(float rate) { return nextSpeechRateStatus; }
     public int setPitch(float pitch) { return SUCCESS; }
-    public int speak(String text, int queueMode, Object params, String utteranceId) { return ERROR; }
+    public int speak(CharSequence text, int queueMode, android.os.Bundle params, String utteranceId) { return ERROR; }
+    public int speak(String text, int queueMode, java.util.HashMap<String, String> params) { return ERROR; }
     public void stop() { }
     public void shutdown() { }
 }
