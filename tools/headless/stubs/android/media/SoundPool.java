@@ -55,5 +55,7 @@ public class SoundPool {
         return playCount;
     }
     public void stop(int streamId) { }
+    public void autoPause() { }
+    public void autoResume() { }
     public void release() { }
 }

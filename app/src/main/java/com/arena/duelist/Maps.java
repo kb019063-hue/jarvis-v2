@@ -769,7 +769,8 @@ public final class Maps {
                 right = pl.r.right - 30f;
             }
         }
-        if (arena.hazards.isEmpty() || !spawnInsideHazard(arena, bestX, spawnY)) {
+        if ((arena.hazards.isEmpty() && arena.lasers.isEmpty() && arena.saws.isEmpty())
+                || !spawnInsideHazard(arena, bestX, spawnY)) {
             return bestX;
         }
         // Sweep across the chosen platform for the closest clear standing spot.
@@ -917,7 +918,12 @@ public final class Maps {
             } else if (rightEnd) {
                 left = newRight - HAZARD_LIP;
             }
-            a.hazards.set(i, new Hazard(left, h.r.top, w, h.r.height(), h.type)
+            // Seat the overhanging lip flush with the floor's top edge so
+            // walking onto the HAZARD_LIP actually contacts the hazard instead
+            // of passing 40-50 px above it.
+            float hTop = (leftEnd || rightEnd) ? Math.min(h.r.top, top - 4f) : h.r.top;
+            float hHeight = Math.max(h.r.height(), h.r.bottom - hTop);
+            a.hazards.set(i, new Hazard(left, hTop, w, hHeight, h.type)
                     .profile(h.profile));
         }
     }
@@ -1651,18 +1657,6 @@ public final class Maps {
     /**
      * Per-arena hazard identity.
      *
-     * The user asked for variety rather than one global dial: some stages should
-     * make their hazard the point, others should use it as lane control that
-     * shoves you without ending you. Keeping the decision as a table makes it
-     * reviewable instead of hiding 36 magic numbers in the arena literals.
-     */
-    static int hazardIdentity(int index) {
-        // Called from build(), before ALL is assigned, so it must not consult
-        // the static array. The name is passed in by the caller instead.
-        return HAZARD_PROFILE_STANDARD;
-    }
-
-    /**
      * Name-keyed so the table cannot drift when arenas are inserted or
      * reordered. The first version of this was index-keyed and silently tagged
      * the wrong stages (Laser Vault got the "positional" profile intended for

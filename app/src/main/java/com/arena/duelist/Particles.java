@@ -16,7 +16,7 @@ public final class Particles {
 
     private static final class P {
         int kind;
-        float x, y, vx, vy, life, max, size, rot, spin, gravity;
+        float x, y, vx, vy, life, max, size, gravity;
         int color;
         String label;
         int number;
@@ -90,8 +90,6 @@ public final class Particles {
         p.y = y;
         p.vx = 0f;
         p.vy = 0f;
-        p.rot = 0f;
-        p.spin = 0f;
         p.color = color;
         p.size = size;
         p.life = life;
@@ -179,19 +177,26 @@ public final class Particles {
     }
 
     public void confetti(float w, float h) {
-        for (int i = 0; i < 120; i++) {
-            P p = make(SPARK, rnd.nextFloat() * w, -20 - rnd.nextFloat() * h * 0.4f,
+        confetti(0f, 0f, w, h);
+    }
+
+    /** Spawns victory confetti across the visible world camera span, scaled to budget. */
+    public void confetti(float left, float top, float w, float h) {
+        int count = Math.min(84, Math.max(24, budget / 2));
+        for (int i = 0; i < count; i++) {
+            P p = make(SPARK, left + rnd.nextFloat() * w,
+                    top - 12f - rnd.nextFloat() * h * 0.25f,
                     Painter.hsv(rnd.nextFloat() * 360f, 0.85f, 1f),
-                    4 + rnd.nextFloat() * 5, 2.2f + rnd.nextFloat() * 1.4f);
-            p.vx = (rnd.nextFloat() - 0.5f) * 120;
-            p.vy = 60 + rnd.nextFloat() * 120;
-            p.gravity = 120f;
-            p.spin = (rnd.nextFloat() - 0.5f) * 720;
+                    4 + rnd.nextFloat() * 5, 2.0f + rnd.nextFloat() * 1.2f);
+            p.vx = (rnd.nextFloat() - 0.5f) * 140f;
+            p.vy = 110f + rnd.nextFloat() * 160f;
+            p.gravity = 160f;
             list.add(p);
         }
     }
 
     public void update(float dt) {
+        float dustDrag = (float) Math.pow(0.96f, dt * 60f);
         for (int i = list.size() - 1; i >= 0; i--) {
             P p = list.get(i);
             p.life -= dt;
@@ -208,9 +213,8 @@ public final class Particles {
             p.vy += p.gravity * dt;
             p.x += p.vx * dt;
             p.y += p.vy * dt;
-            p.rot += p.spin * dt;
             if (p.kind == DUST) {
-                p.vx *= (float) Math.pow(0.96f, dt * 60f);
+                p.vx *= dustDrag;
             }
         }
     }

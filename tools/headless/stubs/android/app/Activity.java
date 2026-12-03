@@ -22,4 +22,6 @@ public class Activity extends Context {
     public Window getWindow() { return window; }
     public void setContentView(View view) { }
     public void setContentView(int layoutRes) { }
+    public void runOnUiThread(Runnable action) { if (action != null) action.run(); }
+    public void finish() { }
 }

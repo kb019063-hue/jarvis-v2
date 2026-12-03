@@ -41,6 +41,7 @@ public final class GameView extends SurfaceView implements SurfaceHolder.Callbac
     private final FrameHealth frameHealth;
     private volatile boolean running;
     private volatile boolean foreground;
+    private volatile boolean hardwareCanvasDisabled;
     // UI-thread-only view dimensions and most recently requested Surface size.
     // A fixed buffer size is not the same thing as the touch/view dimensions.
     private int viewportW, viewportH;
@@ -65,6 +66,7 @@ public final class GameView extends SurfaceView implements SurfaceHolder.Callbac
         private final float[] y = new float[INPUT_CAPACITY];
         private int head;
         private int size;
+        private boolean backPending;
 
         synchronized boolean offer(int eventKind, int pointerId, float px, float py) {
             // Coalesce drags. A finger reports up to two MOVE events per frame,
@@ -106,7 +108,11 @@ public final class GameView extends SurfaceView implements SurfaceHolder.Callbac
             x[tail] = px;
             y[tail] = py;
             size++;
-            notifyAll();
+            // Only wake a sleeping idle loop on press/release/cancel, never on
+            // high-frequency MOVE drags (which otherwise defeat the 30 Hz menu cap).
+            if (eventKind != INPUT_MOVE) {
+                notifyAll();
+            }
             return true;
         }
 
@@ -119,13 +125,25 @@ public final class GameView extends SurfaceView implements SurfaceHolder.Callbac
             notifyAll();
         }
 
+        synchronized void requestBack() {
+            backPending = true;
+            notifyAll();
+        }
+
+        synchronized boolean consumeBack() {
+            if (!backPending) return false;
+            backPending = false;
+            return true;
+        }
+
         /**
-         * True when a press or a release is waiting. Those change what the
-         * next frame shows, so the render loop stops sleeping for them; a
-         * MOVE-only backlog does not, which keeps an idle menu at its 30 Hz
-         * budget instead of redrawing for every drag sample.
+         * True when a press, release, cancel, or back action is waiting. Those
+         * change what the next frame shows, so the render loop stops sleeping
+         * for them; a MOVE-only backlog does not, which keeps an idle menu at
+         * its 30 Hz budget instead of redrawing for every drag sample.
          */
         synchronized boolean hasPendingPress() {
+            if (backPending) return true;
             int idx = head;
             for (int i = 0; i < size; i++) {
                 if (kind[idx] != INPUT_MOVE) return true;
@@ -236,6 +254,11 @@ public final class GameView extends SurfaceView implements SurfaceHolder.Callbac
             @Override
             public void markDiagnostics(String event) {
                 MainActivity.markDiagnostics(event);
+            }
+
+            @Override
+            public void refreshGestureExclusion() {
+                post(gestureExclusionUpdate);
             }
         });
     }
@@ -352,6 +375,11 @@ public final class GameView extends SurfaceView implements SurfaceHolder.Callbac
         @Override public void run() { updateSafeInsets(); }
     };
 
+    /** Refreshes gesture exclusion strips when control layout changes in-game. */
+    private final Runnable gestureExclusionUpdate = new Runnable() {
+        @Override public void run() { applyGestureExclusion(); }
+    };
+
     /** Called only on the view/UI thread; setFixedSize itself requests layout. */
     private void updateSurfaceSize() {
         int vw = getWidth(), vh = getHeight();
@@ -453,10 +481,15 @@ public final class GameView extends SurfaceView implements SurfaceHolder.Callbac
      */
     private boolean idleWait(long sleepNs) {
         if (sleepNs <= 0L) return true;
-        long ms = sleepNs / 1_000_000L;
-        int nsPart = (int) (sleepNs % 1_000_000L);
+        long deadlineNs = System.nanoTime() + sleepNs;
         synchronized (inputQueue) {
-            if (!inputQueue.hasPendingPress()) {
+            while (running && !inputQueue.hasPendingPress()) {
+                long remNs = deadlineNs - System.nanoTime();
+                if (remNs <= 0L) {
+                    break;
+                }
+                long ms = remNs / 1_000_000L;
+                int nsPart = (int) (remNs % 1_000_000L);
                 try {
                     inputQueue.wait(ms, nsPart);
                 } catch (InterruptedException ie) {
@@ -467,8 +500,28 @@ public final class GameView extends SurfaceView implements SurfaceHolder.Callbac
         return true;
     }
 
+    /**
+     * Non-blocking back-button handler for MainActivity.onBackPressed().
+     * Avoids taking Game's monitor on the UI thread while duelist-loop is
+     * drawing: returns false immediately when the title screen should exit,
+     * otherwise queues the back action onto the loop thread.
+     */
+    public boolean requestBack() {
+        if (game.canExitOnBack()) {
+            return false;
+        }
+        if (running && thread != null) {
+            inputQueue.requestBack();
+            return true;
+        }
+        return game.backPressed();
+    }
+
     /** Runs only on duelist-loop, making simulation input single-thread-owned. */
     private void drainInput() {
+        if (inputQueue.consumeBack()) {
+            game.backPressed();
+        }
         while (inputQueue.poll(inputSample)) {
             switch (inputSample.kind) {
                 case INPUT_DOWN:
@@ -554,6 +607,19 @@ public final class GameView extends SurfaceView implements SurfaceHolder.Callbac
         }
     }
 
+    private Canvas lockBestCanvas(SurfaceHolder holder) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !hardwareCanvasDisabled) {
+            try {
+                return holder.lockHardwareCanvas();
+            } catch (UnsupportedOperationException e) {
+                hardwareCanvasDisabled = true;
+                Diagnostics.get().mark("hw_canvas_unsupported");
+                Log.w("StickDuelist", "Hardware canvas unsupported; falling back to software", e);
+            }
+        }
+        return holder.lockCanvas();
+    }
+
     private final class GameThread extends Thread {
 
         private final SurfaceHolder holder;
@@ -593,7 +659,7 @@ public final class GameView extends SurfaceView implements SurfaceHolder.Callbac
                 long surfaceLockNs = 0L, drawNs = 0L, surfacePostNs = 0L;
                 long surfaceLockStartNs = System.nanoTime();
                 try {
-                    c = holder.lockCanvas();
+                    c = lockBestCanvas(holder);
                     surfaceLockNs = System.nanoTime() - surfaceLockStartNs;
                     if (c != null) {
                         long drawStartNs = System.nanoTime();
@@ -625,7 +691,7 @@ public final class GameView extends SurfaceView implements SurfaceHolder.Callbac
                 long targetNs = targetFrameIntervalNs(activeMatch);
                 if (drawn && posted) {
                     long qualityStartNs = System.nanoTime();
-                    game.noteFrameTime(qualityStartNs - frameStartNs);
+                    game.noteFrameTime(qualityStartNs - frameStartNs, simulationNs + drawNs);
                     simulationNs += System.nanoTime() - qualityStartNs;
                 }
                 long spentNs = System.nanoTime() - frameStartNs;

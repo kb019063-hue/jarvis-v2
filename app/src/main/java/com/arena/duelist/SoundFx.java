@@ -151,6 +151,28 @@ public final class SoundFx {
         }
     }
 
+    public static synchronized void pauseAll() {
+        SoundPool p = pool;
+        if (p != null) {
+            try {
+                p.autoPause();
+            } catch (RuntimeException e) {
+                Log.w("StickDuelist", "Could not pause SoundPool", e);
+            }
+        }
+    }
+
+    public static synchronized void resumeAll() {
+        SoundPool p = pool;
+        if (p != null) {
+            try {
+                p.autoResume();
+            } catch (RuntimeException e) {
+                Log.w("StickDuelist", "Could not resume SoundPool", e);
+            }
+        }
+    }
+
     public static synchronized void release() {
         SoundPool old = pool;
         pool = null;

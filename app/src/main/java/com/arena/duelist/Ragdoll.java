@@ -157,63 +157,63 @@ public final class Ragdoll {
         age += dt;
 
         // Verlet integration: previous position carries velocity. Scale that
-        // displacement by dt/lastDt so changing frame rate does not change the
-        // body's physical velocity, and make damping time-based as well.
-        float ratio = dt / lastDt;
-        float damp = (float) Math.pow(0.993f, dt * 60f);
-        // standing bodies get reduced gravity: a 0.3s flinch should not collapse
-        // the fighter to the floor, it should just wobble
-        float gg = 2000f * gravityScale * dt * dt;
-        for (int i = 0; i < N; i++) {
-            float nx = x[i] + (x[i] - px[i]) * ratio * damp;
-            float ny = y[i] + (y[i] - py[i]) * ratio * damp + gg;
-            px[i] = x[i];
-            py[i] = y[i];
-            x[i] = nx;
-            y[i] = ny;
-        }
-        lastDt = dt;
-
-        // relax the skeleton, resolving collisions every pass
         float m = this.muscle;
-        for (int it = 0; it < 5; it++) {
-            for (int b = 0; b < BONES.length; b++) {
-                int a = BONES[b][0];
-                int c = BONES[b][1];
-                float len = rest[b];
-                if (m > 0f) {
-                    float tdx = tx[a] - tx[c];
-                    float tdy = ty[a] - ty[c];
-                    float target = (float) Math.sqrt(tdx * tdx + tdy * tdy);
-                    if (target > 0.01f) {
-                        len = rest[b] + (target - rest[b]) * m;
-                    }
-                }
-                solve(a, c, len, STIFF[b]);
+        if (m > 0.85f) {
+            // Fully composed: the animation is kinematic, so skip Verlet,
+            // 5x12 bone constraint solves, and 5 terrain sweeps whose output
+            // would be immediately overwritten by the target pose.
+            lastDt = dt;
+            for (int i = 0; i < N; i++) {
+                x[i] = tx[i];
+                y[i] = ty[i];
+                px[i] = tx[i];
+                py[i] = ty[i];
             }
-            collide(arena, m > 0.85f);
-        }
+            // One-way ledges are already resolved cleanly on Fighter.y; never
+            // yank individual joints onto a one-way ledge while jumping through it!
+            collide(arena, true);
+        } else {
+            // displacement by dt/lastDt so changing frame rate does not change the
+            // body's physical velocity, and make damping time-based as well.
+            float ratio = dt / lastDt;
+            float damp = (float) Math.pow(0.993f, dt * 60f);
+            // standing bodies get reduced gravity: a 0.3s flinch should not collapse
+            // the fighter to the floor, it should just wobble
+            float gg = 2000f * gravityScale * dt * dt;
+            for (int i = 0; i < N; i++) {
+                float nx = x[i] + (x[i] - px[i]) * ratio * damp;
+                float ny = y[i] + (y[i] - py[i]) * ratio * damp + gg;
+                px[i] = x[i];
+                py[i] = y[i];
+                x[i] = nx;
+                y[i] = ny;
+            }
+            lastDt = dt;
 
-        if (m > 0f) {
-            // Muscle is applied once per frame, not per iteration: doing it five
-            // times made the body five times stiffer, which killed the flop.
-            // Positional only - the previous position moves with the joint so the
-            // muscle does not inject velocity and make the body buzz.
-            if (m > 0.85f) {
-                // Fully composed: the animation is kinematic. Snapping avoids the
-                // few pixels of drift the constraint solver leaves in the
-                // over-constrained torso triangle, and costs nothing perceptually
-                // because the eased pull above has already closed most of the gap.
-                for (int i = 0; i < N; i++) {
-                    x[i] = tx[i];
-                    y[i] = ty[i];
-                    px[i] = tx[i];
-                    py[i] = ty[i];
+            // relax the skeleton, resolving collisions every pass
+            for (int it = 0; it < 5; it++) {
+                for (int b = 0; b < BONES.length; b++) {
+                    int a = BONES[b][0];
+                    int c = BONES[b][1];
+                    float len = rest[b];
+                    if (m > 0f) {
+                        float tdx = tx[a] - tx[c];
+                        float tdy = ty[a] - ty[c];
+                        float target = (float) Math.sqrt(tdx * tdx + tdy * tdy);
+                        if (target > 0.01f) {
+                            len = rest[b] + (target - rest[b]) * m;
+                        }
+                    }
+                    solve(a, c, len, STIFF[b]);
                 }
-                // One-way ledges are already resolved cleanly on Fighter.y; never
-                // yank individual joints onto a one-way ledge while jumping through it!
-                collide(arena, true);
-            } else {
+                collide(arena, false);
+            }
+
+            if (m > 0f) {
+                // Muscle is applied once per frame, not per iteration: doing it five
+                // times made the body five times stiffer, which killed the flop.
+                // Positional only - the previous position moves with the joint so the
+                // muscle does not inject velocity and make the body buzz.
                 float pull = m * 0.85f;
                 for (int i = 0; i < N; i++) {
                     float dx = (tx[i] - x[i]) * pull;
