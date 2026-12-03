@@ -658,6 +658,11 @@ public class SmokeTest {
         assertEquals(SoundFx.LASER, SoundFx.fireSoundFor(Weapons.LASER_GUN));
         assertEquals(SoundFx.LASER, SoundFx.fireSoundFor(Weapons.PORTAL_GUN));
         assertEquals(SoundFx.ZAP, SoundFx.fireSoundFor(Weapons.TESLA_COIL));
+        assertEquals(SoundFx.BOW, SoundFx.fireSoundFor(Weapons.BOW));
+        assertEquals(SoundFx.BOW, SoundFx.fireSoundFor(Weapons.CROSSBOW));
+        assertEquals(SoundFx.FLAME, SoundFx.fireSoundFor(Weapons.FLAMETHROWER));
+        assertEquals(SoundFx.PLASMA_WHOOSH, SoundFx.whooshSoundFor(Weapons.ENERGY_BLADE));
+        assertEquals(SoundFx.THROW, SoundFx.whooshSoundFor(Weapons.KATANA));
         assertTrue(SoundFx.isSciFiWeapon(Weapons.ENERGY_BLADE));
         assertTrue(SoundFx.isSciFiWeapon(Weapons.LASER_GUN));
         assertTrue(!SoundFx.isSciFiWeapon(Weapons.KATANA));

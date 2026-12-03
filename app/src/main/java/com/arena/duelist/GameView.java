@@ -227,6 +227,16 @@ public final class GameView extends SurfaceView implements SurfaceHolder.Callbac
             }
 
             @Override
+            public void syncMusic(int mode, boolean enabled, float volume, float intensity) {
+                MainActivity.syncMusic(mode, enabled, volume, intensity);
+            }
+
+            @Override
+            public void duckMusic(float depth, float holdSec) {
+                MainActivity.duckMusic(depth, holdSec);
+            }
+
+            @Override
             public void startDiagnostics(String session) {
                 MainActivity.startDiagnostics(session);
             }
