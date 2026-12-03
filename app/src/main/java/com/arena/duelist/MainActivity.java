@@ -3,6 +3,7 @@ package com.arena.duelist;
 import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
+import android.media.AudioManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -27,6 +28,11 @@ public final class MainActivity extends Activity {
     private static volatile TextToSpeech tts;
     private static volatile boolean ttsReady;
     private static volatile int ttsGeneration;
+    private static final Object TTS_QUEUE_LOCK = new Object();
+    private static String pendingTtsText;
+    private static float pendingTtsPitch = 1f;
+    private static float pendingTtsVolume = 1f;
+    private static boolean ttsWorkerStarted;
     private static volatile Vibrator cachedVibrator;
     private static volatile boolean vibratorChecked;
     private static final int REQ_EXPORT_DIAGNOSTICS = 1001;
@@ -47,6 +53,7 @@ public final class MainActivity extends Activity {
         view = new GameView(this);
         root.addView(view, new FrameLayout.LayoutParams(-1, -1));
         setContentView(root);
+        setVolumeControlStream(AudioManager.STREAM_MUSIC);
         hideSystemBars();
 
         initAudio();
@@ -71,6 +78,7 @@ public final class MainActivity extends Activity {
 
     private void initAudio() {
         SoundFx.init(this);
+        MusicEngine.start();
     }
 
     private void initTts() {
@@ -159,30 +167,73 @@ public final class MainActivity extends Activity {
     }
 
     static void speak(String text, float pitch, float volume) {
-        TextToSpeech engine = tts;
-        if (!ttsReady || engine == null) {
+        if (!ttsReady || tts == null || text == null || text.isEmpty()) {
             return;
         }
-        try {
-            float safePitch = Float.isNaN(pitch) ? 1f : Math.max(0.75f, Math.min(1.3f, pitch));
-            float safeVol = Float.isNaN(volume) ? 1f : Math.max(0f, Math.min(1f, volume));
-            if (safeVol <= 0.001f) {
-                return;
+        float safePitch = Float.isNaN(pitch) ? 1f : Math.max(0.75f, Math.min(1.3f, pitch));
+        float safeVol = Float.isNaN(volume) ? 1f : Math.max(0f, Math.min(1f, volume));
+        if (safeVol <= 0.001f) {
+            return;
+        }
+        synchronized (TTS_QUEUE_LOCK) {
+            // Single-slot coalescing queue: keeps only the latest match callout
+            // and runs Android TTS Binder IPC off duelist-loop so combat never hitches.
+            pendingTtsText = text;
+            pendingTtsPitch = safePitch;
+            pendingTtsVolume = safeVol;
+            if (!ttsWorkerStarted) {
+                ttsWorkerStarted = true;
+                Thread t = new Thread(new Runnable() {
+                    @Override
+                    public void run() {
+                        ttsDispatchLoop();
+                    }
+                }, "duelist-tts");
+                t.setDaemon(true);
+                t.start();
             }
-            engine.setPitch(safePitch);
-            Bundle params = null;
-            if (safeVol < 0.999f) {
-                params = new Bundle();
-                params.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, safeVol);
+            TTS_QUEUE_LOCK.notifyAll();
+        }
+    }
+
+    private static void ttsDispatchLoop() {
+        while (true) {
+            String text;
+            float pitch;
+            float vol;
+            synchronized (TTS_QUEUE_LOCK) {
+                while (pendingTtsText == null) {
+                    try {
+                        TTS_QUEUE_LOCK.wait();
+                    } catch (InterruptedException ie) {
+                        return;
+                    }
+                }
+                text = pendingTtsText;
+                pitch = pendingTtsPitch;
+                vol = pendingTtsVolume;
+                pendingTtsText = null;
             }
-            int result = engine.speak(text, TextToSpeech.QUEUE_FLUSH, params, "duelist");
-            if (result != TextToSpeech.SUCCESS) {
-                Diagnostics.get().mark("tts_speak_rejected");
-                Log.w("StickDuelist", "TTS rejected an announcement (status " + result + ")");
+            TextToSpeech engine = tts;
+            if (!ttsReady || engine == null) {
+                continue;
             }
-        } catch (RuntimeException e) {
-            Diagnostics.get().mark("tts_speak_failed");
-            Log.w("StickDuelist", "Could not speak announcement", e);
+            try {
+                engine.setPitch(pitch);
+                Bundle params = null;
+                if (vol < 0.999f) {
+                    params = new Bundle();
+                    params.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, vol);
+                }
+                int result = engine.speak(text, TextToSpeech.QUEUE_FLUSH, params, "duelist");
+                if (result != TextToSpeech.SUCCESS) {
+                    Diagnostics.get().mark("tts_speak_rejected");
+                    Log.w("StickDuelist", "TTS rejected an announcement (status " + result + ")");
+                }
+            } catch (RuntimeException e) {
+                Diagnostics.get().mark("tts_speak_failed");
+                Log.w("StickDuelist", "Could not speak announcement", e);
+            }
         }
     }
 
@@ -386,6 +437,14 @@ public final class MainActivity extends Activity {
         SoundFx.play(id, volume, rate, pan);
     }
 
+    static void syncMusic(int mode, boolean enabled, float volume, float intensity) {
+        MusicEngine.setState(mode, enabled, volume, intensity);
+    }
+
+    static void duckMusic(float depth, float holdSec) {
+        MusicEngine.duck(depth, holdSec);
+    }
+
     @Override
     public void onBackPressed() {
         if (view != null && view.requestBack()) {
@@ -399,6 +458,7 @@ public final class MainActivity extends Activity {
         Diagnostics.get().mark("activity_pause");
         super.onPause();
         SoundFx.pauseAll();
+        MusicEngine.pause();
         if (view != null) {
             view.pauseLoop();
             keepBright(view, false);
@@ -419,6 +479,7 @@ public final class MainActivity extends Activity {
         Diagnostics.get().mark("activity_resume");
         hideSystemBars();
         SoundFx.resumeAll();
+        MusicEngine.resume();
         if (view != null) {
             view.resumeLoop();
         }
@@ -461,6 +522,7 @@ public final class MainActivity extends Activity {
                 }
             }
             SoundFx.release();
+            MusicEngine.release();
             instance = null;
         }
     }

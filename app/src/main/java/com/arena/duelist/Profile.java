@@ -163,8 +163,10 @@ public final class Profile {
     private final boolean[] rivalDirty = new boolean[RIVAL_COUNT];
     private boolean clearRivalsOnSave;
     public boolean sound = true;
+    public boolean music = true;
     public boolean voice = true;
     public float sfxVolume = 1f;
+    public float musicVolume = 0.60f;
     public float voiceVolume = 1f;
     public boolean sfxFoley = true;
     public int difficulty = 1; // 0 easy, 1 normal, 2 hard, 3 insane, 4 impossible
@@ -251,8 +253,10 @@ public final class Profile {
         feelReadAttacks = sp.getBoolean("feel_read", true);
         feelReduceEffects = sp.getBoolean("feel_reduce", false);
         sound = sp.getBoolean("sound", true);
+        music = sp.getBoolean("music", true);
         voice = sp.getBoolean("voice", true);
         sfxVolume = validAudioVolume(sp.getFloat("sfx_vol", 1f));
+        musicVolume = validAudioVolume(sp.getFloat("music_vol", 0.60f));
         voiceVolume = validAudioVolume(sp.getFloat("voice_vol", 1f));
         sfxFoley = sp.getBoolean("sfx_foley", true);
         difficulty = Math.max(0, Math.min(DIFFICULTY_COUNT - 1, sp.getInt("difficulty", 1)));
@@ -631,8 +635,10 @@ public final class Profile {
         e.putBoolean("feel_read", feelReadAttacks);
         e.putBoolean("feel_reduce", feelReduceEffects);
         e.putBoolean("sound", sound);
+        e.putBoolean("music", music);
         e.putBoolean("voice", voice);
         e.putFloat("sfx_vol", validAudioVolume(sfxVolume));
+        e.putFloat("music_vol", validAudioVolume(musicVolume));
         e.putFloat("voice_vol", validAudioVolume(voiceVolume));
         e.putBoolean("sfx_foley", sfxFoley);
         e.putInt("difficulty", difficulty);

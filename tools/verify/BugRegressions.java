@@ -1042,11 +1042,11 @@ public final class BugRegressions {
                         + " spawnBx=" + stage.spawnBx + "->" + movedB);
     }
 
-    /** 29. All 16 packaged res/raw WAVs match 44.1 kHz SoundFx synthesis byte-for-byte. */
+    /** 29. All 25 packaged res/raw WAVs match 44.1 kHz SoundFx synthesis byte-for-byte. */
     static void testWavAssetParityAndHeadroom() throws Exception {
         Method buildWav = SoundFx.class.getDeclaredMethod("buildWav", int.class);
         buildWav.setAccessible(true);
-        boolean allMatch = SoundFx.COUNT == 16;
+        boolean allMatch = SoundFx.COUNT == 25;
         String detail = "count=" + SoundFx.COUNT;
         for (int i = 0; i < SoundFx.COUNT; i++) {
             byte[] expected = (byte[]) buildWav.invoke(null, i);
@@ -1066,8 +1066,34 @@ public final class BugRegressions {
                 break;
             }
         }
-        check("all 16 packaged res/raw WAVs are 44.1 kHz and match SoundFx.buildWav byte-for-byte",
+        check("all 25 packaged res/raw WAVs are 44.1 kHz and match SoundFx.buildWav byte-for-byte",
                 allMatch, detail);
+
+        // Verify MusicEngine produces clean stereo output across modes with headroom
+        Method renderTest = MusicEngine.class.getDeclaredMethod(
+                "renderTestFrames", short[].class, int.class, float.class);
+        renderTest.setAccessible(true);
+        short[] stereo = new short[2048 * 2];
+        boolean musicOk = true;
+        for (int m = MusicEngine.MODE_MENU; m <= MusicEngine.MODE_RESULT; m++) {
+            renderTest.invoke(null, stereo, m, 0.85f);
+            int peak = 0;
+            long diffLR = 0;
+            for (int s = 0; s < stereo.length; s += 2) {
+                int l = Math.abs((int) stereo[s]);
+                int r = Math.abs((int) stereo[s + 1]);
+                if (l > peak) peak = l;
+                if (r > peak) peak = r;
+                diffLR += Math.abs(stereo[s] - stereo[s + 1]);
+            }
+            if (peak < 150 || peak >= 32700 || diffLR == 0) {
+                musicOk = false;
+                detail = "mode=" + m + " peak=" + peak + " diffLR=" + diffLR;
+                break;
+            }
+        }
+        check("MusicEngine renders clean stereo synthwave across menu, combat and result modes",
+                musicOk, detail);
     }
 
     /** 30. Stereo panning steers left/right across the arena while preserving cross-ear presence. */
@@ -1144,6 +1170,12 @@ public final class BugRegressions {
         boolean voiceVol80 = g.profile.voice && Math.abs(g.profile.voiceVolume - 0.80f) < 0.01f
                 && Math.abs(lastVoiceVol[0] - 0.80f) < 0.01f;
 
+        // Step Music up from default 60% -> 80%, then toggle OFF
+        invoke(g, "act", new Class<?>[]{int.class}, 954 /* A_MUSIC_VOL_UP */);
+        boolean musicVol80 = g.profile.music && Math.abs(g.profile.musicVolume - 0.80f) < 0.01f;
+        invoke(g, "act", new Class<?>[]{int.class}, 952 /* A_MUSIC */);
+        boolean musicOff = !g.profile.music;
+
         // Foley gate suppresses whoosh/step foley when disabled while preserving combat impacts
         g.profile.sfxVolume = 1f;
         invoke(g, "act", new Class<?>[]{int.class}, 951 /* A_FEEL_FOLEY */);
@@ -1156,11 +1188,12 @@ public final class BugRegressions {
         invoke(g, "sfxImpact", new Class<?>[]{int.class, float.class, float.class},
                 SoundFx.SLASH, 0.5f, 1.0f);
         int afterImpact = count[0];
-        check("Settings granular SFX/Voice volume steps and Foley toggle gate audio accurately",
-                sfxVol60 && mutedAtBottom && unmutedAt20 && voiceVol80
+        check("Settings granular SFX/Music/Voice volume steps and Foley toggle gate audio accurately",
+                sfxVol60 && mutedAtBottom && unmutedAt20 && voiceVol80 && musicVol80 && musicOff
                         && !g.profile.sfxFoley && afterFoley == before && afterImpact == before + 1,
                 "sfx60=" + sfxVol60 + " muted=" + mutedAtBottom + " unmuted20=" + unmutedAt20
-                        + " voice80=" + voiceVol80 + " foley=" + (afterFoley - before)
+                        + " voice80=" + voiceVol80 + " music80=" + musicVol80 + " musicOff=" + musicOff
+                        + " foley=" + (afterFoley - before)
                         + " impact=" + (afterImpact - before));
     }
 }

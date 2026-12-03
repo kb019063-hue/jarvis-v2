@@ -46,6 +46,10 @@ public final class Game {
         default void announce(String text, float pitch) { announce(text); }
         /** Optional pitch + volume [0..1] announcer; falls back to pitch-only. */
         default void announce(String text, float pitch, float volume) { announce(text, pitch); }
+        /** Optional adaptive background music sync (mode, enabled, volume, combat intensity). */
+        default void syncMusic(int mode, boolean enabled, float volume, float intensity) { }
+        /** Optional momentary music ducking for KOs, explosions and fanfares. */
+        default void duckMusic(float depth, float holdSec) { }
         /** Optional system-gesture exclusion refresh when control layout changes. */
         default void refreshGestureExclusion() { }
     }
@@ -344,9 +348,16 @@ public final class Game {
     static final int A_VOICE_VOL_DOWN = 949;
     static final int A_VOICE_VOL_UP = 950;
     static final int A_FEEL_FOLEY = 951;
+    static final int A_MUSIC = 952;
+    static final int A_MUSIC_VOL_DOWN = 953;
+    static final int A_MUSIC_VOL_UP = 954;
     private static final String[] SFX_ROW_LABELS = {
             "Sound  \u00b7  20%", "Sound  \u00b7  40%", "Sound  \u00b7  60%",
             "Sound  \u00b7  80%", "Sound  \u00b7  100%"
+    };
+    private static final String[] MUSIC_ROW_LABELS = {
+            "Music  \u00b7  20%", "Music  \u00b7  40%", "Music  \u00b7  60%",
+            "Music  \u00b7  80%", "Music  \u00b7  100%"
     };
     private static final String[] VOICE_ROW_LABELS = {
             "Voice  \u00b7  20%", "Voice  \u00b7  40%", "Voice  \u00b7  60%",
@@ -568,6 +579,12 @@ public final class Game {
     /** Impact / whoosh / cue, each with an independent rate-limit window. */
     private static final int SFX_IMPACT = 0, SFX_WHOOSH = 1, SFX_CUE = 2, SFX_CLASSES = 3;
     private final float[] sfxGateT = new float[SFX_CLASSES];
+    /** Per-sound simulation-time retrigger cooldowns to prevent pellet/DoT machine-gun clipping. */
+    private final float[] sfxIdGateT = new float[SoundFx.COUNT];
+    private int lastMusicMode = -1;
+    private boolean lastMusicEnabled;
+    private float lastMusicVol = -1f;
+    private float lastMusicIntensity = -1f;
     /**
      * Raised by the UI thread on window focus loss and consumed by {@link #tick}
      * on the loop thread. See {@link #requestFocusPause()}.
@@ -1603,13 +1620,11 @@ public final class Game {
             if (gain > 0) {
                 sfx(SoundFx.PICKUP);
                 vibrate(20);
-                announce(Profile.ACH_TITLES[achIdx] + " +" + gain + " coins");
             }
             return;
         }
         if (action >= A_ED_TOOL_BASE && action < A_ED_TOOL_BASE + EDITOR_TOOL_NAMES.length) {
             editorTool = action - A_ED_TOOL_BASE;
-            announce(EDITOR_TOOL_NAMES[editorTool]);
             return;
         }
         if (action >= A_DEV_CODE_DIGIT_BASE && action < A_DEV_CODE_DIGIT_BASE + 10) {
@@ -1629,9 +1644,8 @@ public final class Game {
                 if (match) {
                     profile.unlockAllWeapons();
                     devCodeStatus = 1;
-                    sfx(SoundFx.PICKUP);
+                    sfx(SoundFx.VICTORY);
                     vibrate(30);
-                    announce("Developer code accepted, all 50 weapons unlocked");
                 } else {
                     devCodeLen = 0;
                     devCodeStatus = 2;
@@ -1652,8 +1666,8 @@ public final class Game {
                 p1RandomWeapon = false;
                 profile.starter = idx;
                 profile.saveAsync();
+                sfxAt(SoundFx.RELOAD, camX + viewW * 0.5f, 0.55f, 1.08f);
             }
-            announce(Weapons.name(idx));
             return;
         }
         if (action >= A_P2_WEAPON_BASE && action < A_P2_WEAPON_BASE + Weapons.COUNT) {
@@ -1664,8 +1678,8 @@ public final class Game {
             p2WeaponCursor = idx;
             if (profile.unlocked(idx)) {
                 p2WeaponChoice = idx;
+                sfxAt(SoundFx.RELOAD, camX + viewW * 0.5f, 0.55f, 1.14f);
             }
-            announce(Weapons.name(idx));
             return;
         }
         if (action >= A_COLOR_BASE && action < A_COLOR_BASE + 100) {
@@ -1710,7 +1724,6 @@ public final class Game {
                 fighters[0].character = chosen;
             }
             profile.saveAsync();
-            announce(CharacterMotion.NAMES[chosen]);
             return;
         }
 
@@ -1735,40 +1748,34 @@ public final class Game {
                 break;
             case A_KOOUT_HUMANS:
                 kooutHumans = kooutHumans == 1 ? 2 : 1;
-                announce(KOOUT_HUMAN_LABELS[kooutHumans]);
                 break;
             case A_CROWN:
                 openLoadout(M_CROWN);
                 break;
             case A_CROWN_HUMANS:
                 crownHumans = crownHumans == 1 ? 2 : 1;
-                announce(CROWN_HUMAN_LABELS[crownHumans]);
                 break;
             case A_BOMBTAG:
                 openLoadout(M_BOMBTAG);
                 break;
             case A_BOMBTAG_HUMANS:
                 bombTagHumans = bombTagHumans == 1 ? 2 : 1;
-                announce(BOMBTAG_HUMAN_LABELS[bombTagHumans]);
                 break;
             case A_GUNGAME:
                 openLoadout(M_GUNGAME);
                 break;
             case A_GUNGAME_HUMANS:
                 gunGameHumans = gunGameHumans == 1 ? 2 : 1;
-                announce(GUNGAME_HUMAN_LABELS[gunGameHumans]);
                 break;
             case A_PARTY_RULE:
                 partyRule = (partyRule + 1) % PARTY_RULE_LABELS.length;
                 if (partyRule == 2 && partyHumans > 3) {
                     partyHumans = 3;
                 }
-                announce(PARTY_RULE_LABELS[partyRule]);
                 break;
             case A_PARTY_HUMANS: {
                 int maxH = partyRule == 2 ? 3 : 4;
                 partyHumans = (partyHumans % maxH) + 1;
-                announce(PARTY_HUMAN_LABELS[partyHumans]);
                 break;
             }
             case A_TOGGLE_P1_WEAPONS:
@@ -1791,42 +1798,34 @@ public final class Game {
                 break;
             case A_MODIFIER_NEXT:
                 battleModifier = (battleModifier + 1) % MODIFIER_COUNT;
-                announce(MODIFIER_NAMES[battleModifier]);
                 break;
             case A_P1_WEAPON_RANDOM:
                 p1RandomWeapon = true;
-                announce("Random weapon");
                 break;
             case A_P2_WEAPON_RANDOM:
                 p2WeaponChoice = -1;
-                announce("Random weapon");
                 break;
             case A_MAP_PREV:
                 arenaRandom = false;
                 useCustomArena = false;
                 arenaIndex = (arenaIndex - 1 + Maps.ALL.length) % Maps.ALL.length;
-                announce(Maps.ALL[arenaIndex].name);
                 break;
             case A_MAP_NEXT:
                 arenaRandom = false;
                 useCustomArena = false;
                 arenaIndex = (arenaIndex + 1) % Maps.ALL.length;
-                announce(Maps.ALL[arenaIndex].name);
                 break;
             case A_MAP_RANDOM:
                 arenaRandom = !arenaRandom;
                 if (arenaRandom) {
                     useCustomArena = false;
                 }
-                announce(arenaRandom ? "Random arena"
-                        : (useCustomArena ? customArena.name : Maps.ALL[arenaIndex].name));
                 break;
             case A_MAP_CUSTOM:
                 useCustomArena = !useCustomArena;
                 if (useCustomArena) {
                     arenaRandom = false;
                 }
-                announce(useCustomArena ? "Custom Stage" : Maps.ALL[arenaIndex].name);
                 break;
             case A_MAP_EDITOR_TOGGLE:
                 if (mapEditorOpen) {
@@ -1841,7 +1840,6 @@ public final class Game {
             case A_ED_THEME:
                 Maps.applyTheme(customArena, customArena.themeIdx + 1);
                 saveCustomArenaToProfile();
-                announce("Theme " + Maps.THEME_NAMES[customArena.themeIdx]);
                 break;
             case A_ED_SLOT: {
                 profile.setActiveCustomMap(Maps.serializeCustom(customArena));
@@ -1858,13 +1856,11 @@ public final class Game {
                 }
                 useCustomArena = true;
                 arenaRandom = false;
-                announce("Custom Slot " + (profile.customMapSlot + 1));
                 break;
             }
             case A_ED_CLEAR:
                 Maps.resetCustomArena(customArena, true);
                 saveCustomArenaToProfile();
-                announce("Cleared to base floor");
                 break;
             case A_PLAY_CUSTOM:
                 flushCustomArenaSave();
@@ -1884,7 +1880,6 @@ public final class Game {
                 if (gain > 0) {
                     sfx(SoundFx.PICKUP);
                     vibrate(20);
-                    announce("Daily chest +" + gain + " coins");
                 }
                 break;
             }
@@ -1904,17 +1899,14 @@ public final class Game {
                 profile.character = (CharacterMotion.valid(profile.character) + 1) % CharacterMotion.COUNT;
                 fighters[0].character = profile.character;
                 profile.saveAsync();
-                announce("1P " + CharacterMotion.NAMES[profile.character]);
                 break;
             case A_P2_CHARACTER_NEXT:
                 profile.p2Character = (CharacterMotion.valid(profile.p2Character) + 1) % CharacterMotion.COUNT;
                 profile.saveAsync();
-                announce("2P " + CharacterMotion.NAMES[profile.p2Character]);
                 break;
             case A_MATCH_PACE:
                 profile.matchPace = (Profile.validPace(profile.matchPace) + 1) % Profile.PACE_COUNT;
                 profile.saveAsync();
-                announce("Speed " + Profile.PACE_LABELS[profile.matchPace]);
                 break;
             case A_P1_HAIR_NEXT:
                 profile.hairStyle = (profile.hairStyle + 1) % Fighter.HAIR_COUNT;
@@ -1941,7 +1933,7 @@ public final class Game {
                 }
                 int price = Weapons.DEFS[idx].cost;
                 if (profile.coins < price) {
-                    announce("Need " + price + " coins");
+                    sfx(SoundFx.SHIELD);
                     break;
                 }
                 if (!profile.buyWithoutSave(idx)) {
@@ -1954,7 +1946,7 @@ public final class Game {
                     profile.starter = idx;
                 }
                 profile.saveDurable(); // purchase + starter assignment in one durable commit
-                announce("Unlocked " + Weapons.name(idx));
+                sfx(SoundFx.PICKUP);
                 vibrate(20);
                 break;
             }
@@ -1964,7 +1956,7 @@ public final class Game {
                     p1RandomWeapon = false;
                     profile.starter = idx;
                     profile.saveAsync();
-                    announce("Equipped " + Weapons.name(idx));
+                    sfx(SoundFx.RELOAD);
                 }
                 break;
             }
@@ -1972,7 +1964,7 @@ public final class Game {
                 int idx = Math.max(0, Math.min(Weapons.COUNT - 1, p2WeaponCursor));
                 if (profile.unlocked(idx)) {
                     p2WeaponChoice = idx;
-                    announce("Equipped " + Weapons.name(idx));
+                    sfx(SoundFx.RELOAD);
                 }
                 break;
             }
@@ -2137,6 +2129,34 @@ public final class Game {
                 announce("Voice " + Math.round(profile.voiceVolume * 100f) + " percent");
                 break;
             }
+            case A_MUSIC:
+                profile.music = !profile.music;
+                profile.saveAsync();
+                syncMusicState(true);
+                break;
+            case A_MUSIC_VOL_DOWN: {
+                int step = audioVolumeStepIndex(profile.musicVolume);
+                if (!profile.music || step <= 0) {
+                    profile.music = false;
+                } else {
+                    profile.musicVolume = (step) * 0.20f;
+                }
+                profile.saveAsync();
+                syncMusicState(true);
+                break;
+            }
+            case A_MUSIC_VOL_UP: {
+                if (!profile.music) {
+                    profile.music = true;
+                    profile.musicVolume = 0.20f;
+                } else {
+                    int step = Math.min(4, audioVolumeStepIndex(profile.musicVolume) + 1);
+                    profile.musicVolume = (step + 1) * 0.20f;
+                }
+                profile.saveAsync();
+                syncMusicState(true);
+                break;
+            }
             case A_GRAVITY:
                 profile.gravity = !profile.gravity;
                 profile.saveAsync();
@@ -2152,11 +2172,6 @@ public final class Game {
             case A_FIXED_STICK:
                 profile.fixedStick = !profile.fixedStick;
                 profile.saveAsync();
-                if (profile.fixedStick) {
-                    // The standing anchor is a corner by default; tell the
-                    // player the control next to this switch exists.
-                    announce("Standing joystick \u00b7 EDIT CONTROLS repositions it");
-                }
                 break;
             case A_STICK_PLACE:
                 devCodeOpen = false;
@@ -2167,24 +2182,19 @@ public final class Game {
             case A_STICK_SAVE:
                 closeStickPlacement();
                 profile.saveAsync();
-                announce("Control layout saved");
+                sfx(SoundFx.PICKUP);
                 break;
             case A_STICK_RESET:
                 applyControlLayoutPreset(A_LAYOUT_PRESET_PHONE);
-                announce("Default phone control layout");
                 break;
             case A_LAYOUT_PRESET_PHONE:
             case A_LAYOUT_PRESET_TABLET:
             case A_LAYOUT_PRESET_LEFT:
                 applyControlLayoutPreset(action);
-                announce(action == A_LAYOUT_PRESET_TABLET ? "Tablet control preset"
-                        : (action == A_LAYOUT_PRESET_LEFT ? "Left-handed control preset"
-                        : "Phone control preset"));
                 break;
             case A_LAYOUT_MIRROR:
                 profile.controlMirrored = !profile.controlMirrored;
                 layoutControls();
-                announce(profile.controlMirrored ? "Left-handed layout" : "Right-handed layout");
                 break;
             case A_LAYOUT_SIZE_DOWN:
                 adjustSelectedLayoutScale(-0.10f);
@@ -2205,13 +2215,11 @@ public final class Game {
                 profile.controlConfig = Profile.CTRL_CONFIG_A;
                 profile.saveAsync();
                 layoutControls();
-                announce("Configuration A, Joystick");
                 break;
             case A_CTRL_CFG_B:
                 profile.controlConfig = Profile.CTRL_CONFIG_B;
                 profile.saveAsync();
                 layoutControls();
-                announce("Configuration B, 1P Buttons");
                 break;
             case A_QUALITY: {
                 profile.quality = (profile.quality + 1) % Profile.QUALITY_COUNT;
@@ -2228,7 +2236,6 @@ public final class Game {
                 qualityFastWindows = 0;
                 syncParticleBudget();
                 host.markDiagnostics("quality_" + Profile.QUALITY_NAMES[profile.quality]);
-                announce("Graphics " + Profile.QUALITY_NAMES[profile.quality]);
                 break;
             }
             case A_DEV_CODE_TOGGLE:
@@ -2279,10 +2286,8 @@ public final class Game {
             case A_DIAG_RECORD:
                 if (host.diagnosticsRecording()) {
                     host.stopDiagnostics();
-                    announce("Diagnostics stopped");
                 } else {
                     host.startDiagnostics(diagnosticsSession());
-                    announce("Diagnostics recording");
                 }
                 break;
             case A_DIAG_EXPORT:
@@ -2290,7 +2295,6 @@ public final class Game {
                 break;
             case A_DIAG_MARK:
                 host.markDiagnostics("user_mark");
-                announce("Lag marked");
                 break;
             case A_DEV_CODE_CLOSE:
                 devCodeOpen = false;
@@ -2302,12 +2306,11 @@ public final class Game {
             case A_DIFF:
                 profile.difficulty = (profile.difficulty + 1) % DIFF_NAMES.length;
                 profile.saveAsync();
-                announce(DIFF_NAMES[profile.difficulty]);
                 break;
             case A_RESET:
                 if (!confirmReset) {
                     confirmReset = true;
-                    announce("Tap reset again to wipe progress");
+                    sfx(SoundFx.SHIELD);
                     break;
                 }
                 confirmReset = false;
@@ -2348,10 +2351,13 @@ public final class Game {
                 profile.character = CharacterMotion.CLASSIC;
                 profile.p2Character = CharacterMotion.CLASSIC;
                 profile.sound = true;
+                profile.music = true;
                 profile.voice = true;
                 profile.sfxVolume = 1f;
+                profile.musicVolume = 0.60f;
                 profile.voiceVolume = 1f;
                 profile.sfxFoley = true;
+                syncMusicState(true);
                 profile.resetControlLayout();
                 layoutControls();
                 p1RandomWeapon = false;
@@ -2515,7 +2521,13 @@ public final class Game {
         for (int i = 0; i < SFX_CLASSES; i++) {
             sfxGateT[i] = Math.max(0f, sfxGateT[i] - dt);
         }
+        for (int i = 0; i < SoundFx.COUNT; i++) {
+            if (sfxIdGateT[i] > 0f) {
+                sfxIdGateT[i] = Math.max(0f, sfxIdGateT[i] - dt);
+            }
+        }
         feelStepT = Math.max(0f, feelStepT - dt);
+        syncMusicState(false);
         if (screen == S_PLAY && !paused) {
             feel.setHealthPct(fighters[0].health / Math.max(1f, fighters[0].maxHealth));
             stepFeel(dt);
@@ -2565,10 +2577,12 @@ public final class Game {
                     0xFFFFB347, feel.reduceEffects ? 1 : 3, 95f);
             sfxFoleyAt(SoundFx.STEP, fighters[0].x, 0.24f, 1.16f);
         }
-        // F4: short, urgent callouts as the streak grows. No new audio assets.
+        // F4: crisp musical combo chimes at 3/6/9+; reserve TTS voice for 6+ streaks.
         if (p1Combo >= 3 && p1Combo > lastAnnouncedCombo && p1Combo % 3 == 0) {
-            String line = p1Combo >= 9 ? "Unstoppable!" : p1Combo >= 6 ? "Keep going!" : "Combo!";
-            if (profile.voice) {
+            float chimeRate = p1Combo >= 9 ? 1.24f : (p1Combo >= 6 ? 1.12f : 1.0f);
+            sfxCue(SoundFx.PICKUP, 0.42f, chimeRate);
+            if (profile.voice && p1Combo >= 6) {
+                String line = p1Combo >= 9 ? "Unstoppable!" : "Keep going!";
                 host.announce(line, 1f + Math.min(0.25f, feel.announcerLevel * 0.25f),
                         Profile.validAudioVolume(profile.voiceVolume));
             }
@@ -2839,6 +2853,7 @@ public final class Game {
         feel.resetMatch();
         syncFeelSettings();
         for (int i = 0; i < SFX_CLASSES; i++) sfxGateT[i] = 0f;
+        for (int i = 0; i < SoundFx.COUNT; i++) sfxIdGateT[i] = 0f;
         feelStepT = 0f;
         lastAnnouncedCombo = 0;
         mapsFromLoadout = false;
@@ -3277,6 +3292,8 @@ public final class Game {
         int count = (int) Math.ceil(phaseT - 0.6f);
         if (count > 0 && count != lastCount) {
             lastCount = count;
+            float countRate = count == 3 ? 0.92f : (count == 2 ? 1.00f : 1.08f);
+            sfxPitchedAt(SFX_CUE, SoundFx.COUNTDOWN, 0.78f, countRate, Float.NaN);
             if (profile.voice) {
                 announce(count == 3 ? "Three" : count == 2 ? "Two" : "One");
             }
@@ -3285,6 +3302,8 @@ public final class Game {
             countAnnounced = true;
             phase = PH_FIGHT;
             shake = 5f;
+            sfx(SoundFx.GO);
+            host.duckMusic(0.32f, 0.35f);
             if (profile.voice) {
                 announce("Fight!");
             }
@@ -3416,10 +3435,18 @@ public final class Game {
                 }
             }
             boolean wasGround = f.onGround;
+            boolean wasReloading = f.reloadT > 0f;
+            boolean wasShieldOn = f.shieldOn;
             f.landed = false;
             f.ledgeClimbed = false;
             float preVy = f.vy;
             f.update(dt, arena, profile.gravity, profile.energyShield);
+            if (wasReloading && f.reloadT <= 0f && !f.dead) {
+                sfxAt(SoundFx.RELOAD, f.x, 0.70f, 1.0f);
+            }
+            if (!wasShieldOn && f.shieldOn && !f.dead) {
+                sfxFoleyAt(SoundFx.SHIELD, f.x, 0.28f, 1.32f);
+            }
             if (f.queuedSkillT > 0f) {
                 f.queuedSkillT = Math.max(0f, f.queuedSkillT - dt);
                 if (f.dead || f.down) {
@@ -3434,7 +3461,7 @@ public final class Game {
             }
             boolean padLaunched = updateJumpPads(f, wasGround);
             if (f.jumpedThisFrame && !padLaunched) {
-                sfxAt(SoundFx.JUMP, f.x, 0.85f, 1.0f);
+                sfxAt(SoundFx.JUMP, f.x, wasGround ? 0.78f : 0.84f, wasGround ? 0.96f : 1.18f);
                 fx.dust(f.x, f.y + Fighter.FEET, surfaceDustColor(f.groundStyle), 4, 20f);
             }
             updateStagePortals(f);
@@ -3445,6 +3472,7 @@ public final class Game {
             checkPerfectDodge(f);
             fireIfNeeded(f);
             if (f.ledgeClimbed) {
+                sfxFoleyAt(SoundFx.RELOAD, f.x, 0.42f, 0.76f);
                 fx.dust(f.x + f.facing * 12f, f.y + 4f, surfaceDustColor(f.groundStyle), 5, 28f);
                 f.ledgeClimbed = false;
             }
@@ -4864,11 +4892,14 @@ public final class Game {
         fx.floatNumber(target.x, target.y - 58f, Math.max(1, Math.round(dealt)),
                 wasShielded ? 0xFF8FF0FF : (feel.hitTier >= 3 ? 0xFFFF5C7A
                         : (feel.hitTier >= 2 ? 0xFFFFD166 : 0xFFF2F6FF)), dirX);
-        // A quieter pitched layer complements existing base effects.
-        boolean parry = wasShielded && target.perfectGuardFlashT > 0.30f;
-        sfxPitchedAt(SFX_IMPACT,
-                SoundFx.impactSoundFor(effectWeapon, wasShielded, shieldBreak, parry),
-                feel.hitVolume * 0.50f, feel.hitRate, ix);
+        // Avoid replaying the exact same primary impact WAV twice on the same
+        // frame (which caused comb-filtering & clipping). Instead, layer a
+        // complementary body-punch sub-sweetener only on heavy/crit unshielded hits.
+        if (!wasShielded && !shieldBreak && feel.hitTier >= 2) {
+            int primarySfx = SoundFx.impactSoundFor(effectWeapon, false, false, false);
+            int subLayer = primarySfx == SoundFx.HIT ? SoundFx.BLUNT : SoundFx.HIT;
+            sfxPitchedAt(SFX_IMPACT, subLayer, feel.hitVolume * 0.36f, feel.hitRate * 0.92f, ix);
+        }
         if (feel.pollHaptic()) {
             vibrate(feel.hapticMs);
         }
@@ -8185,6 +8216,9 @@ public final class Game {
             }
             // Entry bite: horizontal shove only on ground entry (never airborne near a lip).
             if (newHazard) {
+                float hRate = hz.type == Maps.HAZ_WATER ? 1.24f
+                        : (hz.type == Maps.HAZ_SPIKES ? 0.84f : 1.0f);
+                sfxAt(SoundFx.HAZARD, f.x, hz.isSevere() ? 0.84f : 0.58f, hRate);
                 float kb = hz.entryKnockback();
                 if (kb > 0f && f.mantleT <= 0f && f.onGround) {
                     float dir = f.x < r.centerX() ? -1f : 1f;
@@ -8197,6 +8231,10 @@ public final class Game {
                             hz.type == Maps.HAZ_WATER ? "SWEPT!" : "BURN!", 0xFFFF7A3C);
                     if (!f.cpu) vibrate(22);
                 }
+            } else if (sfxIdGateT[SoundFx.HAZARD] <= 0f) {
+                float hRate = hz.type == Maps.HAZ_WATER ? 1.22f
+                        : (hz.type == Maps.HAZ_SPIKES ? 0.86f : 0.98f);
+                sfxAt(SoundFx.HAZARD, f.x, 0.42f, hRate);
             }
             f.shieldDelay = Fighter.SHIELD_REGEN_DELAY;
             if (rnd.nextFloat() < dt * 11f) {
@@ -8763,6 +8801,9 @@ public final class Game {
         // Coalesce XP, coins, achievements and records into one disk commit.
         leveledUpBanner = profile.grantMatchRewards(resultXp, resultCoins);
         feel.onReward(fighters[1].x, fighters[1].y);
+        sfx((won || isLocal()) ? SoundFx.VICTORY : SoundFx.DEFEAT);
+        host.duckMusic(0.55f, 0.85f);
+        syncMusicState(true);
         vibrate(won ? 40 : 20);
         if (profile.voice) {
             announce(isLocal() ? (won ? "Player one wins" : "Player two wins")
@@ -13179,8 +13220,8 @@ public final class Game {
             fitUiText(g, scope, 10f, viewW - 224f);
             g.text(scope, 205f, 96f, 0xFFB6CDE4);
         }
-        float y = 104f;
-        float rowH = 47f;
+        float y = 100f;
+        float rowH = 41f;
         float x = 44f;
         float wRow = wideCfg ? Math.min(485f, viewW * 0.54f) : Math.min(560f, viewW - 88f);
         toggleRow(g, x, y, wRow, rowH, "Gravity", profile.gravity, A_GRAVITY);
@@ -13209,13 +13250,22 @@ public final class Game {
         btn(g, volX1, y + rowH * 4f, volBtnW, rowH - 5f, "VOL +", A_SFX_VOL_UP,
                 (profile.sound && audioVolumeStepIndex(profile.sfxVolume) >= 4)
                         ? 0xFF283447 : 0xFF287CD0);
+        String musicRowLabel = profile.music
+                ? MUSIC_ROW_LABELS[audioVolumeStepIndex(profile.musicVolume)]
+                : "Music  \u00b7  OFF";
+        toggleRow(g, x, y + rowH * 5f, fixedRowW, rowH, musicRowLabel, profile.music, A_MUSIC);
+        btn(g, volX0, y + rowH * 5f, volBtnW, rowH - 5f, "VOL -", A_MUSIC_VOL_DOWN,
+                profile.music ? 0xFF3B5372 : 0xFF283447);
+        btn(g, volX1, y + rowH * 5f, volBtnW, rowH - 5f, "VOL +", A_MUSIC_VOL_UP,
+                (profile.music && audioVolumeStepIndex(profile.musicVolume) >= 4)
+                        ? 0xFF283447 : 0xFF287CD0);
         String voiceRowLabel = profile.voice
                 ? VOICE_ROW_LABELS[audioVolumeStepIndex(profile.voiceVolume)]
                 : "Voice  \u00b7  OFF";
-        toggleRow(g, x, y + rowH * 5f, fixedRowW, rowH, voiceRowLabel, profile.voice, A_VOICE);
-        btn(g, volX0, y + rowH * 5f, volBtnW, rowH - 5f, "VOL -", A_VOICE_VOL_DOWN,
+        toggleRow(g, x, y + rowH * 6f, fixedRowW, rowH, voiceRowLabel, profile.voice, A_VOICE);
+        btn(g, volX0, y + rowH * 6f, volBtnW, rowH - 5f, "VOL -", A_VOICE_VOL_DOWN,
                 profile.voice ? 0xFF3B5372 : 0xFF283447);
-        btn(g, volX1, y + rowH * 5f, volBtnW, rowH - 5f, "VOL +", A_VOICE_VOL_UP,
+        btn(g, volX1, y + rowH * 6f, volBtnW, rowH - 5f, "VOL +", A_VOICE_VOL_UP,
                 (profile.voice && audioVolumeStepIndex(profile.voiceVolume) >= 4)
                         ? 0xFF283447 : 0xFF287CD0);
 
@@ -13223,7 +13273,7 @@ public final class Game {
         // right edge on a narrow window. Below 420 units of row width the label
         // goes above the button instead of beside it.
         boolean stacked = wRow < 420f;
-        float y2 = y + rowH * 6f + 6f;
+        float y2 = y + rowH * 7f + 5f;
         g.size(15);
         g.text("CPU DIFFICULTY", x + 16, y2 + 26, 0xCCFFFFFF);
         float diffY = stacked ? y2 + 36 : y2 + 2;
@@ -14161,9 +14211,65 @@ public final class Game {
         if (adjusted > 0) host.vibrate(adjusted);
     }
 
+    private void syncMusicState(boolean force) {
+        int mMode;
+        float intensity = 0.35f;
+        if (screen == S_PLAY && !paused) {
+            if (phase == PH_MATCH_END) {
+                mMode = MusicEngine.MODE_RESULT;
+            } else {
+                mMode = MusicEngine.MODE_COMBAT;
+                float heatNorm = Math.max(0f, Math.min(1f, feel.heat / 100f));
+                float hpClutch = (fighters[0] != null && fighters[0].maxHealth > 0f)
+                        ? Math.max(0f, 1f - fighters[0].health / (fighters[0].maxHealth * 0.45f))
+                        : 0f;
+                float modeBoost = mode == M_BOSS ? 0.25f
+                        : (mode == M_SURVIVAL ? Math.min(0.25f, (wave - 1) * 0.05f) : 0f);
+                intensity = Math.max(0.28f, Math.min(1f,
+                        0.30f + heatNorm * 0.50f + hpClutch * 0.22f + modeBoost));
+            }
+        } else if (screen == S_RESULT) {
+            mMode = MusicEngine.MODE_RESULT;
+        } else {
+            mMode = MusicEngine.MODE_MENU;
+        }
+        boolean enabled = profile.music;
+        float vol = Profile.validAudioVolume(profile.musicVolume);
+        if (force || mMode != lastMusicMode || enabled != lastMusicEnabled
+                || Math.abs(vol - lastMusicVol) > 0.01f
+                || Math.abs(intensity - lastMusicIntensity) > 0.05f) {
+            lastMusicMode = mMode;
+            lastMusicEnabled = enabled;
+            lastMusicVol = vol;
+            lastMusicIntensity = intensity;
+            host.syncMusic(mMode, enabled, vol, intensity);
+        }
+    }
+
+    private static float sfxRetriggerMinGap(int id) {
+        switch (id) {
+            case SoundFx.HAZARD:
+                return 0.24f;
+            case SoundFx.STEP:
+            case SoundFx.THROW:
+            case SoundFx.PLASMA_WHOOSH:
+                return 0.065f;
+            case SoundFx.EXPLODE:
+            case SoundFx.KO:
+            case SoundFx.ZAP:
+            case SoundFx.FLAME:
+                return 0.048f;
+            default:
+                return 0.028f;
+        }
+    }
+
     private void sfx(int id) {
         if (profile.sound) {
             float v = Profile.validAudioVolume(profile.sfxVolume);
+            if (id == SoundFx.KO || id == SoundFx.EXPLODE) {
+                host.duckMusic(0.45f, 0.55f);
+            }
             if (v >= 0.999f) {
                 host.sfx(id);
             } else {
@@ -14173,12 +14279,22 @@ public final class Game {
     }
 
     private void sfxAt(int id, float worldX, float baseVol, float baseRate) {
-        if (profile.sound) {
-            float v = Math.max(0f, Math.min(1f,
-                    baseVol * Profile.validAudioVolume(profile.sfxVolume)));
-            float r = baseRate * nextAudioPitchJitter(0.036f);
-            host.sfx(id, v, r, worldPan(worldX));
+        if (!profile.sound) {
+            return;
         }
+        if (id >= 0 && id < SoundFx.COUNT) {
+            if (sfxIdGateT[id] > 0f) {
+                return;
+            }
+            sfxIdGateT[id] = sfxRetriggerMinGap(id);
+        }
+        if (id == SoundFx.KO || id == SoundFx.EXPLODE) {
+            host.duckMusic(0.42f, 0.45f);
+        }
+        float v = Math.max(0f, Math.min(1f,
+                baseVol * Profile.validAudioVolume(profile.sfxVolume)));
+        float r = baseRate * nextAudioPitchJitter(0.036f);
+        host.sfx(id, v, r, worldPan(worldX));
     }
 
     private void sfxFoleyAt(int id, float worldX, float baseVol, float baseRate) {
