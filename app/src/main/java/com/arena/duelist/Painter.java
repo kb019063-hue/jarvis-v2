@@ -29,7 +29,6 @@ public final class Painter {
     private int alphaScale = 255;
 
     private static final int GRAD_CACHE_SIZE = 24;
-    private final int[] gradKeyX = new int[GRAD_CACHE_SIZE];
     private final int[] gradKeyY = new int[GRAD_CACHE_SIZE];
     private final int[] gradKeyH = new int[GRAD_CACHE_SIZE];
     private final int[] gradKeyTop = new int[GRAD_CACHE_SIZE];
@@ -259,8 +258,8 @@ public final class Painter {
     public void gradient(float x, float y, float w, float h, int top, int bottom) {
         int tc = tint(top);
         int bc = tint(bottom);
-        int ky = Math.round(y * 4f);
-        int kh = Math.round(h * 4f);
+        int ky = Math.round(y);
+        int kh = Math.round(h);
         LinearGradient shader = null;
         for (int i = 0; i < gradCount; i++) {
             if (gradKeyY[i] == ky && gradKeyH[i] == kh
@@ -270,10 +269,9 @@ public final class Painter {
             }
         }
         if (shader == null) {
-            shader = new LinearGradient(0f, y, 0f, y + h, tc, bc, Shader.TileMode.CLAMP);
+            shader = new LinearGradient(0f, ky, 0f, ky + kh, tc, bc, Shader.TileMode.CLAMP);
             int slot = gradCount < GRAD_CACHE_SIZE ? gradCount++ : gradNext;
             gradNext = (slot + 1) % GRAD_CACHE_SIZE;
-            gradKeyX[slot] = 0;
             gradKeyY[slot] = ky;
             gradKeyH[slot] = kh;
             gradKeyTop[slot] = tc;

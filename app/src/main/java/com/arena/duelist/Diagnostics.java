@@ -351,6 +351,7 @@ public final class Diagnostics implements FrameHealth.ReportSink {
         public void run() {
             final File target = currentFile;
             BufferedWriter w = null;
+            int unflushed = 0;
             try {
                 w = new BufferedWriter(new OutputStreamWriter(
                         new FileOutputStream(target, false), "UTF-8"));
@@ -362,10 +363,20 @@ public final class Diagnostics implements FrameHealth.ReportSink {
                         continue;
                     }
                     if (line == null) {
+                        if (unflushed > 0) {
+                            w.flush();
+                            unflushed = 0;
+                        }
                         continue;
                     }
                     w.write(line);
                     w.write('\n');
+                    if (++unflushed >= 16 || queue.isEmpty()) {
+                        w.flush();
+                        unflushed = 0;
+                    }
+                }
+                if (unflushed > 0) {
                     w.flush();
                 }
             } catch (IOException e) {
@@ -507,14 +518,6 @@ public final class Diagnostics implements FrameHealth.ReportSink {
 
     private static int buildVersionCode(Context ctx) {
         return AppVersion.code(ctx);
-    }
-
-    private static String packageName(Context ctx) {
-        try {
-            return ctx == null ? "com.arena.duelist" : ctx.getPackageName();
-        } catch (RuntimeException e) {
-            return "com.arena.duelist";
-        }
     }
 
     private static float refreshHz(Context ctx) {

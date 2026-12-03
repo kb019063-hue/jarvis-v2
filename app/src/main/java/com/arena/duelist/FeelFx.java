@@ -212,8 +212,9 @@ public final class FeelFx {
         int col = Painter.withAlpha(0xFFFF3B52, a);
         g.rect(0, 78, viewW, 22, col);
         g.rect(0, viewH - 22, viewW, 22, col);
-        g.rect(0, 78, 22, viewH - 100, col);
-        g.rect(viewW - 22, 78, 22, viewH - 100, col);
+        float sideH = Math.max(0f, viewH - 122f);
+        g.rect(0, 100, 22, sideH, col);
+        g.rect(viewW - 22, 100, 22, sideH, col);
     }
 
     /** C4: coins / XP visibly travel from the K.O. into the HUD counter. */

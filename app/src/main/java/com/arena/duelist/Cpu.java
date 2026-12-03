@@ -9,7 +9,6 @@ import java.util.Random;
 public final class Cpu {
 
     private static final float MAX_ROUTE_RISE = 155f;
-    private static final float MAX_ROUTE_GAP = 260f;
     /**
      * Gap a jump can actually clear while also gaining height. Anything wider
      * is advertised to BFS but not executable, which deadlocks the route.
@@ -92,6 +91,11 @@ public final class Cpu {
 
     public void think(Fighter me, Fighter foe, Maps.Arena arena, float dt, int level,
                       List<Projectile> shots) {
+        think(me, foe, arena, dt, level, shots, null, 0);
+    }
+
+    public void think(Fighter me, Fighter foe, Maps.Arena arena, float dt, int level,
+                      List<Projectile> shots, Fighter[] fighters, int fighterCount) {
         if (me.dead || foe.dead || me.down) {
             move = 0;
             attack = false;
@@ -213,7 +217,7 @@ public final class Cpu {
         }
 
         // Tactical projectile & melee defense for HARD (2), INSANE (3), and IMPOSSIBLE (4).
-        float shotThreatT = incomingProjectileEta(me, shots);
+        float shotThreatT = incomingProjectileEta(me, shots, fighters, fighterCount);
         if (evadeDir == 0 && tier >= 2 && me.canEvade()) {
             boolean dodgeShot = shotThreatT > 0f
                     && shotThreatT <= (tier == 4 ? 0.24f : 0.18f)
@@ -228,7 +232,9 @@ public final class Cpu {
             }
         }
         boolean canParryBlade = !ranged && !me.isFistStyle()
-                && me.weapon != Weapons.HAMMER;
+                && me.weapon != Weapons.HAMMER
+                && me.hurtT <= 0f && me.spawnT <= 0f
+                && me.mantleT <= 0f && me.evadeT <= 0f;
         float parryWindow = tier == 4 ? 0.28f : 0.19f;
         if (tier >= 3 && shotThreatT > 0f && shotThreatT <= parryWindow
                 && canParryBlade && parryCooldown <= 0f && !me.shieldBroken) {
@@ -386,7 +392,8 @@ public final class Cpu {
     }
 
     /** Returns shortest positive time-to-impact (seconds) of a hostile projectile, or -1f. */
-    private float incomingProjectileEta(Fighter me, List<Projectile> shots) {
+    private float incomingProjectileEta(Fighter me, List<Projectile> shots,
+                                        Fighter[] fighters, int fighterCount) {
         if (shots == null || shots.isEmpty()) {
             return -1f;
         }
@@ -394,6 +401,10 @@ public final class Cpu {
         for (int i = 0, n = shots.size(); i < n; i++) {
             Projectile p = shots.get(i);
             if (p.owner == me.id || p.life <= 0f) {
+                continue;
+            }
+            if (fighters != null && p.owner >= 0 && p.owner < fighterCount
+                    && fighters[p.owner] != null && fighters[p.owner].team == me.team) {
                 continue;
             }
             float rx = me.x - p.x;

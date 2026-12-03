@@ -46,6 +46,8 @@ public final class Game {
         default void announce(String text, float pitch) { announce(text); }
         /** Optional pitch + volume [0..1] announcer; falls back to pitch-only. */
         default void announce(String text, float pitch, float volume) { announce(text, pitch); }
+        /** Optional system-gesture exclusion refresh when control layout changes. */
+        default void refreshGestureExclusion() { }
     }
 
     // screens
@@ -636,7 +638,7 @@ public final class Game {
     private float currentGravScale = 1f;
     private float stageMotionTime = 0f;
 
-    private int screen = S_TITLE;
+    private volatile int screen = S_TITLE;
     private int pendingMode = M_QUICK;
     private int mode = M_QUICK;
     private int phase = PH_INTRO;
@@ -715,6 +717,7 @@ public final class Game {
     private float autoScale = 1f;
     private int autoTier;
     private float frameEmaMs = -1f;
+    private float workEmaMs = -1f;
     private int qualityFrames;
     private int qualityFastWindows;
     private Bitmap offscreenBitmap;
@@ -850,7 +853,7 @@ public final class Game {
     private float customMapSaveDelay;
     private int editorTool;
     private final RectF editorCanvasRect = new RectF();
-    private boolean trophiesOpen;
+    private volatile boolean trophiesOpen;
     private int resultXp;
     private boolean leveledUpBanner;
 
@@ -1066,6 +1069,9 @@ public final class Game {
         pauseHit.top = Math.max(0f, pauseHit.top);
         pauseHit.right = Math.min(viewW, pauseHit.right);
         pauseHit.bottom = Math.min(viewH, pauseHit.bottom);
+        if (host != null) {
+            host.refreshGestureExclusion();
+        }
     }
 
     /** Default home of P1's joystick before the player's saved offset. */
@@ -2217,6 +2223,7 @@ public final class Game {
                 autoTier = 0;
                 autoScale = 1f;
                 frameEmaMs = -1f;
+                workEmaMs = -1f;
                 qualityFrames = 0;
                 qualityFastWindows = 0;
                 syncParticleBudget();
@@ -2410,6 +2417,11 @@ public final class Game {
             uiBtnCount = 0;
         }
         updateScreenPolicy();
+    }
+
+    /** Lock-free UI-thread check: true only when BACK should exit the Activity. */
+    boolean canExitOnBack() {
+        return screen == S_TITLE && !trophiesOpen;
     }
 
     public synchronized boolean backPressed() {
@@ -3396,7 +3408,7 @@ public final class Game {
                 if (f.abilityT > 0f) {
                     f.abilityT = Math.max(0f, f.abilityT - dt * 1.25f);
                 }
-                if (!f.shieldBroken && !f.shieldOn && f.shield < f.maxShield) {
+                if (!f.shieldBroken && !f.shieldOn && f.shieldDelay <= 0f && f.shield < f.maxShield) {
                     f.shield = Math.min(f.maxShield, f.shield + 32f * dt);
                 }
                 if (rnd.nextFloat() < dt * 7f) {
@@ -3515,11 +3527,7 @@ public final class Game {
             }
         } else if (mode == M_BOMBTAG) {
             if (phase == PH_FIGHT) {
-                if (a.dead || b.dead) {
-                    onRoundEnd(a.dead);
-                } else {
-                    updateBombTag(dt);
-                }
+                updateBombTag(dt);
             }
         } else if (mode == M_GUNGAME) {
             if (phase == PH_FIGHT) {
@@ -3626,7 +3634,7 @@ public final class Game {
                         : (mode == M_BOSS ? Math.min(4, profile.difficulty + 1)
                         : (dailyBountyActive ? Math.max(3, profile.difficulty)
                         : (fi.team == a.team ? Math.min(3, profile.difficulty) : profile.difficulty)));
-                brain.think(fi, target, arena, dt, lvl, shots);
+                brain.think(fi, target, arena, dt, lvl, shots, fighters, activeFighterCount);
                 int cpuEvade = !isFootball() ? brain.consumeEvade() : 0;
                 if (cpuEvade != 0) {
                     triggerFighterEvade(fi, cpuEvade);
@@ -6803,24 +6811,33 @@ public final class Game {
                         float dealt = foe.damage(p.damage * n, knockX, knockY, false, poiseScale);
                         recordProjectileHit(self, foe, dealt, shielded, p, false);
                         if (shielded) {
-                            applyProjectilePropertyContact(foe, p,
-                                    PROPERTY_CONTACT_SHIELD, false);
-                        }
-                        if (shielded) {
-                            sfxAt(foe.shieldBroken ? SoundFx.SHATTER : SoundFx.SHIELD, p.x,
-                                    foe.shieldBroken ? 0.96f : 0.84f,
-                                    foe.shieldBroken ? 0.92f : 1.04f);
-                            if (foe.shieldBroken) {
-                                sfxPitchedAt(SFX_CUE, SoundFx.ZAP, 0.46f, 1.08f, p.x);
-                            }
-                            fx.sparks(p.x, p.y, 0xFF7DE8FF, 14, 260f);
-                            fx.ring(p.x, p.y, foe.shieldBroken ? 0xFFFF5277 : 0xFF8FF0FF,
-                                    foe.shieldBroken ? 32 : 20, 0.28f);
-                            if (foe.shieldBroken) {
-                                fx.floatText(foe.x, foe.y - 52f, "GUARD BREAK!", 0xFFFF5277);
-                                shake = Math.max(shake, 7f);
+                            if (foe.perfectGuardFlashT > 0.30f) {
+                                sfxAt(SoundFx.PARRY, p.x, 0.96f, 1.06f);
+                                fx.sparks(p.x, p.y, 0xFFFFE38A, 18, 340f);
+                                fx.sparks(p.x, p.y, 0xFFFFFFFF, 8, 240f);
+                                fx.ring(p.x, p.y, 0xFFFFE38A, 30, 0.36f);
+                                fx.floatText(foe.x, foe.y - 52f, "PERFECT!", 0xFFFFE38A);
+                                shake = Math.max(shake, 4.5f);
+                                hitStop = 0.028f;
+                                vibrate(14);
                             } else {
-                                shake = Math.max(shake, 2.2f);
+                                applyProjectilePropertyContact(foe, p,
+                                        PROPERTY_CONTACT_SHIELD, false);
+                                sfxAt(foe.shieldBroken ? SoundFx.SHATTER : SoundFx.SHIELD, p.x,
+                                        foe.shieldBroken ? 0.96f : 0.84f,
+                                        foe.shieldBroken ? 0.92f : 1.04f);
+                                if (foe.shieldBroken) {
+                                    sfxPitchedAt(SFX_CUE, SoundFx.ZAP, 0.46f, 1.08f, p.x);
+                                }
+                                fx.sparks(p.x, p.y, 0xFF7DE8FF, 14, 260f);
+                                fx.ring(p.x, p.y, foe.shieldBroken ? 0xFFFF5277 : 0xFF8FF0FF,
+                                        foe.shieldBroken ? 32 : 20, 0.28f);
+                                if (foe.shieldBroken) {
+                                    fx.floatText(foe.x, foe.y - 52f, "GUARD BREAK!", 0xFFFF5277);
+                                    shake = Math.max(shake, 7f);
+                                } else {
+                                    shake = Math.max(shake, 2.2f);
+                                }
                             }
                         } else if (dealt > 0f) {
                             sfxAt(SoundFx.impactSoundFor(p.weapon, false, false, false), p.x,
@@ -6858,8 +6875,21 @@ public final class Game {
                                                     foe.x + pushDir * dispX));
                                     float ny = Math.max(arena.bounds.top + Fighter.HEAD + 20f,
                                             foe.y - dispY);
-                                    foe.x = nx;
-                                    foe.y = ny;
+                                    boolean blocked = false;
+                                    for (int pi = 0, pn = arena.platforms.size(); pi < pn; pi++) {
+                                        RectF pr = arena.platforms.get(pi).r;
+                                        if (pr.height() <= 32f) continue;
+                                        if (nx + Fighter.HALF_W > pr.left && nx - Fighter.HALF_W < pr.right
+                                                && ny + Fighter.FEET > pr.top + 4f
+                                                && ny - Fighter.HEAD < pr.bottom - 4f) {
+                                            blocked = true;
+                                            break;
+                                        }
+                                    }
+                                    if (!blocked) {
+                                        foe.x = nx;
+                                        foe.y = ny;
+                                    }
                                     foe.vy = Math.min(foe.vy, liftVy);
                                     foe.onGround = false;
                                     fx.ring(foe.x, foe.y - 6f, 0xFFFF8C42, 26f, 0.30f);
@@ -7303,7 +7333,8 @@ public final class Game {
             if (foe == f || foe.dead || foe.team == f.team) continue;
             if (foe.meleeActive() || foe.whipMeleeActive()) {
                 float d = weaponContactDistance(f, foe.handX(), foe.handY(), foe.tipX(), foe.tipY());
-                if (d <= 28f || (Math.abs(foe.x - f.x) <= foe.weaponReach() + 26f
+                boolean inFront = (f.x - foe.x) * foe.facing >= -12f;
+                if (d <= 28f || (inFront && Math.abs(foe.x - f.x) <= foe.weaponReach() + 26f
                         && Math.abs(foe.y - f.y) <= 52f)) {
                     rewardPerfectDodge(f);
                     return;
@@ -7415,7 +7446,7 @@ public final class Game {
                     if (gunGameTier[rival] >= GUNGAME_TIERS - 1) {
                         roundWinsA = rival == 0 ? 1 : 0;
                         roundWinsB = rival == 1 ? 1 : 0;
-                        if (rival == 0) {
+                        if (rival == 0 && !isLocal()) {
                             profile.armsWins++;
                             profile.evaluateAchievements();
                         }
@@ -7508,44 +7539,50 @@ public final class Game {
         Fighter carrier = fighters[cIdx];
 
         // Mid-round respawn with fuse still ticking: hazard-aware safe spawn
-        // (mirrors Crown Rush / Arms Race) so a killed carrier doesn't get
-        // spawn-killed again on the same hazard tile.
-        if (carrier.dead && bombTagFuse > 0f) {
-            if (crownRespawnT[cIdx] <= 0f) {
-                crownRespawnT[cIdx] = 1.35f;
-            } else {
-                crownRespawnT[cIdx] -= dt;
-                if (crownRespawnT[cIdx] <= 0f) {
-                    crownRespawnT[cIdx] = 0f;
-                    int rival = 1 - cIdx;
-                    float sx = Maps.safeSpawnX(arena,
-                            cIdx == 0 ? arena.spawnAx : arena.spawnBx,
-                            (cIdx == 0 ? arena.spawnAy : arena.spawnBy) + Fighter.FEET);
-                    float sy = cIdx == 0 ? arena.spawnAy : arena.spawnBy;
-                    boolean farSpawn = fighters[rival].dead
-                            || Math.abs(sx - fighters[rival].x) >= 220f;
-                    if (!farSpawn) {
-                        float other = Maps.safeSpawnX(arena,
-                                cIdx == 0 ? arena.spawnBx : arena.spawnAx,
-                                (cIdx == 0 ? arena.spawnBy : arena.spawnAy) + Fighter.FEET);
-                        if (Math.abs(other - fighters[rival].x) > Math.abs(sx - fighters[rival].x)) {
-                            sx = other;
-                            sy = cIdx == 0 ? arena.spawnBy : arena.spawnAy;
+        // (mirrors Crown Rush / Arms Race) so a hazard-killed fighter (carrier
+        // or runner) respawns cleanly instead of ending or deadlocking the round.
+        if ((fighters[0].dead || fighters[1].dead) && bombTagFuse > 0f) {
+            for (int i = 0; i < 2; i++) {
+                Fighter f = fighters[i];
+                if (!f.dead) continue;
+                if (crownRespawnT[i] <= 0f) {
+                    crownRespawnT[i] = 1.35f;
+                } else {
+                    crownRespawnT[i] -= dt;
+                    if (crownRespawnT[i] <= 0f) {
+                        crownRespawnT[i] = 0f;
+                        int rival = 1 - i;
+                        float sx = Maps.safeSpawnX(arena,
+                                i == 0 ? arena.spawnAx : arena.spawnBx,
+                                (i == 0 ? arena.spawnAy : arena.spawnBy) + Fighter.FEET);
+                        float sy = i == 0 ? arena.spawnAy : arena.spawnBy;
+                        boolean farSpawn = fighters[rival].dead
+                                || Math.abs(sx - fighters[rival].x) >= 220f;
+                        if (!farSpawn) {
+                            float other = Maps.safeSpawnX(arena,
+                                    i == 0 ? arena.spawnBx : arena.spawnAx,
+                                    (i == 0 ? arena.spawnBy : arena.spawnAy) + Fighter.FEET);
+                            if (Math.abs(other - fighters[rival].x) > Math.abs(sx - fighters[rival].x)) {
+                                sx = other;
+                                sy = i == 0 ? arena.spawnBy : arena.spawnAy;
+                            }
                         }
+                        f.reset(sx, sy);
+                        f.faceDirection(rival == 0 ? -1 : 1);
+                        f.giveWeapon(i == 0 ? resolveP1Weapon() : resolveP2Weapon());
+                        f.spawnT = 0.75f;
+                        applyBattleModifiers();
+                        if (i == 0) {
+                            refreshP1MasteryRank();
+                        }
+                        if (i == cIdx) {
+                            bombTagFuse = Math.max(bombTagFuse, 1.6f);
+                        }
+                        fx.ring(f.x, f.y - 6f, f.color, 30f, 0.32f);
                     }
-                    carrier.reset(sx, sy);
-                    carrier.faceDirection(rival == 0 ? -1 : 1);
-                    carrier.giveWeapon(cIdx == 0 ? resolveP1Weapon() : resolveP2Weapon());
-                    carrier.spawnT = 0.75f;
-                    applyBattleModifiers();
-                    if (cIdx == 0) {
-                        refreshP1MasteryRank();
-                    }
-                    bombTagFuse = Math.max(bombTagFuse, 1.6f);
-                    fx.ring(carrier.x, carrier.y - 6f, carrier.color, 30f, 0.32f);
                 }
             }
-            return; // fuse paused while carrier is respawning; no tag/detonation
+            return; // fuse paused while a fighter is respawning; no tag/detonation
         }
 
         // Close-body tag when carrier sprints into opponent
@@ -8078,8 +8115,12 @@ public final class Game {
 
     private void checkHazards(Fighter f, float dt) {
         if (f.dead || f.iframes > 0f || f.spawnT > 0f) {
+            f.hazardContacted = null;
+            f.hazardContactT = 0f;
+            f.hazardEntryStunned = false;
             return;
         }
+        boolean touchingHazard = false;
         for (int i = 0; i < arena.hazards.size(); i++) {
             Maps.Hazard hz = arena.hazards.get(i);
             RectF r = hz.r;
@@ -8091,6 +8132,7 @@ public final class Game {
             if (!inside) {
                 continue;
             }
+            touchingHazard = true;
             if (hz.type == Maps.HAZ_WATER) {
                 f.burnT = 0f;
             }
@@ -8124,10 +8166,10 @@ public final class Game {
             // Per-arena hazard identity: a stage whose whole point is the pit
             // hurts far more than a cosmetic edge strip. See Maps.Hazard.
             float dps = hz.dps(f.hazardContactT);
-            // Route through f.damage() so shields, perfect guard, skill armor
-            // and poise apply consistently with every other damage source.
-            // ignoreShield=false means a held shield blocks hazard damage.
-            f.damage(dps * dt, 0f, 0f, false);
+            // Dedicated hazard DoT respects a held shield without awarding
+            // Perfect Guard parries, and never cancels ledge mantles or injects
+            // per-tick combat hitstun/combo inflation.
+            f.applyHazardDamage(dps * dt);
             f.flashT = 0.08f;
             // Only stun on a real soak (>= 0.12s), never a 1-frame graze, and
             // never while mantling out of a pit lip.
@@ -8174,6 +8216,11 @@ public final class Game {
                 // updateCrownRush() now forfeits a dead carrier's hold time on
                 // every death path, not just gradual hazard damage.
             }
+        }
+        if (!touchingHazard) {
+            f.hazardContacted = null;
+            f.hazardContactT = 0f;
+            f.hazardEntryStunned = false;
         }
     }
 
@@ -8360,7 +8407,7 @@ public final class Game {
                 boolean p1Won = verdict > 0;
                 roundWinsA = p1Won ? 1 : 0;
                 roundWinsB = p1Won ? 0 : 1;
-                if (p1Won) {
+                if (p1Won && !isLocal()) {
                     profile.armsWins++;
                     profile.evaluateAchievements();
                 }
@@ -8644,7 +8691,7 @@ public final class Game {
         phaseT = 1.3f;
         drawn = false;
         if (won) {
-            resultTitle = "VICTORY";
+            resultTitle = isLocal() ? "P1 WINS" : "VICTORY";
             resultCoins = mode == M_SURVIVAL ? 40 : (mode == M_BOSS ? 100 : (mode == M_GUNGAME ? 85 : 70));
             profile.wins++;
             profile.streak++;
@@ -8663,7 +8710,7 @@ public final class Game {
                 }
             }
         } else {
-            resultTitle = "DEFEAT";
+            resultTitle = isLocal() ? "P2 WINS" : "DEFEAT";
             resultCoins = 15;
             resultStreakBonus = 0;
             profile.losses++;
@@ -8718,10 +8765,12 @@ public final class Game {
         feel.onReward(fighters[1].x, fighters[1].y);
         vibrate(won ? 40 : 20);
         if (profile.voice) {
-            announce(won ? "Victory" : "Defeat");
+            announce(isLocal() ? (won ? "Player one wins" : "Player two wins")
+                    : (won ? "Victory" : "Defeat"));
         }
-        if (won) {
-            fx.confetti(viewW, viewH);
+        if (won || isLocal()) {
+            float z = Math.max(0.10f, zoom);
+            fx.confetti(camX, camY, viewW / z, viewH / z);
         }
     }
 
@@ -9013,11 +9062,25 @@ public final class Game {
      * recover after eight consecutive fast windows, avoiding quality flicker.
      */
     synchronized void noteFrameTime(long spentNs) {
+        noteFrameTime(spentNs, spentNs);
+    }
+
+    /**
+     * Adaptive quality controller receiving both total frame wall time
+     * (including Surface/VSync wait) and pure CPU simulation+draw work time.
+     * Downgrades when wall time exceeds 20.5 ms; recovers when CPU work is
+     * comfortably under budget (&lt; 11.5 ms) and wall time stays on pace
+     * (&lt; 18.0 ms), so VSync-locked 60 Hz devices (~16.67 ms wall) can recover
+     * back to full resolution after transient spikes.
+     */
+    synchronized void noteFrameTime(long spentNs, long workNs) {
         if (profile.quality != Profile.QUALITY_AUTO || spentNs < 0L) {
             return;
         }
         float ms = spentNs / 1_000_000f;
+        float wMs = Math.max(0f, workNs / 1_000_000f);
         frameEmaMs = frameEmaMs < 0f ? ms : frameEmaMs + (ms - frameEmaMs) * 0.10f;
+        workEmaMs = workEmaMs < 0f ? wMs : workEmaMs + (wMs - workEmaMs) * 0.10f;
         if (++qualityFrames < AUTO_WINDOW_FRAMES) {
             return;
         }
@@ -9028,7 +9091,8 @@ public final class Game {
                 autoTier++;
                 applyAutoTier();
             }
-        } else if (frameEmaMs < 12f && autoTier > 0 && wantsHighFrameRate()) {
+        } else if (workEmaMs < 11.5f && frameEmaMs < 18.0f
+                && autoTier > 0 && wantsHighFrameRate()) {
             // A cheap 30 Hz menu should not undo a tier learned during combat.
             if (++qualityFastWindows >= AUTO_FAST_WINDOWS) {
                 qualityFastWindows = 0;
@@ -9243,15 +9307,16 @@ public final class Game {
         feelRenderZoom = renderZoom;
         shx += feel.shakeX;
         shy += feel.shakeY;
+        // Draw full-viewport sky before applying feelTilt so rotated impact
+        // frames never expose uncleared stale pixels in the four corners.
+        g.gradient(0, 0, viewW, viewH, arena.skyTop, arena.skyBottom);
+
         if (Math.abs(feelTilt) > 0.02f) {
             c.save();
             c.translate(viewW * 0.5f, viewH * 0.5f);
             c.rotate(feelTilt);
             c.translate(-viewW * 0.5f, -viewH * 0.5f);
         }
-
-        // sky
-        g.gradient(0, 0, viewW, viewH, arena.skyTop, arena.skyBottom);
 
         // Screen-space scenery with a small camera-driven parallax offset.
         // The previous world-scaled backdrop often ended up under the floor,
@@ -9977,14 +10042,6 @@ public final class Game {
         g.reset();
     }
 
-    /** Legacy String form; the per-frame draw path uses {@link #appendAmmoLabel}. */
-    private String ammoLabel(Fighter f) {
-        if (f.ammo < 0) {
-            return "";
-        }
-        return f.reloadT > 0f ? "  reload" : "  " + f.ammo;
-    }
-
     private void drawPickup(Painter g, Pickup pk) {
         float bob = (float) Math.sin(pk.t * 3f) * 4f;
         g.circle(pk.x, pk.y + bob, 22, Painter.withAlpha(Weapons.color(pk.weapon), 40));
@@ -10419,15 +10476,6 @@ public final class Game {
     private void drawHudPanel(Painter g, float x, float y, float w, float h) {
         g.rrect(x, y, w, h, 10f, 0xA8172A3E);
         g.rrectStroke(x, y, w, h, 10f, 1f, 0x446B9CBA);
-    }
-
-    /** Legacy String form; the per-frame draw path uses {@link #appendClock}. */
-    private String clockText(float secs) {
-        if (isFootball() && secs <= 0f) {
-            return "0:00";
-        }
-        int total = (int) Math.ceil(Math.max(0f, secs));
-        return (total / 60) + ":" + (total % 60 < 10 ? "0" : "") + (total % 60);
     }
 
     /** Last ten seconds of a football match turn the clock red. */

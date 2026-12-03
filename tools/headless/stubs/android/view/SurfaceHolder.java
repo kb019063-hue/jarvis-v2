@@ -13,6 +13,7 @@ public interface SurfaceHolder {
     android.view.Surface getSurface();
 
     Canvas lockCanvas();
+    default Canvas lockHardwareCanvas() { return lockCanvas(); }
     void unlockCanvasAndPost(Canvas canvas);
     void addCallback(Callback callback);
     void setFixedSize(int width, int height);

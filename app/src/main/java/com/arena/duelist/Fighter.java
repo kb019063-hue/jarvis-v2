@@ -969,7 +969,6 @@ public final class Fighter {
                 }
                 perfectGuardFlashT = 0.32f;
                 justGuardT = 0f;
-                if (shieldBroken) shieldBroken = false;
                 if (abilityT > 0.28f) abilityT = Math.max(0f, abilityT - 0.70f);
                 else abilityT = 0f;
                 hurtT = 0f;
@@ -1335,9 +1334,56 @@ public final class Fighter {
                 && (whipSlashT > 0f || Math.abs(bladeAngVel) >= 4.5f);
     }
 
+    /**
+     * Continuous environmental hazard damage (lava/water/spikes). Respects a
+     * held energy shield for chip mitigation without awarding Perfect Guard
+     * parries, and never cancels ledge mantles, injects per-tick combat hitstun,
+     * or inflates combo/poise counters.
+     */
+    public float applyHazardDamage(float dmg) {
+        if (dead || spawnT > 0f || iframes > 0f || dmg <= 0f) {
+            return 0f;
+        }
+        if (down) {
+            dmg *= 0.5f;
+        }
+        if (shieldOn && shield > 0f) {
+            shield -= dmg * SHIELD_PER_DAMAGE;
+            float chip = dmg * 0.06f;
+            shieldDelay = SHIELD_REGEN_DELAY;
+            shieldHitT = Math.max(shieldHitT, 0.14f);
+            if (shield <= 0f) {
+                shield = 0f;
+                shieldOn = false;
+                shieldBroken = true;
+                stun(0.45f);
+            } else if (kooutMode) {
+                kooutDamage = Math.min(999f, kooutDamage + chip * 1.4f);
+            } else {
+                health -= chip;
+                if (health <= 0f) {
+                    health = 0f;
+                    kill(0f);
+                }
+            }
+            return chip;
+        }
+        if (kooutMode) {
+            kooutDamage = Math.min(999f, kooutDamage + dmg * 1.4f);
+        } else {
+            health -= dmg;
+            if (health <= 0f) {
+                health = 0f;
+                kill(0f);
+            }
+        }
+        return dmg;
+    }
+
     /** True when either an attack swing or a live stick-whip can parry/deflect shots. */
     public boolean activeBladeParry() {
-        if (dead || down || shieldOn
+        if (dead || down || shieldOn || hurtT > 0f
+                || mantleT > 0f || evadeT > 0f
                 || Weapons.DEFS[weapon].type != Weapons.MELEE || isFistStyle()) {
             return false;
         }
@@ -1355,7 +1401,8 @@ public final class Fighter {
 
     /** Sweeps the held melee weapon decisively downward across the torso/legs. */
     public void triggerDownwardSlash() {
-        if (dead || down || Weapons.DEFS[weapon].type != Weapons.MELEE || isFistStyle()) {
+        if (dead || down || hurtT > 0f || mantleT > 0f || evadeT > 0f
+                || Weapons.DEFS[weapon].type != Weapons.MELEE || isFistStyle()) {
             return;
         }
         float dir = facing >= 0 ? 1f : -1f;
@@ -2636,10 +2683,10 @@ public final class Fighter {
             }
             boolean overlapY = bottom > r.top + 6 && top < r.bottom - 6;
             if (overlapY) {
-                if (x < r.centerX() && right > r.left && x > r.left) {
+                if (x < r.centerX() && right > r.left && left < r.right) {
                     x = r.left - HALF_W;
                     vx = Math.min(0, vx) - 30;
-                } else if (x >= r.centerX() && left < r.right && x < r.right) {
+                } else if (x >= r.centerX() && left < r.right && right > r.left) {
                     x = r.right + HALF_W;
                     vx = Math.max(0, vx) + 30;
                 }
@@ -2784,8 +2831,6 @@ public final class Fighter {
         potionCycle = 0;
         clearWeaponProperties();
         propertyHitJoint = Ragdoll.CHEST;
-        bumperCd = 0f;
-        laserZapCd = 0f;
         bombTagHaste = false;
         goldenFists = false;
         grimoireCycle = 0;
@@ -2868,6 +2913,7 @@ public final class Fighter {
         lastHitT = 0f;
         justGuardT = 0f;
         perfectGuardFlashT = 0f;
+        recentShieldT = 0f;
         prevShieldOn = false;
         comboHitsTaken = 0;
         comboResetT = 0f;

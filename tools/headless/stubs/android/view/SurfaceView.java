@@ -22,6 +22,7 @@ public class SurfaceView extends View {
         public Surface getSurface() { return surface; }
 
         public android.graphics.Canvas lockCanvas() { return null; }
+        public android.graphics.Canvas lockHardwareCanvas() { return null; }
         public void unlockCanvasAndPost(android.graphics.Canvas canvas) { }
         public void addCallback(Callback callback) { }
         public void setFixedSize(int w, int h) { width = w; height = h; }

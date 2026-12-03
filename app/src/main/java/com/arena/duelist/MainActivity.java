@@ -274,13 +274,20 @@ public final class MainActivity extends Activity {
         if (requestCode != REQ_EXPORT_DIAGNOSTICS || resultCode != -1 || data == null) {
             return;
         }
-        Uri uri = data.getData();
+        final Uri uri = data.getData();
         if (uri == null) {
             return;
         }
-        boolean ok = Diagnostics.get().copyTo(uri);
-        toast(ok ? "Report saved: " + Diagnostics.get().currentFileName()
-                : "Could not save report");
+        Thread exportThread = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                boolean ok = Diagnostics.get().copyTo(uri);
+                toast(ok ? "Report saved: " + Diagnostics.get().currentFileName()
+                        : "Could not save report");
+            }
+        }, "duelist-diag-export");
+        exportThread.setDaemon(true);
+        exportThread.start();
     }
 
     private static void toast(final String message) {
@@ -381,7 +388,7 @@ public final class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        if (view != null && view.game().backPressed()) {
+        if (view != null && view.requestBack()) {
             return;
         }
         super.onBackPressed();
@@ -391,6 +398,7 @@ public final class MainActivity extends Activity {
     protected void onPause() {
         Diagnostics.get().mark("activity_pause");
         super.onPause();
+        SoundFx.pauseAll();
         if (view != null) {
             view.pauseLoop();
             keepBright(view, false);
@@ -410,6 +418,7 @@ public final class MainActivity extends Activity {
         super.onResume();
         Diagnostics.get().mark("activity_resume");
         hideSystemBars();
+        SoundFx.resumeAll();
         if (view != null) {
             view.resumeLoop();
         }
