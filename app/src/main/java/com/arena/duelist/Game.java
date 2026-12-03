@@ -5312,8 +5312,7 @@ public final class Game {
             damage *= 1.20f;
         }
         float poiseScale = (zone == 1 ? 1.32f : 1f) * (a.weapon == Weapons.PICKAXE ? 1.22f : 1f);
-        if (shielded && b.justGuardT <= 0.002f
-                && (a.weapon == Weapons.PICKAXE || a.weapon == Weapons.CHAINSAW)) {
+        if (shielded && (a.weapon == Weapons.PICKAXE || a.weapon == Weapons.CHAINSAW)) {
             b.shield = Math.max(0.5f, b.shield - (a.weapon == Weapons.CHAINSAW ? 14f : 12f));
         }
         float attackAngle = a.currentWeaponAngle();
@@ -8691,12 +8690,7 @@ public final class Game {
         phase = PH_MATCH_END;
         phaseT = 1.3f;
         drawn = false;
-        boolean localCombat = isLocal() && !isFootball();
-        if (localCombat) {
-            resultTitle = won ? "P1 WINS" : "P2 WINS";
-            resultCoins = 25;
-            resultStreakBonus = 0;
-        } else if (won) {
+        if (won) {
             resultTitle = isLocal() ? "P1 WINS" : "VICTORY";
             resultCoins = mode == M_SURVIVAL ? 40 : (mode == M_BOSS ? 100 : (mode == M_GUNGAME ? 85 : 70));
             profile.wins++;
@@ -8749,11 +8743,9 @@ public final class Game {
         }
         profile.totalShieldBreaks += matchShieldsBroken;
         profile.maxComboEver = Math.max(profile.maxComboEver, matchMaxCombo);
-        resultXp = localCombat
-                ? 25
-                : (won
+        resultXp = won
                 ? (mode == M_BOSS ? 85 : 48 + Math.min(28, matchMaxCombo * 4))
-                : (mode == M_SURVIVAL ? 16 + Math.max(0, wave - 1) * 12 : 20));
+                : (mode == M_SURVIVAL ? 16 + Math.max(0, wave - 1) * 12 : 20);
         // Rivalry records are match results, not a win for every K.O.
         if (mode == M_QUICK && fighters[1].cpu) {
             int rivalWeapon = fighters[1].weapon;
@@ -9495,35 +9487,6 @@ public final class Game {
 
     private void drawArena(Painter g) {
         float pulse = 0.5f + 0.5f * (float) Math.sin(time * 4.2f);
-        for (int i = 0; i < arena.platforms.size(); i++) {
-            Maps.Platform p = arena.platforms.get(i);
-            RectF r = p.r;
-            if (!worldVisible(r.left, r.top, r.right, r.bottom)) continue;
-            int top = arena.accent;
-            int body = arena.ground;
-            if (p.style == 1) {
-                body = Painter.mix(arena.ground, 0xFF8A5A2A, 0.45f);
-                top = Painter.mix(arena.accent, 0xFFD8A45A, 0.5f);
-            } else if (p.style == 2) {
-                body = Painter.mix(arena.ground, 0xFF6A7A8A, 0.5f);
-                top = Painter.mix(arena.accent, 0xFFB8C8D8, 0.5f);
-            } else if (p.style == 3) {
-                body = Painter.mix(arena.ground, 0xFF4AD8E8, 0.35f);
-                top = Painter.mix(arena.accent, 0xFF9AF0FF, 0.6f);
-            }
-            g.rrect(r.left, r.top, r.width(), r.height(), 8, body);
-            g.rect(r.left, r.top, r.width(), 7f, top);
-            g.rect(r.left, r.top + 7f, r.width(), 3f, Painter.withAlpha(0xFF000000, 60));
-            if (p.isMoving()) {
-                int glow = Painter.withAlpha(0xFF64DFDF, (int) (95 + 85 * pulse));
-                g.rrect(r.left + 12f, r.bottom - 2f, r.width() - 24f, 5f, 2.5f, glow);
-                g.circle(r.left + 26f, r.bottom + 3f, 4.5f, glow);
-                g.circle(r.right - 26f, r.bottom + 3f, 4.5f, glow);
-            }
-        }
-
-        // Draw hazards after platforms so seated edge lips (HAZARD_LIP) sit
-        // visibly on top of the floor edges where they actually deal damage.
         for (int i = 0; i < arena.hazards.size(); i++) {
             Maps.Hazard hz = arena.hazards.get(i);
             RectF hr = hz.r;
@@ -9594,6 +9557,33 @@ public final class Game {
                 int warnAlpha = (int) (75 + 115 * pulse);
                 g.stroke(hr.left, hr.top - 2f, hr.right, hr.top - 2f, 3.5f,
                         Painter.withAlpha(0xFFFF4D6D, warnAlpha));
+            }
+        }
+
+        for (int i = 0; i < arena.platforms.size(); i++) {
+            Maps.Platform p = arena.platforms.get(i);
+            RectF r = p.r;
+            if (!worldVisible(r.left, r.top, r.right, r.bottom)) continue;
+            int top = arena.accent;
+            int body = arena.ground;
+            if (p.style == 1) {
+                body = Painter.mix(arena.ground, 0xFF8A5A2A, 0.45f);
+                top = Painter.mix(arena.accent, 0xFFD8A45A, 0.5f);
+            } else if (p.style == 2) {
+                body = Painter.mix(arena.ground, 0xFF6A7A8A, 0.5f);
+                top = Painter.mix(arena.accent, 0xFFB8C8D8, 0.5f);
+            } else if (p.style == 3) {
+                body = Painter.mix(arena.ground, 0xFF4AD8E8, 0.35f);
+                top = Painter.mix(arena.accent, 0xFF9AF0FF, 0.6f);
+            }
+            g.rrect(r.left, r.top, r.width(), r.height(), 8, body);
+            g.rect(r.left, r.top, r.width(), 7f, top);
+            g.rect(r.left, r.top + 7f, r.width(), 3f, Painter.withAlpha(0xFF000000, 60));
+            if (p.isMoving()) {
+                int glow = Painter.withAlpha(0xFF64DFDF, (int) (95 + 85 * pulse));
+                g.rrect(r.left + 12f, r.bottom - 2f, r.width() - 24f, 5f, 2.5f, glow);
+                g.circle(r.left + 26f, r.bottom + 3f, 4.5f, glow);
+                g.circle(r.right - 26f, r.bottom + 3f, 4.5f, glow);
             }
         }
 

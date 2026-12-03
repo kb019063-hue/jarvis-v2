@@ -1382,7 +1382,7 @@ public final class Fighter {
 
     /** True when either an attack swing or a live stick-whip can parry/deflect shots. */
     public boolean activeBladeParry() {
-        if (dead || down || shieldOn || hurtT > 0f || spawnT > 0f
+        if (dead || down || shieldOn || hurtT > 0f
                 || mantleT > 0f || evadeT > 0f
                 || Weapons.DEFS[weapon].type != Weapons.MELEE || isFistStyle()) {
             return false;
@@ -1401,7 +1401,7 @@ public final class Fighter {
 
     /** Sweeps the held melee weapon decisively downward across the torso/legs. */
     public void triggerDownwardSlash() {
-        if (dead || down || hurtT > 0f || spawnT > 0f || mantleT > 0f || evadeT > 0f
+        if (dead || down || hurtT > 0f || mantleT > 0f || evadeT > 0f
                 || Weapons.DEFS[weapon].type != Weapons.MELEE || isFistStyle()) {
             return;
         }

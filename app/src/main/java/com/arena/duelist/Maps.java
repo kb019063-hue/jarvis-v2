@@ -918,12 +918,7 @@ public final class Maps {
             } else if (rightEnd) {
                 left = newRight - HAZARD_LIP;
             }
-            // Seat the overhanging lip flush with the floor's top edge so
-            // walking onto the HAZARD_LIP actually contacts the hazard instead
-            // of passing 40-50 px above it.
-            float hTop = (leftEnd || rightEnd) ? Math.min(h.r.top, top - 4f) : h.r.top;
-            float hHeight = Math.max(h.r.height(), h.r.bottom - hTop);
-            a.hazards.set(i, new Hazard(left, hTop, w, hHeight, h.type)
+            a.hazards.set(i, new Hazard(left, h.r.top, w, h.r.height(), h.type)
                     .profile(h.profile));
         }
     }
