@@ -21,7 +21,7 @@ public final class Persist {
         p.pauseOffsetX=12f; p.pauseOffsetY=44f;
         p.stickScale=1.2f; p.attackScale=0.9f; p.skillScale=1.1f; p.pauseScale=0.8f;
         p.controlOpacity=0.65f; p.controlMirrored=true;
-        p.sound=false; p.voice=false; p.difficulty=3;
+        p.sound=false; p.voice=false; p.sfxVolume=0.6f; p.voiceVolume=0.4f; p.sfxFoley=false; p.difficulty=3;
         p.xp=420; p.totalShieldBreaks=6; p.maxComboEver=9; p.customMapsSaved=2;
         p.achUnlocked=0b00000101; p.achClaimed=0b00000101;
         p.lastDailyDay=20751L; p.dailyStreak=4;
@@ -80,6 +80,11 @@ public final class Persist {
         check("controlConfig persists", q.controlConfig==Profile.CTRL_CONFIG_A, "ctrl="+q.controlConfig);
         check("sound persists", !q.sound, "sound="+q.sound);
         check("voice persists", !q.voice, "voice="+q.voice);
+        check("granular audio volumes and foley persist",
+                Math.abs(q.sfxVolume - 0.6f) < 0.001f
+                        && Math.abs(q.voiceVolume - 0.4f) < 0.001f
+                        && !q.sfxFoley,
+                "sfxVol=" + q.sfxVolume + " voiceVol=" + q.voiceVolume + " foley=" + q.sfxFoley);
         check("difficulty persists", q.difficulty==3, "diff="+q.difficulty);
         boolean unlocks=true;
         for(int i=0;i<Weapons.COUNT;i++) unlocks &= q.weaponUnlocked[i]==(i%2==0 || i==3);
@@ -115,8 +120,13 @@ public final class Persist {
                 .putFloat("attack_scale", Float.NaN)
                 .putFloat("skill_scale", 99f)
                 .putFloat("control_opacity", -4f)
+                .putFloat("sfx_vol", Float.NaN)
+                .putFloat("voice_vol", -3f)
                 .commit();
         Profile bp = new Profile(ctx);
+        check("corrupt audio volumes clamp to valid range on load",
+                bp.sfxVolume == 1f && bp.voiceVolume == Profile.AUDIO_VOLUME_MIN,
+                "sfxVol=" + bp.sfxVolume + " voiceVol=" + bp.voiceVolume);
         check("corrupt enum-like ordinals clamp on load",
                 bp.difficulty == Profile.DIFFICULTY_COUNT - 1
                         && bp.hairStyle == 0

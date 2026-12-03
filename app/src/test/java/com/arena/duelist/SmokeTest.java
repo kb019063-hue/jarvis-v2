@@ -628,7 +628,7 @@ public class SmokeTest {
 
     @Test
     public void synthesizedAudioUsesSignedPcmAmplitude() {
-        for (int id : new int[]{SoundFx.HIT, SoundFx.KO, SoundFx.THROW}) {
+        for (int id = 0; id < SoundFx.COUNT; id++) {
             short[] samples = SoundFx.build(id);
             short min = Short.MAX_VALUE;
             short max = Short.MIN_VALUE;
@@ -636,9 +636,31 @@ public class SmokeTest {
                 min = (short) Math.min(min, sample);
                 max = (short) Math.max(max, sample);
             }
-            assertTrue("sound " + id + " should retain negative PCM amplitude", min < -1000);
-            assertTrue("sound " + id + " should retain positive PCM amplitude", max > 1000);
+            assertTrue("sound " + id + " should retain negative PCM amplitude", min < -5000);
+            assertTrue("sound " + id + " should retain positive PCM amplitude", max > 5000);
+            assertTrue("sound " + id + " should avoid hard digital clipping",
+                    min > -32700 && max < 32700);
+            assertEquals("sound " + id + " should start click-free at zero", 0, samples[0]);
+            assertEquals("sound " + id + " should end click-free at zero",
+                    0, samples[samples.length - 1]);
         }
+    }
+
+    @Test
+    public void hybridWeaponSoundRoutingCoversPhysicalAndSciFiFamilies() {
+        assertEquals(SoundFx.SLASH, SoundFx.impactSoundFor(Weapons.KATANA, false, false, false));
+        assertEquals(SoundFx.BLUNT, SoundFx.impactSoundFor(Weapons.HAMMER, false, false, false));
+        assertEquals(SoundFx.PARRY, SoundFx.impactSoundFor(Weapons.SWORD, true, false, true));
+        assertEquals(SoundFx.SHATTER, SoundFx.impactSoundFor(Weapons.HAMMER, true, true, false));
+        assertEquals(SoundFx.SHIELD, SoundFx.impactSoundFor(Weapons.SWORD, true, false, false));
+        assertEquals(SoundFx.GUNSHOT, SoundFx.fireSoundFor(Weapons.PISTOL));
+        assertEquals(SoundFx.GUNSHOT, SoundFx.fireSoundFor(Weapons.SNIPER));
+        assertEquals(SoundFx.LASER, SoundFx.fireSoundFor(Weapons.LASER_GUN));
+        assertEquals(SoundFx.LASER, SoundFx.fireSoundFor(Weapons.PORTAL_GUN));
+        assertEquals(SoundFx.ZAP, SoundFx.fireSoundFor(Weapons.TESLA_COIL));
+        assertTrue(SoundFx.isSciFiWeapon(Weapons.ENERGY_BLADE));
+        assertTrue(SoundFx.isSciFiWeapon(Weapons.LASER_GUN));
+        assertTrue(!SoundFx.isSciFiWeapon(Weapons.KATANA));
     }
 
     @Test

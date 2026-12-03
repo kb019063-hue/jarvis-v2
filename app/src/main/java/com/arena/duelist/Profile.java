@@ -117,6 +117,13 @@ public final class Profile {
         return Math.max(CONTROL_OPACITY_MIN, Math.min(1f, v));
     }
 
+    public static final float AUDIO_VOLUME_MIN = 0.20f;
+
+    public static float validAudioVolume(float v) {
+        if (Float.isNaN(v) || Float.isInfinite(v)) return 1f;
+        return Math.max(AUDIO_VOLUME_MIN, Math.min(1f, v));
+    }
+
     public int controlConfig = CTRL_CONFIG_B;
     public int quality = QUALITY_AUTO;
     public int matchPace = PACE_DEFAULT;
@@ -157,6 +164,9 @@ public final class Profile {
     private boolean clearRivalsOnSave;
     public boolean sound = true;
     public boolean voice = true;
+    public float sfxVolume = 1f;
+    public float voiceVolume = 1f;
+    public boolean sfxFoley = true;
     public int difficulty = 1; // 0 easy, 1 normal, 2 hard, 3 insane, 4 impossible
     public final boolean[] weaponUnlocked = new boolean[Weapons.COUNT];
 
@@ -242,6 +252,9 @@ public final class Profile {
         feelReduceEffects = sp.getBoolean("feel_reduce", false);
         sound = sp.getBoolean("sound", true);
         voice = sp.getBoolean("voice", true);
+        sfxVolume = validAudioVolume(sp.getFloat("sfx_vol", 1f));
+        voiceVolume = validAudioVolume(sp.getFloat("voice_vol", 1f));
+        sfxFoley = sp.getBoolean("sfx_foley", true);
         difficulty = Math.max(0, Math.min(DIFFICULTY_COUNT - 1, sp.getInt("difficulty", 1)));
         xp = sp.getInt("xp", 0);
         totalShieldBreaks = sp.getInt("shieldbreaks", 0);
@@ -619,6 +632,9 @@ public final class Profile {
         e.putBoolean("feel_reduce", feelReduceEffects);
         e.putBoolean("sound", sound);
         e.putBoolean("voice", voice);
+        e.putFloat("sfx_vol", validAudioVolume(sfxVolume));
+        e.putFloat("voice_vol", validAudioVolume(voiceVolume));
+        e.putBoolean("sfx_foley", sfxFoley);
         e.putInt("difficulty", difficulty);
         e.putInt("xp", xp);
         e.putInt("shieldbreaks", totalShieldBreaks);

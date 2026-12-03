@@ -104,6 +104,9 @@ public final class BugRegressions {
         testMovingPlatformMantleTracking();
         testInputQueueBoundaryCoalescing();
         testSpawnSafeClearOfLaserAndSaw();
+        testWavAssetParityAndHeadroom();
+        testStereoArenaPanning();
+        testGranularAudioSettingsAndFoleyGate();
         System.out.println("checks=" + checks + " failures=" + fails);
     }
 
@@ -1037,5 +1040,127 @@ public final class BugRegressions {
                         && Math.abs(movedB - stage.spawnBx) > Fighter.HALF_W,
                 "spawnAx=" + stage.spawnAx + "->" + movedA
                         + " spawnBx=" + stage.spawnBx + "->" + movedB);
+    }
+
+    /** 29. All 16 packaged res/raw WAVs match 44.1 kHz SoundFx synthesis byte-for-byte. */
+    static void testWavAssetParityAndHeadroom() throws Exception {
+        Method buildWav = SoundFx.class.getDeclaredMethod("buildWav", int.class);
+        buildWav.setAccessible(true);
+        boolean allMatch = SoundFx.COUNT == 16;
+        String detail = "count=" + SoundFx.COUNT;
+        for (int i = 0; i < SoundFx.COUNT; i++) {
+            byte[] expected = (byte[]) buildWav.invoke(null, i);
+            File asset = new File("app/src/main/res/raw/" + SoundFx.rawName(i) + ".wav");
+            if (!asset.isFile()) {
+                allMatch = false;
+                detail = "missing " + asset.getPath();
+                break;
+            }
+            byte[] actual = java.nio.file.Files.readAllBytes(asset.toPath());
+            int sr = (actual[24] & 0xFF) | ((actual[25] & 0xFF) << 8)
+                    | ((actual[26] & 0xFF) << 16) | ((actual[27] & 0xFF) << 24);
+            if (sr != 44100 || !java.util.Arrays.equals(expected, actual)) {
+                allMatch = false;
+                detail = SoundFx.rawName(i) + " sr=" + sr + " expLen=" + expected.length
+                        + " actLen=" + actual.length;
+                break;
+            }
+        }
+        check("all 16 packaged res/raw WAVs are 44.1 kHz and match SoundFx.buildWav byte-for-byte",
+                allMatch, detail);
+    }
+
+    /** 30. Stereo panning steers left/right across the arena while preserving cross-ear presence. */
+    static void testStereoArenaPanning() {
+        SoundFx.init(new Context());
+        SoundFx.setEnabled(true);
+        SoundPool pool = SoundPool.lastCreated();
+        pool.simulateLoadComplete(1, 0);
+        SoundFx.play(SoundFx.HIT, 1f, 1f, -0.8f);
+        boolean panLeftOk = pool.lastLeft > 0.99f && pool.lastRight > 0.2f && pool.lastRight < 0.5f;
+        SoundFx.play(SoundFx.HIT, 1f, 1f, 0.8f);
+        boolean panRightOk = pool.lastRight > 0.99f && pool.lastLeft > 0.2f && pool.lastLeft < 0.5f;
+        SoundFx.release();
+
+        final float[] lastPan = {0f};
+        Game g = new Game(new Context(), new Game.Host() {
+            public void announce(String t) { }
+            public void setBright(boolean on) { }
+            public void vibrate(int ms) { }
+            public void sfx(int id) { }
+            public void sfx(int id, float volume, float rate, float pan) { lastPan[0] = pan; }
+        });
+        g.resize(1600, 720);
+        invoke(g, "debugStartMatch", new Class<?>[]{int.class, int.class}, 0, 0);
+        invoke(g, "debugStartFight", new Class<?>[]{});
+        g.tick(1f / 60f);
+        Fighter p1 = (Fighter) invoke(g, "debugFighter", new Class<?>[]{int.class}, 0);
+        Fighter p2 = (Fighter) invoke(g, "debugFighter", new Class<?>[]{int.class}, 1);
+        invoke(g, "sfxAt", new Class<?>[]{int.class, float.class, float.class, float.class},
+                SoundFx.SLASH, p1.x - 180f, 0.9f, 1.0f);
+        float leftFighterPan = lastPan[0];
+        invoke(g, "sfxAt", new Class<?>[]{int.class, float.class, float.class, float.class},
+                SoundFx.LASER, p2.x + 180f, 0.9f, 1.0f);
+        float rightFighterPan = lastPan[0];
+        check("stereo panning steers left/right in both SoundFx and live arena coordinates",
+                panLeftOk && panRightOk && leftFighterPan < -0.1f && rightFighterPan > 0.1f,
+                "poolL=" + panLeftOk + " poolR=" + panRightOk
+                        + " arenaL=" + leftFighterPan + " arenaR=" + rightFighterPan);
+    }
+
+    /** 31. Granular Settings volume steps, mute/unmute transitions, and foley toggle work cleanly. */
+    static void testGranularAudioSettingsAndFoleyGate() {
+        final float[] lastVol = {-1f};
+        final float[] lastVoiceVol = {-1f};
+        final int[] count = {0};
+        Game g = new Game(new Context(), new Game.Host() {
+            public void announce(String t) { lastVoiceVol[0] = 1f; }
+            public void announce(String t, float pitch, float volume) { lastVoiceVol[0] = volume; }
+            public void setBright(boolean on) { }
+            public void vibrate(int ms) { }
+            public void sfx(int id) { count[0]++; lastVol[0] = 1f; }
+            public void sfx(int id, float volume, float rate, float pan) {
+                count[0]++;
+                lastVol[0] = volume;
+            }
+        });
+        g.resize(1600, 720);
+        // Step SFX volume down from 100% -> 80% -> 60%
+        invoke(g, "act", new Class<?>[]{int.class}, 947 /* A_SFX_VOL_DOWN */);
+        invoke(g, "act", new Class<?>[]{int.class}, 947 /* A_SFX_VOL_DOWN */);
+        boolean sfxVol60 = g.profile.sound && Math.abs(g.profile.sfxVolume - 0.60f) < 0.01f
+                && Math.abs(lastVol[0] - 0.60f) < 0.01f;
+        // Step down 3 more times (60 -> 40 -> 20 -> OFF)
+        invoke(g, "act", new Class<?>[]{int.class}, 947);
+        invoke(g, "act", new Class<?>[]{int.class}, 947);
+        invoke(g, "act", new Class<?>[]{int.class}, 947);
+        boolean mutedAtBottom = !g.profile.sound;
+        // Step up from OFF -> unmutes at 20%
+        invoke(g, "act", new Class<?>[]{int.class}, 948 /* A_SFX_VOL_UP */);
+        boolean unmutedAt20 = g.profile.sound && Math.abs(g.profile.sfxVolume - 0.20f) < 0.01f;
+
+        // Step Voice down from 100% -> 80%
+        invoke(g, "act", new Class<?>[]{int.class}, 949 /* A_VOICE_VOL_DOWN */);
+        boolean voiceVol80 = g.profile.voice && Math.abs(g.profile.voiceVolume - 0.80f) < 0.01f
+                && Math.abs(lastVoiceVol[0] - 0.80f) < 0.01f;
+
+        // Foley gate suppresses whoosh/step foley when disabled while preserving combat impacts
+        g.profile.sfxVolume = 1f;
+        invoke(g, "act", new Class<?>[]{int.class}, 951 /* A_FEEL_FOLEY */);
+        int before = count[0];
+        invoke(g, "sfxWhoosh", new Class<?>[]{int.class, float.class, float.class},
+                SoundFx.THROW, 0.2f, 1.0f);
+        invoke(g, "sfxFoleyAt", new Class<?>[]{int.class, float.class, float.class, float.class},
+                SoundFx.STEP, 500f, 0.5f, 1.0f);
+        int afterFoley = count[0];
+        invoke(g, "sfxImpact", new Class<?>[]{int.class, float.class, float.class},
+                SoundFx.SLASH, 0.5f, 1.0f);
+        int afterImpact = count[0];
+        check("Settings granular SFX/Voice volume steps and Foley toggle gate audio accurately",
+                sfxVol60 && mutedAtBottom && unmutedAt20 && voiceVol80
+                        && !g.profile.sfxFoley && afterFoley == before && afterImpact == before + 1,
+                "sfx60=" + sfxVol60 + " muted=" + mutedAtBottom + " unmuted20=" + unmutedAt20
+                        + " voice80=" + voiceVol80 + " foley=" + (afterFoley - before)
+                        + " impact=" + (afterImpact - before));
     }
 }
